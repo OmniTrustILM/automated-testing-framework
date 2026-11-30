@@ -192,7 +192,8 @@ export async function createSecret(
         if (String(detail.state).toLowerCase() === 'active' && detail.enabled !== true) await sendOk(admin, 'PATCH', `/api/v1/secrets/${uuid}/enable`);
         return String(detail.state).toLowerCase() === 'active' && detail.enabled === true;
     }, `the secret ${name} is active and enabled`, 60_000);
-    await sendOk(admin, 'PATCH', `/api/v1/secrets/${uuid}`, { ownerUuid: opts.ownerUuid ?? '', groupUuids: opts.groups ?? [] });
+    // Core returns before it reads the owner when the groups sent equal the stored ones, so groups are sent only when there are some
+    await sendOk(admin, 'PATCH', `/api/v1/secrets/${uuid}`, { ownerUuid: opts.ownerUuid ?? '', ...(opts.groups?.length ? { groupUuids: opts.groups } : {}) });
     const stored = (await sendOk(admin, 'GET', `/api/v1/secrets/${uuid}`)).json as Json;
     if ((stored.owner?.uuid ?? '') !== (opts.ownerUuid ?? '')) throw new Error(`The secret ${name} has owner ${stored.owner?.uuid ?? '(none)'} after the update, expected ${opts.ownerUuid ?? '(none)'}`);
     const storedGroups = ((stored.groups ?? []) as Json[]).map((g) => String(g.uuid)).sort();
