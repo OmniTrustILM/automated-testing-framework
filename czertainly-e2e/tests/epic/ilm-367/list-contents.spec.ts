@@ -117,7 +117,7 @@ test.describe('certificate list contents', () => {
         await persona.become(cleanup, `${run}-s29-role-2`, {
             allowAllResources: false,
             resources: [
-                { name: 'certificates', actions: ['list'] },
+                { name: 'certificates', actions: ['list', 'detail'] },
                 { name: 'raProfiles', actions: ['members'] },
                 { name: 'groups', actions: [], objects: [denyD] },
             ],
