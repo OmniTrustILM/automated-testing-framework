@@ -193,6 +193,10 @@ export async function createSecret(
         return String(detail.state).toLowerCase() === 'active' && detail.enabled === true;
     }, `the secret ${name} is active and enabled`, 60_000);
     await sendOk(admin, 'PATCH', `/api/v1/secrets/${uuid}`, { ownerUuid: opts.ownerUuid ?? '', groupUuids: opts.groups ?? [] });
+    const stored = (await sendOk(admin, 'GET', `/api/v1/secrets/${uuid}`)).json as Json;
+    if ((stored.owner?.uuid ?? '') !== (opts.ownerUuid ?? '')) throw new Error(`The secret ${name} has owner ${stored.owner?.uuid ?? '(none)'} after the update, expected ${opts.ownerUuid ?? '(none)'}`);
+    const storedGroups = ((stored.groups ?? []) as Json[]).map((g) => String(g.uuid)).sort();
+    if (JSON.stringify(storedGroups) !== JSON.stringify([...(opts.groups ?? [])].sort())) throw new Error(`The secret ${name} has groups [${storedGroups}] after the update`);
     return { uuid, name };
 }
 
