@@ -438,17 +438,19 @@ test.describe('owner, detail page', () => {
 
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificateUuid]))[certificateUuid];
         expect(reported, 'C-own is reported to its owner').toBeDefined();
-        expect(reported, 'the owner may delete').toContain('delete');
+        expect(reported, 'the owner may archive and update').toEqual(expect.arrayContaining(['archive', 'update']));
+        expect(reported, 'the owner may not delete').not.toContain('delete');
 
         const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
         await login.goto();
         await login.login();
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         const main = page.locator('main');
-        await expect(main.getByTestId('trash-button'), 'Delete is enabled: the owner may delete').toBeEnabled();
-        for (const testId of ['retweet-button', 'gavel-button']) {
+        await expect(main.getByTestId('archive-button'), 'Archive is enabled: the owner may archive').toBeEnabled();
+        await expect(main.getByRole('button', { name: 'Update Owner' }), 'Update Owner is enabled: the owner may update').toBeEnabled();
+        for (const testId of ['trash-button', 'retweet-button', 'gavel-button']) {
             const control = main.getByTestId(testId).first();
-            await expect(control, `${testId} is disabled: its endpoint checks only the resource`).toBeDisabled();
+            await expect(control, `${testId} is disabled: its action is not reported or its endpoint checks only the resource`).toBeDisabled();
             await control.locator('xpath=..').hover();
             await expect(page.getByRole('tooltip'), `${testId} names the missing permission`).toContainText(/permission/i);
         }
