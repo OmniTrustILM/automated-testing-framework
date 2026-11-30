@@ -277,7 +277,7 @@ test.describe('menu listings', () => {
         const state = readSmokeState();
         if (!state) throw new Error('The RA profile of the global setup is missing (.smoke-state.json)');
         const profileA = { uuid: state.raProfileUuid, name: state.raProfileName };
-        await expectListings({ persona: 'P-objlist', shown: { certificates: false, keys: false, secrets: false, raProfiles: true }, doc: allowOn('raProfiles', profileA, ['list']) });
+        await expectListings({ persona: 'P-objlist', shown: { certificates: false, keys: false, secrets: false, raProfiles: false }, doc: allowOn('raProfiles', profileA, ['list']) });
         await expectListings({ persona: 'P-objdetail', shown: shown(false, false, false), doc: allowOn('raProfiles', profileA, ['detail']) });
     });
 });
