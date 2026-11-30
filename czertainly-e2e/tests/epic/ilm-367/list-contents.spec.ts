@@ -1,5 +1,5 @@
 /**
- * list-contents — Epic ilm#367: which certificates a group member, an owner or a list-grant holder sees and opens (S4, S6, S29).
+ * list-contents — Epic ilm#367: which certificates a group member, an owner or a list-grant holder sees and opens (S4, S6, S29), and the allowed actions of an all-resources role with one denied object (S30).
  * WHY: the list filter joins ownership, grants and group access; a group deny removes only the access gained through the group.
  * HOW: the restricted account takes a persona's role per test; objects are made by the administrator and removed by the cleanup.
  */
@@ -8,7 +8,7 @@ import { test, expect, request as playwrightRequest, APIRequestContext } from '@
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, send, sendOk } from '../../../utils/epicOwnership';
-import { Persona, listedCertificates, newKeyMaterial, uploadCertificate, Keys } from '../../../utils/epicVisibility';
+import { Persona, actionsByObject, allowedActions, listedCertificates, newKeyMaterial, uploadCertificate, Keys } from '../../../utils/epicVisibility';
 
 const REGRESSION = ['@epic-367', '@regression'];
 
@@ -124,5 +124,26 @@ test.describe('certificate list contents', () => {
         });
         expect((await listedCertificates(persona.api)).uuids, 'a list grant: C-d is listed').toContain(foreign.uuid);
         expect((await send(persona.api, 'GET', `/api/v1/certificates/${foreign.uuid}`)).status, 'a list grant: the detail of C-d').toBe(200);
+    });
+});
+
+test.describe('all-resources role with an object deny', () => {
+    test('S30: an all-resources role with a deny on one object', { tag: REGRESSION }, async () => {
+        const certX = await uploadCertificate(admin, cleanup, keys, `${run}-s30-x.example.com`);
+        const certY = await uploadCertificate(admin, cleanup, keys, `${run}-s30-y.example.com`);
+        await persona.become(cleanup, `${run}-s30-role`, {
+            allowAllResources: true,
+            resources: [{ name: 'certificates', actions: [], objects: [{ uuid: certX.uuid, name: certX.cn, allow: [], deny: ['update'] }] }],
+        });
+
+        const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certX.uuid, certY.uuid]));
+        expect(reported[certX.uuid], 'C-x: update is not reported').not.toContain('update');
+        expect(reported[certY.uuid], 'C-y: update is reported').toContain('update');
+
+        const ownerOf = async (uuid: string) => ((await sendOk(admin, 'GET', `/api/v1/certificates/${uuid}`)).json as Json).owner ?? null;
+        const ownerBefore = await ownerOf(certX.uuid);
+        expect((await send(persona.api, 'PATCH', `/api/v1/certificates/${certX.uuid}`, { ownerUuid: persona.userUuid })).status, 'C-x: the PATCH').toBe(403);
+        expect(await ownerOf(certX.uuid), 'C-x is unchanged').toEqual(ownerBefore);
+        expect((await send(persona.api, 'PATCH', `/api/v1/certificates/${certY.uuid}`, { ownerUuid: persona.userUuid })).status, 'C-y: the PATCH succeeds').toBeLessThan(300);
     });
 });
