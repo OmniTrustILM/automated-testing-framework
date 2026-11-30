@@ -10,6 +10,7 @@ import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, send, sendOk } from '../../../utils/epicOwnership';
 import { randomUUID } from 'node:crypto';
+import { getCertificateKeyUuid } from '../../../utils/keyUtils';
 import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
 import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
@@ -281,12 +282,13 @@ test.describe('menu listings', () => {
 interface Call { action: string; method: 'GET' | 'PATCH' | 'DELETE'; path: string; body?: unknown }
 
 /** The reported actions must be accepted, every other grantable action refused; the deleting call goes last. */
-async function expectReportedAccepted(api: APIRequestContext, label: string, resource: string, uuid: string, calls: Call[]): Promise<void> {
+async function expectReportedAccepted(api: APIRequestContext, label: string, resource: string, uuid: string, calls: Call[], onDeleted: () => void): Promise<void> {
     const reported = actionsByObject(await allowedActions(api, resource, [uuid]))[uuid] ?? [];
     for (const call of calls) {
         const answer = await send(api, call.method, call.path, call.body);
         if (reported.includes(call.action)) expect(answer.status, `${label}: ${call.action} is reported and accepted`).toBeLessThan(300);
         else expect(answer.status, `${label}: ${call.action} is not reported and refused`).toBe(403);
+        if (call.method === 'DELETE' && answer.status < 300) onDeleted();
     }
 }
 
@@ -305,6 +307,8 @@ test.describe('allowed-actions match the endpoints', () => {
         for (const [index, row] of personas.entries()) {
             const certificate = await uploadCertificate(admin, cleanup, keys, `${run}-s10-${index}.example.com`, { ownerUuid: row.owner });
             const secret = await createSecret(admin, cleanup, vault, `${run}-s10-secret-${index}`, { ownerUuid: row.owner });
+            const keyUuid = await getCertificateKeyUuid(admin, certificate.uuid);
+            if (keyUuid) cleanup.key(keyUuid);
             await sendDisable(admin, secret.uuid);
             if (row.api === persona.api) {
                 if (row.doc) await persona.become(cleanup, `${run}-s10-role-${index}`, row.doc);
@@ -314,13 +318,13 @@ test.describe('allowed-actions match the endpoints', () => {
                 { action: 'detail', method: 'GET', path: `/api/v1/certificates/${certificate.uuid}` },
                 { action: 'update', method: 'PATCH', path: `/api/v1/certificates/${certificate.uuid}`, body: { ownerUuid: row.owner ?? '', groupUuids: [] } },
                 { action: 'delete', method: 'DELETE', path: `/api/v1/certificates/${certificate.uuid}` },
-            ]);
+            ], () => cleanup.forget('certificate', certificate.identity.fingerprint));
             await expectReportedAccepted(row.api, `${row.label}, secret`, 'secrets', secret.uuid, [
                 { action: 'detail', method: 'GET', path: `/api/v1/secrets/${secret.uuid}` },
                 { action: 'update', method: 'PATCH', path: `/api/v1/secrets/${secret.uuid}`, body: { ownerUuid: row.owner ?? '' } },
                 { action: 'enable', method: 'PATCH', path: `/api/v1/secrets/${secret.uuid}/enable` },
                 { action: 'delete', method: 'DELETE', path: `/api/v1/secrets/${secret.uuid}?deleteInVaults=true` },
-            ]);
+            ], () => cleanup.forget('secret', secret.name));
             await persona.restore();
         }
     });

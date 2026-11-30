@@ -315,6 +315,13 @@ export class Cleanup {
         return step;
     }
 
+    /** An object the test deleted itself: its cleanup step (and its certificate entry) is dropped; a certificate's key is kept for removal. */
+    forget(resource: string, name: string): void {
+        const left = this.steps.filter((step) => !(step.describe.resource === resource && step.describe.name === name));
+        this.steps.splice(0, this.steps.length, ...left);
+        this.certificates.delete(name);
+    }
+
     /** A certificate the test may create. */
     certificate(fingerprint: string): void {
         if (!this.certificates.has(fingerprint)) this.certificates.set(fingerprint, false);
