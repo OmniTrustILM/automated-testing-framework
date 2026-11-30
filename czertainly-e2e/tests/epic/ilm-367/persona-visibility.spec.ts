@@ -14,7 +14,7 @@ import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
 import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
 import {
-    Persona, actionsByObject, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, Keys,
+    Persona, actionsByObject, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys,
 } from '../../../utils/epicVisibility';
 
 const REGRESSION = ['@epic-367', '@regression'];
@@ -79,6 +79,25 @@ test.describe('certificate list contents', () => {
 
         const statistics = (await sendOk(persona.api, 'GET', '/api/v1/statistics')).json as Json;
         expect(statistics.totalCertificates, 'the dashboard statistics count').toBe(2);
+    });
+
+    test('S5: members on every group shows every grouped object', { tag: REGRESSION }, async () => {
+        test.setTimeout(420_000);
+        const g1 = await createGroup(admin, cleanup, `${run}-s5-g1`);
+        const g2 = await createGroup(admin, cleanup, `${run}-s5-g2`);
+        const g3 = await createGroup(admin, cleanup, `${run}-s5-g3`);
+        const certA = await uploadCertificate(admin, cleanup, keys, `${run}-s5-a.example.com`, { groups: [g1.uuid] });
+        const certN = await uploadCertificate(admin, cleanup, keys, `${run}-s5-n.example.com`);
+        const keyG = await createKey(admin, cleanup, `${run}-s5-key`, { groups: [g2.uuid] });
+        const vault = await createVaultProfile(admin, cleanup, `${run}-s5-vp`);
+        const secretG = await createSecret(admin, cleanup, vault, `${run}-s5-secret`, { groups: [g3.uuid] });
+        await persona.become(cleanup, `${run}-s5-role`, { allowAllResources: false, resources: [{ name: 'groups', actions: ['members'] }] });
+
+        const certificates = (await listedCertificates(persona.api)).uuids;
+        expect(certificates, 'the certificate list holds C-a').toContain(certA.uuid);
+        expect(certificates, 'the certificate list does not hold the ungrouped C-n').not.toContain(certN.uuid);
+        expect(await listedUuids(persona.api, 'keys'), 'the key list holds K-g').toContain(keyG.uuid);
+        expect(await listedUuids(persona.api, 'secrets'), 'the secret list holds S-g').toContain(secretG.uuid);
     });
 
     test('S6: an object in an allowed and a denied group is neither listed nor opened', { tag: REGRESSION }, async () => {

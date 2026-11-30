@@ -15,7 +15,8 @@ import { PermissionDocument, permissionBody } from './regression/rbac/authApi';
 import { Profile, parseProfile, restrictedIdentity } from './regression/rbac/identities';
 import { certificate, Identity } from './regression/inventory/importFixtures';
 import { newKeyMaterial } from './regression/pkiBuilders';
-import { Cleanup, Json, send, sendOk, uploadAndFind, waitUntil } from './epicOwnership';
+import { Cleanup, Json, createSoftwareTokenProfile, send, sendOk, uploadAndFind, waitUntil } from './epicOwnership';
+import { SOFT_PROVIDER, schemaRequestAttribute } from './regression/protocols/protocolCa';
 import { ApiAnswer } from './regression/apiReads';
 
 export type Keys = ReturnType<typeof newKeyMaterial>;
@@ -205,4 +206,29 @@ export async function createSecret(
 export async function listedUuids(api: APIRequestContext, resource: 'certificates' | 'secrets' | 'keys'): Promise<string[]> {
     const body = (await sendOk(api, 'POST', `/api/v1/${resource}`, { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json;
     return ((body.items ?? body.certificates ?? []) as Json[]).map((r) => String(r.uuid));
+}
+
+/** An RSA key pair on a software token of its own (removed with it by the cleanup), in the groups given. */
+export async function createKey(admin: APIRequestContext, cleanup: Cleanup, name: string, opts: { groups?: string[] } = {}): Promise<{ uuid: string; name: string; tokenProfileUuid: string }> {
+    const tokenProfileUuid = await createSoftwareTokenProfile(admin, cleanup, `${name}-token`);
+    const profile = ((await sendOk(admin, 'GET', '/api/v1/tokenProfiles?enabled=true')).json as Json[]).find((p) => p.uuid === tokenProfileUuid);
+    if (!profile) throw new Error(`The token profile ${tokenProfileUuid} is not listed`);
+    const tokenUuid = String(profile.tokenInstanceUuid);
+    const base = `/api/v1/tokens/${tokenUuid}/tokenProfiles/${tokenProfileUuid}/keys/keyPair`;
+    const schema = (await sendOk(admin, 'GET', `${base}/attributes`)).json as Json[];
+    const attribute = (def: { name: string; uuid: string }, contentType: string, data: unknown, reference?: string) =>
+        schemaRequestAttribute(schema.find((a) => a.name === def.name), def, contentType, [{ data, ...(reference ? { reference } : {}) }]);
+    const created = await sendOk(admin, 'POST', base, {
+        name,
+        description: 'Epic test key',
+        groupUuids: opts.groups ?? [],
+        attributes: [
+            attribute(SOFT_PROVIDER.keyAlias, 'string', `${name}key`.replace(/[^a-z0-9]/gi, '').slice(0, 30)),
+            attribute(SOFT_PROVIDER.keyAlgorithm, 'string', 'RSA', 'RSA'),
+            attribute(SOFT_PROVIDER.rsaKeySize, 'integer', 2048, 'RSA_2048'),
+        ],
+        customAttributes: await requiredCustomAttributes(admin, 'keys', name),
+        enabled: true,
+    });
+    return { uuid: String((created.json as Json).uuid), name, tokenProfileUuid };
 }
