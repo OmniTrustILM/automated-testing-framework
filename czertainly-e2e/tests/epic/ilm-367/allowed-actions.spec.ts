@@ -73,6 +73,7 @@ test.describe('allowed-actions request', () => {
         const upper = await allowedActions(admin, 'certificates', [certificateUuid.toUpperCase()]);
         expect(upper.status, 'the upper-case UUID').toBe(200);
         expect(Object.keys(actionsByObject(upper)), 'the item once, its uuid in lower case').toEqual([certificateUuid.toLowerCase()]);
+        expect((upper.json as { items: unknown[] }).items, 'the item appears once').toHaveLength(1);
     });
 });
 
