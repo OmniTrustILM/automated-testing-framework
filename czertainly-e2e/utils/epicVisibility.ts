@@ -205,7 +205,8 @@ export async function createSecret(
 /** The uuids a list endpoint shows the account (`POST` with a page of 1,000); certificates answer `certificates`, keys `cryptographicKeys`, secrets `items`. */
 export async function listedUuids(api: APIRequestContext, resource: 'certificates' | 'secrets' | 'keys'): Promise<string[]> {
     const body = (await sendOk(api, 'POST', `/api/v1/${resource}`, { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json;
-    return ((body.items ?? body.certificates ?? body.cryptographicKeys ?? []) as Json[]).map((r) => String(r.uuid));
+    // the key list has a row for each key item (private and public key), the key's own uuid is the wrapper's
+    return ((body.items ?? body.certificates ?? body.cryptographicKeys ?? []) as Json[]).map((r) => String(r.keyWrapperUuid ?? r.uuid));
 }
 
 /** An RSA key pair on a software token of its own (removed with it by the cleanup), in the groups given. */
