@@ -421,7 +421,7 @@ export async function createGroup(admin: APIRequestContext, cleanup: Cleanup, na
 }
 
 export async function createCustomAttribute(
-    admin: APIRequestContext, cleanup: Cleanup, name: string,
+    admin: APIRequestContext, cleanup: Cleanup, name: string, resources: string[] = ['certificates'],
 ): Promise<{ uuid: string; name: string; contentType: string }> {
     const created = await sendOk(admin, 'POST', '/api/v1/attributes/custom', {
         name,
@@ -433,7 +433,7 @@ export async function createCustomAttribute(
         readOnly: false,
         list: false,
         multiSelect: false,
-        resources: ['certificates'],
+        resources,
     });
     const uuid = (created.json as Json).uuid as string;
     cleanup.add('custom attribute', name, () => sendOk(admin, 'DELETE', '/api/v1/attributes/custom', [uuid]));

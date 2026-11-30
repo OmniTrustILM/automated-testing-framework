@@ -240,14 +240,17 @@ export async function createKey(admin: APIRequestContext, cleanup: Cleanup, name
     return { uuid, name, tokenProfileUuid };
 }
 
-/** An RA profile under the authority of the global setup, created disabled as the platform makes it and removed by the cleanup. */
-export async function createRaProfileOfSetup(admin: APIRequestContext, cleanup: Cleanup, env: TestEnv, name: string): Promise<Named & { authorityUuid: string }> {
+/** An RA profile under the given authority (the global setup's when none is given), created disabled as the platform makes it and removed by the cleanup. */
+export async function createRaProfileOfSetup(
+    admin: APIRequestContext, cleanup: Cleanup, env: TestEnv, name: string, authorityUuid?: string,
+): Promise<Named & { authorityUuid: string }> {
     const state = readSmokeState();
     if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+    const authority = authorityUuid ?? state.authorityUuid;
     const profile = await createRaProfile(admin, {
-        name, authorityUuid: state.authorityUuid, endEntityProfileName: env.smoke.ejbcaEndEntityProfile!,
+        name, authorityUuid: authority, endEntityProfileName: env.smoke.ejbcaEndEntityProfile!,
         certificateProfileName: env.smoke.ejbcaCertificateProfile!, caName: env.smoke.ejbcaCaName!, usernamePrefix: 'atf-',
     });
-    cleanup.add('raProfile', name, () => deleteRaProfile(admin, state.authorityUuid, profile.uuid));
-    return { ...profile, authorityUuid: state.authorityUuid };
+    cleanup.add('raProfile', name, () => deleteRaProfile(admin, authority, profile.uuid));
+    return { ...profile, authorityUuid: authority };
 }
