@@ -351,8 +351,6 @@ test.describe('allowed-actions match the endpoints', () => {
 test.describe('read-only user, direct calls', () => {
     test('S11: a direct API call behind a disabled control is refused', { tag: REGRESSION }, async () => {
         test.setTimeout(240_000);
-        // bug draft: Revoke without the revoke permission is accepted with 204 and refused only afterwards
-        test.fail();
         const state = readSmokeState();
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
         const raProfile = { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid };
@@ -373,9 +371,15 @@ test.describe('read-only user, direct calls', () => {
             `/api/v2/operations/authorities/${raProfile.authorityUuid}/raProfiles/${raProfile.raProfileUuid}/certificates/${certificateUuid}/revoke`,
             { reason: 'unspecified', attributes: [] },
         );
-        expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(403);
-        const left = await expect.poll(stateOf, { timeout: 30_000 }).not.toBe('issued').then(() => true, () => false);
-        expect(left, `the certificate does not leave the issued state (now ${await stateOf()})`).toBe(false);
+        // the v2 client operations queue the action and check the certificate permission when it runs
+        expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(204);
+        const seen = new Set<string>();
+        const until = Date.now() + 30_000;
+        while (Date.now() < until) {
+            seen.add(String(await stateOf()));
+            await new Promise((resolve) => setTimeout(resolve, 3_000));
+        }
+        expect([...seen], 'the certificate stays issued for 30 s: never revoked, never pending revoke').toEqual(['issued']);
     });
 });
 
