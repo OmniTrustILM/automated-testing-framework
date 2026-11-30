@@ -458,7 +458,7 @@ test.describe('allowed-actions request fails', () => {
         for (const testId of ['edit-button', 'delete-button', 'disable-button']) {
             await expect(main.getByTestId(testId).first(), `read-only user: ${testId} is disabled from the profile`).toBeDisabled();
         }
-        expect(aborted, 'the allowed-actions request was sent and aborted').toBeGreaterThan(1000);
+        expect(aborted, 'the allowed-actions request was sent and aborted').toBeGreaterThan(0);
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
@@ -492,7 +492,7 @@ test.describe('certificate without a location permission', () => {
         await login.login();
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(page.getByRole('tab', { name: 'Details', exact: true }), 'the certificate page is shown').toBeVisible();
-        await expect(page.getByRole('tab', { name: 'Histories', exact: true }), 'the other tabs are shown').toBeVisible();
+        await expect(page.getByRole('tab', { name: 'History', exact: true }), 'the other tabs are shown').toBeVisible();
 
         const locationsTab = page.getByRole('tab', { name: 'Locations', exact: true });
         if (await locationsTab.count() > 0) await expect(locationsTab, 'the Locations tab is disabled').toBeDisabled();
@@ -519,7 +519,7 @@ test.describe('owner, detail page', () => {
         await login.login();
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         const main = page.locator('main');
-        await expect(main.getByTestId('archive-button'), 'Archive is enabled: the owner may archive').toBeDisabled();
+        await expect(main.getByTestId('archive-button'), 'Archive is enabled: the owner may archive').toBeEnabled();
         await expect(main.getByRole('button', { name: 'Update Owner' }), 'Update Owner is enabled: the owner may update').toBeEnabled();
         for (const testId of ['trash-button', 'retweet-button', 'gavel-button']) {
             const control = main.getByTestId(testId).first();
