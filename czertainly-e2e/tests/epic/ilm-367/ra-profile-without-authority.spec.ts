@@ -78,7 +78,7 @@ test.describe('RA profile without an authority', () => {
             await input.click();
             await input.fill(`${run}-after`);
             await main.getByTestId('save-custom-value').click();
-            await expect.poll(async () => customAttributeValue(await stored(), attribute.name), { message: 'the new attribute value is saved' }).toBe(`${run}-wrong`);
+            await expect.poll(async () => customAttributeValue(await stored(), attribute.name), { message: 'the new attribute value is saved' }).toBe(`${run}-after`);
             await expect(main, 'no action ended in an error').not.toContainText(/access denied|unexpected error/i);
         } finally {
             try {

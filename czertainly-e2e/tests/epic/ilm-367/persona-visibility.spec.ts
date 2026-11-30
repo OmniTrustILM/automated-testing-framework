@@ -577,7 +577,7 @@ test.describe('owner and group member, secret and key detail', () => {
             await page.goto(listUrl);
             await expect(main.getByText(name).first(), `${who}: ${name} is listed`).toBeVisible();
             await page.goto(detailUrl);
-            await expect(page.getByText(/access granted/i).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
+            await expect(page.getByText(/access denied/i).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
         };
         const signIn = async () => {
             await page.context().clearCookies();
