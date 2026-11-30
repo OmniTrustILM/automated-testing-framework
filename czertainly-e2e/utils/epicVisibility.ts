@@ -1,0 +1,138 @@
+/**
+ * epicVisibility — helpers of the Epic ilm#367 tests: the personas (a role with the permissions of one scenario, assigned to the
+ * dedicated restricted account), certificates with owner and groups, the allowed-actions request.
+ * WHY: every scenario needs another set of grants on the same account; the role is made, assigned and waited for here, and the account's own
+ * roles are put back after each test, before the test's roles are deleted.
+ * HOW: the restricted account's context renews its token like the Epic accounts' ones; every object goes into the test's Cleanup.
+ */
+
+import { APIRequestContext } from '@playwright/test';
+import { TestEnv } from './env';
+import { openAuthenticatedApiContext } from './auth/apiContext';
+import { RENEW_MARGIN_MS, renewingContext } from './auth/renewingContext';
+import { requiredCustomAttributes } from './regression/customAttributes';
+import { PermissionDocument, permissionBody } from './regression/rbac/authApi';
+import { Profile, parseProfile, restrictedIdentity } from './regression/rbac/identities';
+import { certificate, Identity } from './regression/inventory/importFixtures';
+import { newKeyMaterial } from './regression/pkiBuilders';
+import { Cleanup, Json, send, sendOk, uploadAndFind, userUuid, waitUntil } from './epicOwnership';
+import { ApiAnswer } from './regression/apiReads';
+
+export type Keys = ReturnType<typeof newKeyMaterial>;
+export { newKeyMaterial };
+
+/** The restricted account of the tier (REG_RESTRICTED_USERNAME / _PASSWORD); the test fails with the missing variable named. */
+export function restrictedCredentials(): { username: string; password: string } {
+    const credentials = restrictedIdentity();
+    if (!credentials) throw new Error('REG_RESTRICTED_USERNAME and REG_RESTRICTED_PASSWORD are required: the account the personas of this Epic are assigned to');
+    return credentials;
+}
+
+/** An API context that acts as the restricted account and renews its token; `grant` must stay open while it is used. */
+export function restrictedApi(grant: APIRequestContext, env: TestEnv): APIRequestContext {
+    const credentials = restrictedCredentials();
+    return renewingContext(() => openAuthenticatedApiContext(grant, { ...env, ...credentials }, { minLifetimeMs: RENEW_MARGIN_MS }));
+}
+
+export async function readProfileOf(api: APIRequestContext): Promise<Profile> {
+    return parseProfile((await sendOk(api, 'GET', '/api/v1/auth/profile')).json);
+}
+
+export interface Named { uuid: string; name: string }
+
+export async function createRole(admin: APIRequestContext, cleanup: Cleanup, name: string, doc: PermissionDocument): Promise<Named> {
+    const created = await sendOk(admin, 'POST', '/api/v1/roles', {
+        name, description: 'Epic test persona', customAttributes: await requiredCustomAttributes(admin, 'roles', name),
+    });
+    const uuid = (created.json as Json).uuid as string;
+    cleanup.add('role', name, () => sendOk(admin, 'DELETE', `/api/v1/roles/${uuid}`));
+    await sendOk(admin, 'POST', `/api/v1/roles/${uuid}/permissions`, permissionBody(doc));
+    return { uuid, name };
+}
+
+/** The resource-level actions a profile must report for the document before a test relies on it (object grants are not part of it). */
+function reflects(profile: Profile, roleUuids: string[], doc: PermissionDocument | undefined): boolean {
+    const held = profile.roles.map((r) => r.uuid).sort();
+    if (held.length !== roleUuids.length || !roleUuids.slice().sort().every((u, i) => u === held[i])) return false;
+    if (!doc || doc.allowAllResources) return true;
+    return (doc.resources ?? []).every((r) => {
+        if (!r.actions?.length) return true;
+        const reported = profile.allowedActions.find((a) => a.resource === r.name)?.actions ?? [];
+        return r.actions.every((a) => reported.includes(a));
+    });
+}
+
+/** The restricted account, whose roles a test replaces with its persona's and puts back afterwards. */
+export class Persona {
+    private original: string[] | undefined;
+    readonly api: APIRequestContext;
+
+    private constructor(private readonly admin: APIRequestContext, readonly userUuid: string, api: APIRequestContext) {
+        this.api = api;
+    }
+
+    static async open(admin: APIRequestContext, grant: APIRequestContext, env: TestEnv): Promise<Persona> {
+        const uuid = await userUuid(admin, restrictedCredentials().username);
+        return new Persona(admin, uuid, restrictedApi(grant, env));
+    }
+
+    private async setRoles(roleUuids: string[], doc?: PermissionDocument): Promise<Profile> {
+        await sendOk(this.admin, 'PATCH', `/api/v1/users/${this.userUuid}/roles`, roleUuids);
+        let last: Profile | undefined;
+        await waitUntil(async () => {
+            last = await readProfileOf(this.api);
+            return reflects(last, roleUuids, doc);
+        }, `the profile of the restricted account reflects its roles ${roleUuids.join(', ') || '(none)'}`, 60_000);
+        return last as Profile;
+    }
+
+    /** Makes the role of the document the account's only role and waits until its profile reflects it; returns that profile. */
+    async become(cleanup: Cleanup, name: string, doc: PermissionDocument): Promise<Profile> {
+        if (this.original === undefined) {
+            this.original = ((await sendOk(this.admin, 'GET', `/api/v1/users/${this.userUuid}/roles`)).json as Json[]).map((r) => String(r.uuid));
+        }
+        const role = await createRole(this.admin, cleanup, name, doc);
+        return this.setRoles([role.uuid], doc);
+    }
+
+    /** The account's own roles again; call before the cleanup deletes the test's roles. */
+    async restore(): Promise<void> {
+        if (this.original === undefined) return;
+        const roles = this.original;
+        this.original = undefined;
+        await this.setRoles(roles);
+    }
+}
+
+/** A certificate uploaded by the administrator without an owner, in the groups given, and removed by the cleanup. */
+export async function uploadCertificate(
+    admin: APIRequestContext, cleanup: Cleanup, keys: Keys, cn: string, opts: { groups?: string[]; ownerUuid?: string } = {},
+): Promise<{ uuid: string; cn: string; identity: Identity }> {
+    const identity = certificate(cn, { keys });
+    const uuid = await uploadAndFind(admin, admin, cleanup, identity);
+    await sendOk(admin, 'PATCH', `/api/v1/certificates/${uuid}`, { ownerUuid: opts.ownerUuid ?? '', groupUuids: opts.groups ?? [] });
+    return { uuid, cn, identity };
+}
+
+export const allowedActions = (api: APIRequestContext, resource: string, uuids: unknown): Promise<ApiAnswer> =>
+    send(api, 'POST', `/api/v1/resources/${resource}/objects/allowed-actions`, { uuids });
+
+/** The allowed actions reported per object uuid. */
+export function actionsByObject(answer: ApiAnswer): Record<string, string[]> {
+    const items = ((answer.json as Json)?.items ?? []) as Json[];
+    return Object.fromEntries(items.map((i) => [String(i.uuid), (i.allowedActions as string[]).map(String)]));
+}
+
+/** The uuids of the certificates the account's list shows, over all pages of the given size (the count is the answer's own). */
+export async function listedCertificates(api: APIRequestContext, itemsPerPage = 100): Promise<{ uuids: string[]; totalItems: number; pages: string[][] }> {
+    const pages: string[][] = [];
+    let totalItems = 0;
+    for (let pageNumber = 1; pageNumber <= 200; pageNumber++) {
+        const body = (await sendOk(api, 'POST', '/api/v1/certificates', { itemsPerPage, pageNumber, filters: [] })).json as Json;
+        totalItems = Number(body.totalItems);
+        const rows = ((body.certificates ?? []) as Json[]).map((c) => String(c.uuid));
+        pages.push(rows);
+        if (pageNumber >= Number(body.totalPages ?? 1) || rows.length === 0) break;
+    }
+    return { uuids: pages.flat(), totalItems, pages };
+}
