@@ -8,15 +8,16 @@
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { createRaProfile, deleteRaProfile } from '../../../utils/raProfileUtils';
-import { Cleanup, Json, adminApi, createGroup, send, sendOk } from '../../../utils/epicOwnership';
+import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk } from '../../../utils/epicOwnership';
+import { LoginPage } from '../../../pages/LoginPage';
+import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { randomUUID } from 'node:crypto';
 import { getCertificateKeyUuid } from '../../../utils/keyUtils';
 import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
 import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
 import {
-    Persona, Named, actionsByObject, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys,
+    Persona, actionsByObject, createRaProfileOfSetup, restrictedCredentials, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys,
 } from '../../../utils/epicVisibility';
 
 const REGRESSION = ['@epic-367', '@regression'];
@@ -157,18 +158,9 @@ test.describe('certificate list contents', () => {
 
 test.describe('all-resources role with an object deny', () => {
     test('S30: an all-resources role with a deny on one object', { tag: REGRESSION }, async () => {
-        const state = readSmokeState();
-        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
-        const create = async (name: string): Promise<Named> => {
-            const profile = await createRaProfile(admin, {
-                name, authorityUuid: state.authorityUuid, endEntityProfileName: env.smoke.ejbcaEndEntityProfile!,
-                certificateProfileName: env.smoke.ejbcaCertificateProfile!, caName: env.smoke.ejbcaCaName!, usernamePrefix: 'atf-',
-            });
-            cleanup.add('raProfile', name, () => deleteRaProfile(admin, state.authorityUuid, profile.uuid));
-            return profile;
-        };
-        const profileA = await create(`${run}-s30-a`);
-        const profileB = await create(`${run}-s30-b`);
+        const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s30-a`);
+        const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s30-b`);
+        const authorityUuid = profileA.authorityUuid;
         await persona.become(cleanup, `${run}-s30-role`, {
             allowAllResources: true,
             resources: [{ name: 'raProfiles', actions: [], objects: [{ uuid: profileA.uuid, name: profileA.name, allow: [], deny: ['update'] }] }],
@@ -179,7 +171,7 @@ test.describe('all-resources role with an object deny', () => {
         expect(reported[profileA.uuid], 'A: update is not reported').not.toContain('update');
         expect(reported[profileB.uuid], 'B: update is reported').toContain('update');
 
-        const path = (uuid: string) => `/api/v1/authorities/${state.authorityUuid}/raProfiles/${uuid}`;
+        const path = (uuid: string) => `/api/v1/authorities/${authorityUuid}/raProfiles/${uuid}`;
         const detail = async (uuid: string) => (await sendOk(admin, 'GET', path(uuid))).json as Json;
         const editBody = async (uuid: string) => ({
             description: `${run} changed`,
@@ -351,6 +343,70 @@ test.describe('allowed-actions match the endpoints', () => {
                 { action: 'delete', method: 'DELETE', path: `/api/v1/secrets/${secret.uuid}?deleteInVaults=true` },
             ], () => cleanup.forget('secret', secret.name));
             await persona.restore();
+        }
+    });
+});
+
+test.describe('read-only user, direct calls', () => {
+    test('S11: a direct API call behind a disabled control is refused', { tag: REGRESSION }, async () => {
+        test.setTimeout(240_000);
+        // bug draft: Revoke without the revoke permission is accepted with 204 and refused only afterwards
+        test.fail();
+        const state = readSmokeState();
+        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+        const raProfile = { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid };
+        const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, raProfile, `${run}-s11.example.com`);
+        await persona.become(cleanup, `${run}-s11-role`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'certificates', actions: ['list', 'detail'] },
+                { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
+                { name: 'authorities', actions: ['list', 'detail'] },
+            ],
+        });
+
+        const stateOf = async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).state;
+        expect(await stateOf(), 'the certificate is issued').toBe('issued');
+        const revoke = await send(
+            persona.api, 'POST',
+            `/api/v2/operations/authorities/${raProfile.authorityUuid}/raProfiles/${raProfile.raProfileUuid}/certificates/${certificateUuid}/revoke`,
+            { reason: 'unspecified', attributes: [] },
+        );
+        expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(403);
+        const left = await expect.poll(stateOf, { timeout: 30_000 }).not.toBe('issued').then(() => true, () => false);
+        expect(left, `the certificate does not leave the issued state (now ${await stateOf()})`).toBe(false);
+    });
+});
+
+test.describe('grant on one object, detail page', () => {
+    test('S16: a grant on one object enables actions on that object only', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(300_000);
+        const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s16-a`);
+        const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s16-b`);
+        await persona.become(cleanup, `${run}-s16-role`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'raProfiles', actions: ['list', 'detail'], objects: [{ uuid: profileA.uuid, name: profileA.name, allow: ['update', 'enable'], deny: [] }] },
+                { name: 'authorities', actions: ['detail'] },
+            ],
+        });
+
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        await expect(page.getByTestId('sidebar-profiles-raprofiles'), 'RA Profiles is in the menu').toBeAttached();
+
+        const raProfilePage = new RaProfilePage(page);
+        await raProfilePage.goToDetail(profileA.authorityUuid, profileA.uuid);
+        await expect(raProfilePage.main.getByTestId('edit-button'), 'A: Edit is enabled').toBeEnabled();
+        await expect(raProfilePage.enableButton, 'A: Enable is enabled').toBeEnabled();
+
+        await raProfilePage.goToDetail(profileB.authorityUuid, profileB.uuid);
+        for (const testId of ['edit-button', 'enable-button']) {
+            const control = raProfilePage.main.getByTestId(testId).first();
+            await expect(control, `B: ${testId} is disabled`).toBeDisabled();
+            await control.locator('xpath=..').hover();
+            await expect(page.getByRole('tooltip'), `B: ${testId} names the missing permission`).toContainText(/permission/i);
         }
     });
 });

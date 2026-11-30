@@ -18,6 +18,8 @@ import { newKeyMaterial } from './regression/pkiBuilders';
 import { Cleanup, Json, createSoftwareTokenProfile, send, sendOk, uploadAndFind, waitUntil } from './epicOwnership';
 import { SOFT_PROVIDER, schemaRequestAttribute } from './regression/protocols/protocolCa';
 import { ApiAnswer } from './regression/apiReads';
+import { createRaProfile, deleteRaProfile } from './raProfileUtils';
+import { readSmokeState } from './smokeState';
 
 export type Keys = ReturnType<typeof newKeyMaterial>;
 export { newKeyMaterial };
@@ -236,4 +238,16 @@ export async function createKey(admin: APIRequestContext, cleanup: Cleanup, name
     const storedGroups = ((stored.groups ?? []) as Json[]).map((g) => String(g.uuid)).sort();
     if (JSON.stringify(storedGroups) !== JSON.stringify([...(opts.groups ?? [])].sort())) throw new Error(`The key ${name} has groups [${storedGroups}] after it was created, expected [${opts.groups ?? []}]`);
     return { uuid, name, tokenProfileUuid };
+}
+
+/** An RA profile under the authority of the global setup, created disabled as the platform makes it and removed by the cleanup. */
+export async function createRaProfileOfSetup(admin: APIRequestContext, cleanup: Cleanup, env: TestEnv, name: string): Promise<Named & { authorityUuid: string }> {
+    const state = readSmokeState();
+    if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+    const profile = await createRaProfile(admin, {
+        name, authorityUuid: state.authorityUuid, endEntityProfileName: env.smoke.ejbcaEndEntityProfile!,
+        certificateProfileName: env.smoke.ejbcaCertificateProfile!, caName: env.smoke.ejbcaCaName!, usernamePrefix: 'atf-',
+    });
+    cleanup.add('raProfile', name, () => deleteRaProfile(admin, state.authorityUuid, profile.uuid));
+    return { ...profile, authorityUuid: state.authorityUuid };
 }
