@@ -64,7 +64,6 @@ test.describe('menu listings', () => {
         const vault = await createVaultProfile(admin, cleanup, `${run}-s1-vp`);
         const keys = newKeyMaterial();
         const c1 = await uploadCertificate(admin, cleanup, keys, `${run}-s1-c1.example.com`);
-        await createSecret(admin, cleanup, vault, `${run}-s1-own`, { ownerUuid: persona.userUuid });
         await createSecret(admin, cleanup, vault, `${run}-s1-g`, { groups: [g.uuid] });
         await createSecret(admin, cleanup, vault, `${run}-s1-gd`, { groups: [g.uuid, d.uuid] });
 
@@ -72,7 +71,6 @@ test.describe('menu listings', () => {
         const cases: Array<Row & { doc?: PermissionDocument }> = [
             { persona: 'P0', shown: shown(false, false, false) },
             { persona: 'P-create', shown: shown(true, false, false), doc: alone({ allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] }) },
-            { persona: 'P-owner', shown: shown(false, false, true) },
             {
                 persona: 'P-group', shown: shown(false, false, true),
                 doc: alone({ allowAllResources: false, resources: [{ name: 'groups', actions: [], objects: [{ uuid: g.uuid, name: g.name, allow: ['members'], deny: [] }] }] }),
@@ -90,10 +88,13 @@ test.describe('menu listings', () => {
                 persona: 'P-objgrant-detail', shown: shown(false, false, false),
                 doc: alone({ allowAllResources: false, resources: [{ name: 'certificates', actions: [], objects: [{ uuid: c1.uuid, name: c1.cn, allow: ['detail'], deny: [] }] }] }),
             },
+            { persona: 'P-owner', shown: shown(false, false, true) },
         ];
 
         for (const row of cases) {
             await test.step(row.persona, async () => {
+                // the account owns S-own only from its own row on, so the rows before it are users without any object
+                if (row.persona === 'P-owner') await createSecret(admin, cleanup, vault, `${run}-s1-own`, { ownerUuid: persona.userUuid });
                 if (row.doc) await persona.become(cleanup, `${run}-s1-${row.persona.toLowerCase()}`, row.doc);
                 else await persona.becomeRoleless();
                 const listings = async () => (await readProfileOf(persona.api)).allowedListings;
