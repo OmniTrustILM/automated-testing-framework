@@ -75,6 +75,7 @@ test.describe('RA profile without an authority', () => {
             await expect(attributeRow.getByTestId('edit-button'), 'custom attribute editing is enabled').toBeEnabled();
             await attributeRow.getByTestId('edit-button').click();
             const input = main.getByTestId(`text-input-${attribute.name}`);
+            await input.click();
             await input.fill(`${run}-after`);
             await main.getByTestId('save-custom-value').click();
             await expect.poll(async () => customAttributeValue(await stored(), attribute.name), { message: 'the new attribute value is saved' }).toBe(`${run}-after`);
