@@ -165,17 +165,11 @@ export async function listedCertificates(api: APIRequestContext, itemsPerPage = 
 
 export interface VaultProfileRef { vaultUuid: string; profileUuid: string; name: string }
 
-/** A vault on the connected credential provider with the secret interface, and an enabled vault profile in it; both removed by the cleanup. */
+/** An enabled vault profile in the platform's existing vault instance (a vault needs the provider's own connection attributes, which a test does not own); removed by the cleanup. */
 export async function createVaultProfile(admin: APIRequestContext, cleanup: Cleanup, name: string): Promise<VaultProfileRef> {
-    const connectors = ((await sendOk(admin, 'POST', '/api/v2/connectors/list', { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json).items as Json[];
-    const provider = connectors.find((c) => c.version === 'v2' && c.status === 'connected' && ((c.interfaces ?? []) as Json[]).some((i) => i.code === 'secret'));
-    if (!provider) throw new Error('No connected credential provider with the secret interface is registered: a vault cannot be made');
-    const secretInterface = ((provider.interfaces ?? []) as Json[]).find((i) => i.code === 'secret') as Json;
-    const vault = await sendOk(admin, 'POST', '/api/v1/vaults', {
-        connectorUuid: provider.uuid, interfaceUuid: secretInterface.uuid, name: `${name}-vault`, attributes: [], customAttributes: [],
-    });
-    const vaultUuid = String((vault.json as Json).uuid);
-    cleanup.add('vault', `${name}-vault`, () => sendOk(admin, 'DELETE', `/api/v1/vaults/${vaultUuid}`));
+    const vaults = ((await sendOk(admin, 'POST', '/api/v1/vaults/list', { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json).items as Json[];
+    if (!vaults.length) throw new Error('No vault instance is registered on the platform: a vault profile cannot be made');
+    const vaultUuid = String(vaults[0].uuid);
     const profile = await sendOk(admin, 'POST', `/api/v1/vaults/${vaultUuid}/vaultProfiles`, { name, description: '', attributes: [], customAttributes: [] });
     const profileUuid = String((profile.json as Json).uuid);
     cleanup.add('vault profile', name, () => sendOk(admin, 'DELETE', `/api/v1/vaults/${vaultUuid}/vaultProfiles/${profileUuid}`));
