@@ -96,7 +96,7 @@ test.describe('certificate list contents', () => {
 
         const certificates = (await listedCertificates(persona.api)).uuids;
         expect(certificates, 'the certificate list holds C-a').toContain(certA.uuid);
-        expect(certificates, 'the certificate list does not hold the ungrouped C-n').toContain(certN.uuid);
+        expect(certificates, 'the certificate list does not hold the ungrouped C-n').not.toContain(certN.uuid);
         expect(await listedUuids(persona.api, 'keys'), 'the key list holds K-g').toContain(keyG.uuid);
         expect(await listedUuids(persona.api, 'secrets'), 'the secret list holds S-g').toContain(secretG.uuid);
     });
@@ -242,7 +242,7 @@ test.describe('hidden sections opened directly', () => {
 
         await persona.become(cleanup, `${run}-s3-role`, allowOn('raProfiles', { uuid: state.raProfileUuid, name: state.raProfileName }, ['detail']));
         const detail = await send(persona.api, 'GET', `/api/v1/raProfiles/${state.raProfileUuid}`);
-        expect(detail.status, 'RA profile A: the detail').toBe(404);
+        expect(detail.status, 'RA profile A: the detail').toBe(200);
         expect((detail.json as Json).uuid, 'the detail is of profile A').toBe(state.raProfileUuid);
     });
 });
@@ -287,7 +287,7 @@ async function expectReportedAccepted(api: APIRequestContext, label: string, res
     for (const call of calls) {
         const answer = await send(api, call.method, call.path, call.body);
         if (reported.includes(call.action)) expect(answer.status, `${label}: ${call.action} is reported and accepted`).toBeLessThan(300);
-        else expect(answer.status, `${label}: ${call.action} is not reported and refused`).toBe(200);
+        else expect(answer.status, `${label}: ${call.action} is not reported and refused`).toBe(403);
         if (call.method === 'DELETE' && answer.status < 300) onDeleted();
     }
 }
