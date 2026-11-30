@@ -17,7 +17,7 @@ import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
 import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
 import {
-    Persona, actionsByObject, createRaProfileOfSetup, restrictedCredentials, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys,
+    Persona, actionsByObject, createRaProfileOfSetup, createRole, restrictedCredentials, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys,
 } from '../../../utils/epicVisibility';
 
 const REGRESSION = ['@epic-367', '@regression'];
@@ -375,6 +375,55 @@ test.describe('read-only user, direct calls', () => {
         expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(403);
         const left = await expect.poll(stateOf, { timeout: 30_000 }).not.toBe('issued').then(() => true, () => false);
         expect(left, `the certificate does not leave the issued state (now ${await stateOf()})`).toBe(false);
+    });
+});
+
+test.describe('read-only user, detail pages', () => {
+    test('S13: changing actions are disabled for a read-only user', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(420_000);
+        const state = readSmokeState();
+        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+        const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s13.example.com`);
+        const subjectRole = await createRole(admin, cleanup, `${run}-s13-subject`, { allowAllResources: false, resources: [] });
+        await persona.become(cleanup, `${run}-s13-role`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'certificates', actions: ['list', 'detail'] },
+                { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
+                { name: 'authorities', actions: ['list', 'detail'] },
+                { name: 'roles', actions: ['list', 'detail'] },
+                { name: 'settings', actions: ['list', 'detail'] },
+            ],
+        });
+
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        const main = page.locator('main');
+        const expectDisabled = async (page_: string, testIds: string[]) => {
+            for (const testId of testIds) {
+                const control = main.getByTestId(testId).first();
+                await expect(control, `${page_}: ${testId} is disabled`).toBeDisabled();
+                await control.locator('xpath=..').hover();
+                await expect(page.getByRole('tooltip'), `${page_}: ${testId} names the missing permission`).toContainText(/permission/i);
+            }
+        };
+
+        await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
+        await expect(main.getByTestId('refresh-icon').first(), 'the certificate page is shown').toBeVisible();
+        await expectDisabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'gavel-button']);
+
+        await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
+        await expect(main.getByTestId('edit-button'), 'the RA profile page is shown').toBeVisible();
+        await expectDisabled('RA profile', ['edit-button', 'delete-button', 'disable-button']);
+
+        await page.goto(`/administrator/#/roles/detail/${subjectRole.uuid}`);
+        await expect(main.getByTestId('pencil-button'), 'the role page is shown').toBeVisible();
+        await expectDisabled('role', ['pencil-button', 'trash-button', 'user-cog-button', 'lock-button']);
+
+        await page.goto('/administrator/#/settings');
+        await expect(main.getByTestId('pencil-button'), 'the settings page is shown').toBeVisible();
+        await expectDisabled('settings', ['pencil-button']);
     });
 });
 
