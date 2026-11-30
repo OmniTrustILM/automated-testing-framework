@@ -66,7 +66,8 @@ test.describe('read-only user, direct calls', () => {
             `/api/v2/operations/authorities/${raProfile.authorityUuid}/raProfiles/${raProfile.raProfileUuid}/certificates/${certificateUuid}/revoke`,
             { reason: 'unspecified', attributes: [] },
         );
-        expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(403);
-        expect(await stateOf(), 'the certificate is not revoked').toBe('issued');
+        expect.soft(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(403);
+        const settled = await expect.poll(stateOf, { timeout: 30_000 }).not.toBe('issued').then(() => true, () => false);
+        expect(settled, `the certificate does not leave the issued state (now ${await stateOf()})`).toBe(false);
     });
 });
