@@ -469,6 +469,37 @@ test.describe('allowed-actions request fails', () => {
     });
 });
 
+test.describe('certificate without a location permission', () => {
+    test('S22: the Locations tab needs locations list', { tag: ['@epic-367'] }, async ({ page }) => {
+        test.setTimeout(300_000);
+        const state = readSmokeState();
+        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+        const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s22.example.com`);
+        await persona.become(cleanup, `${run}-s22-role`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'certificates', actions: ['list', 'detail'] },
+                { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
+            ],
+        });
+        const locationRequests: string[] = [];
+        page.on('request', (request) => {
+            if (new URL(request.url()).pathname.includes('/locations')) locationRequests.push(request.url());
+        });
+
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
+        await expect(page.getByRole('tab', { name: 'Details', exact: true }), 'the certificate page is shown').toBeVisible();
+        await expect(page.getByRole('tab', { name: 'History', exact: true }), 'the other tabs are shown').toBeVisible();
+
+        const locationsTab = page.getByRole('tab', { name: 'Locations', exact: true });
+        if (await locationsTab.count() > 0) await expect(locationsTab, 'the Locations tab is disabled').toBeDisabled();
+        expect(locationRequests, 'the certificate\'s locations are not requested').toEqual([]);
+    });
+});
+
 test.describe('owner, detail page', () => {
     test('S15: the owner of a certificate keeps the actions on it', { tag: REGRESSION }, async ({ page }) => {
         test.setTimeout(420_000);
