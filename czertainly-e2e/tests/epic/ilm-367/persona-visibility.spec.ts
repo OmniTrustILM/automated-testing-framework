@@ -10,6 +10,7 @@ import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk } from '../../../utils/epicOwnership';
 import { LoginPage } from '../../../pages/LoginPage';
+import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { randomUUID } from 'node:crypto';
 import { getCertificateKeyUuid } from '../../../utils/keyUtils';
@@ -424,6 +425,47 @@ test.describe('read-only user, detail pages', () => {
         await page.goto('/administrator/#/settings');
         await expect(main.getByTestId('pencil-button'), 'the settings page is shown').toBeVisible();
         await expectDisabled('settings', ['pencil-button']);
+    });
+});
+
+test.describe('allowed-actions request fails', () => {
+    test('S21: a failed allowed-actions request falls back to the profile', { tag: ['@epic-367'] }, async ({ page }) => {
+        test.setTimeout(300_000);
+        const state = readSmokeState();
+        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+        await persona.become(cleanup, `${run}-s21-role`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
+                { name: 'authorities', actions: ['list', 'detail'] },
+            ],
+        });
+        let aborted = 0;
+        await page.route('**/objects/allowed-actions', async (route) => {
+            aborted++;
+            await route.abort();
+        });
+        const main = page.locator('main');
+        const openDetail = async () => {
+            await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
+            await expect(main.getByTestId('edit-button'), 'the page loads').toBeVisible();
+        };
+
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        await openDetail();
+        for (const testId of ['edit-button', 'delete-button', 'disable-button']) {
+            await expect(main.getByTestId(testId).first(), `read-only user: ${testId} is disabled from the profile`).toBeDisabled();
+        }
+        expect(aborted, 'the allowed-actions request was sent and aborted').toBeGreaterThan(0);
+
+        await page.context().clearCookies();
+        await loginAsSmokeUser(page, env);
+        await openDetail();
+        for (const testId of ['edit-button', 'delete-button', 'disable-button']) {
+            await expect(main.getByTestId(testId).first(), `administrator: ${testId} is enabled from the profile`).toBeEnabled();
+        }
     });
 });
 
