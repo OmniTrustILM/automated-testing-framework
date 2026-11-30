@@ -70,6 +70,7 @@ test.describe('RA profile without an authority', () => {
             await raProfilePage.assertStatus('Disabled');
             expect((await stored()).enabled, 'Disable changed the profile').toBe(false);
 
+            await raProfilePage.tab('Attributes').click();
             const attributeRow = main.locator('tr').filter({ hasText: attribute.name });
             await expect(attributeRow.getByTestId('edit-button'), 'custom attribute editing is enabled').toBeEnabled();
             await attributeRow.getByTestId('edit-button').click();
