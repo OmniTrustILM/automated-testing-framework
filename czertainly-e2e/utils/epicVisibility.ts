@@ -230,5 +230,9 @@ export async function createKey(admin: APIRequestContext, cleanup: Cleanup, name
         customAttributes: await requiredCustomAttributes(admin, 'keys', name),
         enabled: true,
     });
-    return { uuid: String((created.json as Json).uuid), name, tokenProfileUuid };
+    const uuid = String((created.json as Json).uuid);
+    const stored = (await sendOk(admin, 'GET', `/api/v1/keys/${uuid}`)).json as Json;
+    const storedGroups = ((stored.groups ?? []) as Json[]).map((g) => String(g.uuid)).sort();
+    if (JSON.stringify(storedGroups) !== JSON.stringify([...(opts.groups ?? [])].sort())) throw new Error(`The key ${name} has groups [${storedGroups}] after it was created, expected [${opts.groups ?? []}]`);
+    return { uuid, name, tokenProfileUuid };
 }
