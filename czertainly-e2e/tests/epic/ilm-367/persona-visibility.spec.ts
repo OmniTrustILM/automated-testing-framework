@@ -179,7 +179,7 @@ test.describe('all-resources role with an object deny', () => {
         });
 
         const descriptionBefore = (await detail(profileA.uuid)).description ?? null;
-        expect((await send(persona.api, 'PUT', path(profileA.uuid), await editBody(profileA.uuid))).status, 'A: the PUT').toBe(200);
+        expect((await send(persona.api, 'PUT', path(profileA.uuid), await editBody(profileA.uuid))).status, 'A: the PUT').toBe(403);
         expect((await detail(profileA.uuid)).description ?? null, 'A is unchanged').toEqual(descriptionBefore);
         const putB = await send(persona.api, 'PUT', path(profileB.uuid), await editBody(profileB.uuid));
         expect(putB.status, `B: the PUT succeeds: ${putB.text}`).toBeLessThan(300);
@@ -405,7 +405,7 @@ test.describe('read-only user, detail pages', () => {
                 const control = main.getByTestId(testId).first();
                 await expect(control, `${page_}: ${testId} is disabled`).toBeDisabled();
                 await control.locator('xpath=..').hover();
-                await expect(page.getByRole('tooltip'), `${page_}: ${testId} names the missing permission`).toContainText(/zzz-no-match/i);
+                await expect(page.getByRole('tooltip'), `${page_}: ${testId} names the missing permission`).toContainText(/permission/i);
             }
         };
 
@@ -447,7 +447,7 @@ test.describe('grant on one object, detail page', () => {
 
         const raProfilePage = new RaProfilePage(page);
         await raProfilePage.goToDetail(profileA.authorityUuid, profileA.uuid);
-        await expect(raProfilePage.main.getByTestId('edit-button'), 'A: Edit is enabled').toBeDisabled();
+        await expect(raProfilePage.main.getByTestId('edit-button'), 'A: Edit is enabled').toBeEnabled();
         await expect(raProfilePage.enableButton, 'A: Enable is enabled').toBeEnabled();
 
         await raProfilePage.goToDetail(profileB.authorityUuid, profileB.uuid);
