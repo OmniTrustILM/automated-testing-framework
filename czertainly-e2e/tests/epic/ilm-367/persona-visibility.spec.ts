@@ -197,11 +197,13 @@ test.describe('allowed-actions of an owner', () => {
 
 interface Row {
     persona: string;
-    shown: { certificates: boolean; keys: boolean; secrets: boolean };
+    shown: { certificates: boolean; keys: boolean; secrets: boolean; raProfiles?: boolean };
     doc?: PermissionDocument;
 }
 
 const shown = (certificates: boolean, keys: boolean, secrets: boolean) => ({ certificates, keys, secrets });
+
+const RESOURCES = ['certificates', 'keys', 'secrets', 'raProfiles'] as const;
 
 /** The account takes the row's persona (no role when it has no document) and its profile must list exactly the sections of the row. */
 async function expectListings(row: Row): Promise<void> {
@@ -209,11 +211,11 @@ async function expectListings(row: Row): Promise<void> {
         if (row.doc) await persona.become(cleanup, `${run}-s1-${row.persona.toLowerCase()}`, row.doc);
         else await persona.becomeRoleless();
         const listings = async () => (await readProfileOf(persona.api)).allowedListings;
-        const wanted = (l: string[]) => (['certificates', 'keys', 'secrets'] as const).every((r) => l.includes(r) === row.shown[r]);
+        const wanted = (l: string[]) => RESOURCES.every((r) => l.includes(r) === !!row.shown[r]);
         const got = await pollUntil(listings, wanted, { timeoutMs: 45_000, intervalMs: 1_500, onTimeout: 'return' });
         for (const always of ['dashboard', 'approvals']) expect(got, `${row.persona}: ${always} is listed`).toContain(always);
-        for (const resource of ['certificates', 'keys', 'secrets'] as const) {
-            expect(got.includes(resource), `${row.persona}: ${resource} ${row.shown[resource] ? 'shown' : 'hidden'}`).toBe(row.shown[resource]);
+        for (const resource of RESOURCES) {
+            expect(got.includes(resource), `${row.persona}: ${resource} ${row.shown[resource] ? 'shown' : 'hidden'}`).toBe(!!row.shown[resource]);
         }
     });
 }
@@ -270,12 +272,13 @@ test.describe('menu listings', () => {
         await expectListings({ persona: 'P-owner', shown: shown(false, false, true) });
     });
 
-    // The role save with an object grant on a certificate answers 500 (Resource.CERTIFICATE has no object access); 3 attempts, same error.
-    test.fixme('S1: allowedListings with a list grant or a detail grant on one certificate', { tag: REGRESSION }, async () => {
+    test('S1: allowedListings with an object-level list grant or detail grant on an RA profile', { tag: REGRESSION }, async () => {
         test.setTimeout(240_000);
-        const c1 = await uploadCertificate(admin, cleanup, newKeyMaterial(), `${run}-s1-c1.example.com`);
-        await expectListings({ persona: 'P-objgrant', shown: shown(true, false, false), doc: allowOn('certificates', { uuid: c1.uuid, name: c1.cn }, ['list']) });
-        await expectListings({ persona: 'P-objgrant-detail', shown: shown(false, false, false), doc: allowOn('certificates', { uuid: c1.uuid, name: c1.cn }, ['detail']) });
+        const state = readSmokeState();
+        if (!state) throw new Error('The RA profile of the global setup is missing (.smoke-state.json)');
+        const profileA = { uuid: state.raProfileUuid, name: state.raProfileName };
+        await expectListings({ persona: 'P-objlist', shown: { certificates: false, keys: false, secrets: false, raProfiles: true }, doc: allowOn('raProfiles', profileA, ['list']) });
+        await expectListings({ persona: 'P-objdetail', shown: shown(false, false, false), doc: allowOn('raProfiles', profileA, ['detail']) });
     });
 });
 
