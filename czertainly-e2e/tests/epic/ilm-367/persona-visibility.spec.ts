@@ -427,6 +427,34 @@ test.describe('read-only user, detail pages', () => {
     });
 });
 
+test.describe('owner, detail page', () => {
+    test('S15: the owner of a certificate keeps the actions on it', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(420_000);
+        const state = readSmokeState();
+        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+        const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s15.example.com`);
+        await sendOk(admin, 'PATCH', `/api/v1/certificates/${certificateUuid}`, { ownerUuid: persona.userUuid, groupUuids: [] });
+        await persona.becomeRoleless();
+
+        const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificateUuid]))[certificateUuid];
+        expect(reported, 'C-own is reported to its owner').toBeDefined();
+        expect(reported, 'the owner may delete').toContain('delete');
+
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
+        const main = page.locator('main');
+        await expect(main.getByTestId('trash-button'), 'Delete is enabled: the owner may delete').toBeEnabled();
+        for (const testId of ['retweet-button', 'gavel-button']) {
+            const control = main.getByTestId(testId).first();
+            await expect(control, `${testId} is disabled: its endpoint checks only the resource`).toBeDisabled();
+            await control.locator('xpath=..').hover();
+            await expect(page.getByRole('tooltip'), `${testId} names the missing permission`).toContainText(/permission/i);
+        }
+    });
+});
+
 test.describe('grant on one object, detail page', () => {
     test('S16: a grant on one object enables actions on that object only', { tag: REGRESSION }, async ({ page }) => {
         test.setTimeout(300_000);
