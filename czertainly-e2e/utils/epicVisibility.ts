@@ -113,6 +113,14 @@ export class Persona {
         return this.setRoles([role.uuid], doc);
     }
 
+    /** No role at all, as a user whose only access is what objects give it; waits until the profile shows no role. */
+    async becomeRoleless(): Promise<Profile> {
+        if (this.original === undefined) {
+            this.original = ((await sendOk(this.admin, 'GET', `/api/v1/users/${this.userUuid}/roles`)).json as Json[]).map((r) => String(r.uuid));
+        }
+        return this.setRoles([]);
+    }
+
     /** The account's own roles again; call before the cleanup deletes the test's roles. */
     async restore(): Promise<void> {
         if (this.original === undefined) return;
@@ -153,4 +161,49 @@ export async function listedCertificates(api: APIRequestContext, itemsPerPage = 
         if (pageNumber >= Number(body.totalPages ?? 1) || rows.length === 0) break;
     }
     return { uuids: pages.flat(), totalItems, pages };
+}
+
+export interface VaultProfileRef { vaultUuid: string; profileUuid: string; name: string }
+
+/** A vault on the connected credential provider with the secret interface, and an enabled vault profile in it; both removed by the cleanup. */
+export async function createVaultProfile(admin: APIRequestContext, cleanup: Cleanup, name: string): Promise<VaultProfileRef> {
+    const connectors = ((await sendOk(admin, 'POST', '/api/v2/connectors/list', { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json).items as Json[];
+    const provider = connectors.find((c) => c.version === 'v2' && c.status === 'connected' && ((c.interfaces ?? []) as Json[]).some((i) => i.code === 'secret'));
+    if (!provider) throw new Error('No connected credential provider with the secret interface is registered: a vault cannot be made');
+    const secretInterface = ((provider.interfaces ?? []) as Json[]).find((i) => i.code === 'secret') as Json;
+    const vault = await sendOk(admin, 'POST', '/api/v1/vaults', {
+        connectorUuid: provider.uuid, interfaceUuid: secretInterface.uuid, name: `${name}-vault`, attributes: [], customAttributes: [],
+    });
+    const vaultUuid = String((vault.json as Json).uuid);
+    cleanup.add('vault', `${name}-vault`, () => sendOk(admin, 'DELETE', `/api/v1/vaults/${vaultUuid}`));
+    const profile = await sendOk(admin, 'POST', `/api/v1/vaults/${vaultUuid}/vaultProfiles`, { name, description: '', attributes: [], customAttributes: [] });
+    const profileUuid = String((profile.json as Json).uuid);
+    cleanup.add('vault profile', name, () => sendOk(admin, 'DELETE', `/api/v1/vaults/${vaultUuid}/vaultProfiles/${profileUuid}`));
+    await sendOk(admin, 'PATCH', `/api/v1/vaults/${vaultUuid}/vaultProfiles/${profileUuid}/enable`);
+    return { vaultUuid, profileUuid, name };
+}
+
+/** A generic secret in the vault profile, active and enabled (Core activates it asynchronously), with owner and groups; removed by the cleanup. */
+export async function createSecret(
+    admin: APIRequestContext, cleanup: Cleanup, vault: VaultProfileRef, name: string, opts: { groups?: string[]; ownerUuid?: string } = {},
+): Promise<Named> {
+    const created = await sendOk(admin, 'POST', `/api/v1/vaults/${vault.vaultUuid}/vaultProfiles/${vault.profileUuid}/secrets`, {
+        name, description: 'Epic test secret', secret: { type: 'generic', content: 'epic-367-content' }, attributes: [], customAttributes: [],
+    });
+    const uuid = String((created.json as Json).uuid);
+    cleanup.add('secret', name, () => sendOk(admin, 'DELETE', `/api/v1/secrets/${uuid}?deleteInVaults=true`));
+    await waitUntil(async () => {
+        const detail = (await sendOk(admin, 'GET', `/api/v1/secrets/${uuid}`)).json as Json;
+        if (String(detail.state).toLowerCase() === 'failed') throw new Error(`The secret ${name} is failed`);
+        if (String(detail.state).toLowerCase() === 'active' && detail.enabled !== true) await sendOk(admin, 'PATCH', `/api/v1/secrets/${uuid}/enable`);
+        return String(detail.state).toLowerCase() === 'active' && detail.enabled === true;
+    }, `the secret ${name} is active and enabled`, 60_000);
+    await sendOk(admin, 'PATCH', `/api/v1/secrets/${uuid}`, { ownerUuid: opts.ownerUuid ?? '', groupUuids: opts.groups ?? [] });
+    return { uuid, name };
+}
+
+/** The uuids a list endpoint shows the account (`POST` with a page of 1,000); certificates answer `certificates`, the others `items`. */
+export async function listedUuids(api: APIRequestContext, resource: 'certificates' | 'secrets' | 'keys'): Promise<string[]> {
+    const body = (await sendOk(api, 'POST', `/api/v1/${resource}`, { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json;
+    return ((body.items ?? body.certificates ?? []) as Json[]).map((r) => String(r.uuid));
 }
