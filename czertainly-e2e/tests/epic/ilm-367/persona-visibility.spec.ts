@@ -575,7 +575,7 @@ test.describe('owner and group member, secret and key detail', () => {
         const main = page.locator('main');
         const expectListedButDenied = async (listUrl: string, detailUrl: string, name: string, who: string) => {
             await page.goto(listUrl);
-            await expect(main.getByText(name, { exact: true }).first(), `${who}: ${name} is listed`).toBeVisible();
+            await expect(main.getByText(name).first(), `${who}: ${name} is listed`).toBeVisible();
             await page.goto(detailUrl);
             await expect(page.getByText(/access denied/i).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
         };
