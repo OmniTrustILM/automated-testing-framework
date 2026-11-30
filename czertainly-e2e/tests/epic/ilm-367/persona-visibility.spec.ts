@@ -277,3 +277,56 @@ test.describe('menu listings', () => {
         await expectListings({ persona: 'P-objgrant-detail', shown: shown(false, false, false), doc: allowOn('certificates', { uuid: c1.uuid, name: c1.cn }, ['detail']) });
     });
 });
+
+interface Call { action: string; method: 'GET' | 'PATCH' | 'DELETE'; path: string; body?: unknown }
+
+/** The reported actions must be accepted, every other grantable action refused; the deleting call goes last. */
+async function expectReportedAccepted(api: APIRequestContext, label: string, resource: string, uuid: string, calls: Call[]): Promise<void> {
+    const reported = actionsByObject(await allowedActions(api, resource, [uuid]))[uuid] ?? [];
+    for (const call of calls) {
+        const answer = await send(api, call.method, call.path, call.body);
+        if (reported.includes(call.action)) expect(answer.status, `${label}: ${call.action} is reported and accepted`).toBeLessThan(300);
+        else expect(answer.status, `${label}: ${call.action} is not reported and refused`).toBe(403);
+    }
+}
+
+test.describe('allowed-actions match the endpoints', () => {
+    test('S10: every reported action is accepted and every omitted action refused', { tag: REGRESSION }, async () => {
+        test.setTimeout(420_000);
+        const vault = await createVaultProfile(admin, cleanup, `${run}-s10-vp`);
+        const personas: Array<{ label: string; api: APIRequestContext; owner?: string; doc?: Parameters<Persona['become']>[2] }> = [
+            { label: 'P-ro', api: persona.api, doc: { allowAllResources: false, resources: [
+                { name: 'certificates', actions: ['list', 'detail'] }, { name: 'raProfiles', actions: ['members'] },
+                { name: 'secrets', actions: ['list', 'detail'] }, { name: 'vaultProfiles', actions: ['members'] },
+            ] } },
+            { label: 'P-owner', api: persona.api, owner: persona.userUuid },
+            { label: 'administrator', api: admin },
+        ];
+        for (const [index, row] of personas.entries()) {
+            const certificate = await uploadCertificate(admin, cleanup, keys, `${run}-s10-${index}.example.com`, { ownerUuid: row.owner });
+            const secret = await createSecret(admin, cleanup, vault, `${run}-s10-secret-${index}`, { ownerUuid: row.owner });
+            await sendDisable(admin, secret.uuid);
+            if (row.api === persona.api) {
+                if (row.doc) await persona.become(cleanup, `${run}-s10-role-${index}`, row.doc);
+                else await persona.becomeRoleless();
+            }
+            await expectReportedAccepted(row.api, `${row.label}, certificate`, 'certificates', certificate.uuid, [
+                { action: 'detail', method: 'GET', path: `/api/v1/certificates/${certificate.uuid}` },
+                { action: 'update', method: 'PATCH', path: `/api/v1/certificates/${certificate.uuid}`, body: { ownerUuid: row.owner ?? '', groupUuids: [] } },
+                { action: 'delete', method: 'DELETE', path: `/api/v1/certificates/${certificate.uuid}` },
+            ]);
+            await expectReportedAccepted(row.api, `${row.label}, secret`, 'secrets', secret.uuid, [
+                { action: 'detail', method: 'GET', path: `/api/v1/secrets/${secret.uuid}` },
+                { action: 'update', method: 'PATCH', path: `/api/v1/secrets/${secret.uuid}`, body: { ownerUuid: row.owner ?? '' } },
+                { action: 'enable', method: 'PATCH', path: `/api/v1/secrets/${secret.uuid}/enable` },
+                { action: 'delete', method: 'DELETE', path: `/api/v1/secrets/${secret.uuid}?deleteInVaults=true` },
+            ]);
+            await persona.restore();
+        }
+    });
+});
+
+async function sendDisable(api: APIRequestContext, secretUuid: string): Promise<void> {
+    const answer = await send(api, 'PATCH', `/api/v1/secrets/${secretUuid}/disable`);
+    if (answer.status >= 300) throw new Error(`Disabling the secret answered ${answer.status}: ${answer.text}`);
+}
