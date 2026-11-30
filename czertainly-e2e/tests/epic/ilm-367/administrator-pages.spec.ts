@@ -46,7 +46,7 @@ test.describe('administrator, detail pages', () => {
         const role = await createRole(admin, cleanup, `${run}-s19-subject`, { allowAllResources: false, resources: [] });
 
         const reported = actionsByObject(await allowedActions(admin, 'certificates', [certificateUuid]))[certificateUuid];
-        expect(reported, 'the certificate is reported to the administrator').toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'archive']));
+        expect(reported, 'the certificate is reported to the administrator').toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'archive', 'zzz']));
         const profileActions = actionsByObject(await allowedActions(admin, 'raProfiles', [state.raProfileUuid]))[state.raProfileUuid];
         expect(profileActions, 'the RA profile is reported to the administrator').toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'enable']));
 
