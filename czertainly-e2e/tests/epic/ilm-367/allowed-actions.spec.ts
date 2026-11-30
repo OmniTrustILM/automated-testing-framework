@@ -1,5 +1,5 @@
 /**
- * allowed-actions — Epic ilm#367: request limits and UUID formats of POST /v1/resources/{resource}/objects/allowed-actions (S7), and which actions it reports (S9).
+ * allowed-actions — Epic ilm#367: request limits and UUID formats of POST /v1/resources/{resource}/objects/allowed-actions and which actions it reports.
  * WHY: the endpoint takes a list of UUIDs from the client; its limits and its refusals must be exact.
  * HOW: the administrator asks about a certificate the test uploaded; the answers' status and messages are compared with the contract.
  */

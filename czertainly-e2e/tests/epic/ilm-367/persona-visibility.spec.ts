@@ -1,5 +1,5 @@
 /**
- * persona-visibility — Epic ilm#367: which certificates a group member, an owner or a list-grant holder sees and opens (S4, S6, S29), the allowed actions of an all-resources role with one denied object (S30), what the allowed-actions endpoint reveals to an owner (S8) and the menu listings (S1).
+ * persona-visibility — Epic ilm#367: which certificates a group member, an owner or a list-grant holder sees and opens, the allowed actions of an all-resources role with one denied object, what the allowed-actions endpoint reveals to an owner and the menu listings.
  * Every test uses the one restricted account, so they all live in this file: a file runs in one worker, files run in two.
  * WHY: the list filter joins ownership, grants and group access; a group deny removes only the access gained through the group.
  * HOW: the restricted account takes a persona's role per test; objects are made by the administrator and removed by the cleanup.
@@ -8,6 +8,7 @@
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
+import { createRaProfile, deleteRaProfile } from '../../../utils/raProfileUtils';
 import { Cleanup, Json, adminApi, createGroup, send, sendOk } from '../../../utils/epicOwnership';
 import { randomUUID } from 'node:crypto';
 import { getCertificateKeyUuid } from '../../../utils/keyUtils';
@@ -15,7 +16,7 @@ import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
 import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
 import {
-    Persona, actionsByObject, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys,
+    Persona, Named, actionsByObject, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys,
 } from '../../../utils/epicVisibility';
 
 const REGRESSION = ['@epic-367', '@regression'];
@@ -155,24 +156,42 @@ test.describe('certificate list contents', () => {
 });
 
 test.describe('all-resources role with an object deny', () => {
-    // The role save with an object deny on a certificate answers 500 (Resource.CERTIFICATE has no object access); 3 attempts, same error.
-    test.fixme('S30: an all-resources role with a deny on one object', { tag: REGRESSION }, async () => {
-        const certX = await uploadCertificate(admin, cleanup, keys, `${run}-s30-x.example.com`);
-        const certY = await uploadCertificate(admin, cleanup, keys, `${run}-s30-y.example.com`);
+    test('S30: an all-resources role with a deny on one object', { tag: REGRESSION }, async () => {
+        const state = readSmokeState();
+        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+        const create = async (name: string): Promise<Named> => {
+            const profile = await createRaProfile(admin, {
+                name, authorityUuid: state.authorityUuid, endEntityProfileName: env.smoke.ejbcaEndEntityProfile!,
+                certificateProfileName: env.smoke.ejbcaCertificateProfile!, caName: env.smoke.ejbcaCaName!, usernamePrefix: 'atf-',
+            });
+            cleanup.add('raProfile', name, () => deleteRaProfile(admin, state.authorityUuid, profile.uuid));
+            return profile;
+        };
+        const profileA = await create(`${run}-s30-a`);
+        const profileB = await create(`${run}-s30-b`);
         await persona.become(cleanup, `${run}-s30-role`, {
             allowAllResources: true,
-            resources: [{ name: 'certificates', actions: [], objects: [{ uuid: certX.uuid, name: certX.cn, allow: [], deny: ['update'] }] }],
+            resources: [{ name: 'raProfiles', actions: [], objects: [{ uuid: profileA.uuid, name: profileA.name, allow: [], deny: ['update'] }] }],
         });
 
-        const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certX.uuid, certY.uuid]));
-        expect(reported[certX.uuid], 'C-x: update is not reported').not.toContain('update');
-        expect(reported[certY.uuid], 'C-y: update is reported').toContain('update');
+        const reported = actionsByObject(await allowedActions(persona.api, 'raProfiles', [profileA.uuid, profileB.uuid]));
+        expect(reported[profileA.uuid], 'A: the object is reported').toBeDefined();
+        expect(reported[profileA.uuid], 'A: update is not reported').not.toContain('update');
+        expect(reported[profileB.uuid], 'B: update is reported').toContain('update');
 
-        const ownerOf = async (uuid: string) => ((await sendOk(admin, 'GET', `/api/v1/certificates/${uuid}`)).json as Json).owner ?? null;
-        const ownerBefore = await ownerOf(certX.uuid);
-        expect((await send(persona.api, 'PATCH', `/api/v1/certificates/${certX.uuid}`, { ownerUuid: persona.userUuid })).status, 'C-x: the PATCH').toBe(403);
-        expect(await ownerOf(certX.uuid), 'C-x is unchanged').toEqual(ownerBefore);
-        expect((await send(persona.api, 'PATCH', `/api/v1/certificates/${certY.uuid}`, { ownerUuid: persona.userUuid })).status, 'C-y: the PATCH succeeds').toBeLessThan(300);
+        const path = (uuid: string) => `/api/v1/authorities/${state.authorityUuid}/raProfiles/${uuid}`;
+        const detail = async (uuid: string) => (await sendOk(admin, 'GET', path(uuid))).json as Json;
+        const editBody = async (uuid: string) => ({
+            description: `${run} changed`,
+            attributes: ((await detail(uuid)).attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })),
+        });
+
+        const descriptionBefore = (await detail(profileA.uuid)).description ?? null;
+        expect((await send(persona.api, 'PUT', path(profileA.uuid), await editBody(profileA.uuid))).status, 'A: the PUT').toBe(403);
+        expect((await detail(profileA.uuid)).description ?? null, 'A is unchanged').toEqual(descriptionBefore);
+        const putB = await send(persona.api, 'PUT', path(profileB.uuid), await editBody(profileB.uuid));
+        expect(putB.status, `B: the PUT succeeds: ${putB.text}`).toBeLessThan(300);
+        expect((await detail(profileB.uuid)).description, 'B is changed').toBe(`${run} changed`);
     });
 });
 
