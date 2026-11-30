@@ -283,12 +283,15 @@ interface Call { action: string; method: 'GET' | 'PATCH' | 'DELETE'; path: strin
 
 /** The reported actions must be accepted, every other grantable action refused; the deleting call goes last. */
 async function expectReportedAccepted(api: APIRequestContext, label: string, resource: string, uuid: string, calls: Call[], onDeleted: () => void): Promise<void> {
-    const reported = actionsByObject(await allowedActions(api, resource, [uuid]))[uuid] ?? [];
+    const answer = await allowedActions(api, resource, [uuid]);
+    expect(answer.status, `${label}: the allowed-actions answer`).toBe(200);
+    const reported = actionsByObject(answer)[uuid];
+    expect(reported, `${label}: the object is reported`).toBeDefined();
     for (const call of calls) {
-        const answer = await send(api, call.method, call.path, call.body);
-        if (reported.includes(call.action)) expect(answer.status, `${label}: ${call.action} is reported and accepted`).toBeLessThan(300);
-        else expect(answer.status, `${label}: ${call.action} is not reported and refused`).toBe(403);
-        if (call.method === 'DELETE' && answer.status < 300) onDeleted();
+        const result = await send(api, call.method, call.path, call.body);
+        if (reported.includes(call.action)) expect(result.status, `${label}: ${call.action} is reported and accepted`).toBeLessThan(300);
+        else expect(result.status, `${label}: ${call.action} is not reported and refused`).toBe(403);
+        if (call.method === 'DELETE' && result.status < 300) onDeleted();
     }
 }
 
