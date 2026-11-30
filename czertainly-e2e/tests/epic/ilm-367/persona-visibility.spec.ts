@@ -221,6 +221,31 @@ const allowOn = (resource: string, object: { uuid: string; name: string }, allow
     allowAllResources: false, resources: [{ name: resource, actions: [], objects: [{ uuid: object.uuid, name: object.name, allow, deny: [] }] }],
 });
 
+test.describe('hidden sections opened directly', () => {
+    test('S3: a hidden section returns no data and a detail grant opens the object', { tag: REGRESSION }, async () => {
+        const state = readSmokeState();
+        if (!state) throw new Error('The RA profile of the global setup is missing (.smoke-state.json)');
+        const certificate = await uploadCertificate(admin, cleanup, keys, `${run}-s3-c.example.com`);
+        const vault = await createVaultProfile(admin, cleanup, `${run}-s3-vp`);
+        const secret = await createSecret(admin, cleanup, vault, `${run}-s3-secret`);
+        await persona.becomeRoleless();
+
+        for (const [resource, own] of [['secrets', secret.uuid], ['certificates', certificate.uuid]] as const) {
+            const answer = await send(persona.api, 'POST', `/api/v1/${resource}`, { itemsPerPage: 100, pageNumber: 1, filters: [] });
+            expect([200, 403], `${resource}: the list answers 403 or an empty page`).toContain(answer.status);
+            if (answer.status === 200) {
+                const body = answer.json as Json;
+                expect(body.items ?? body.certificates ?? [], `${resource}: the page is empty, ${own} is not returned`).toEqual([]);
+            }
+        }
+
+        await persona.become(cleanup, `${run}-s3-role`, allowOn('raProfiles', { uuid: state.raProfileUuid, name: state.raProfileName }, ['detail']));
+        const detail = await send(persona.api, 'GET', `/api/v1/raProfiles/${state.raProfileUuid}`);
+        expect(detail.status, 'RA profile A: the detail').toBe(200);
+        expect((detail.json as Json).uuid, 'the detail is of profile A').toBe(state.raProfileUuid);
+    });
+});
+
 test.describe('menu listings', () => {
     test('S1: allowedListings follows grants, ownership and group access', { tag: REGRESSION }, async () => {
         test.setTimeout(420_000); // three secrets are activated by the vault, then five personas wait for their profile
