@@ -1,5 +1,6 @@
 /**
- * list-contents — Epic ilm#367: which certificates a group member, an owner or a list-grant holder sees and opens (S4, S6, S29), and the allowed actions of an all-resources role with one denied object (S30).
+ * persona-visibility — Epic ilm#367: which certificates a group member, an owner or a list-grant holder sees and opens (S4, S6, S29), the allowed actions of an all-resources role with one denied object (S30), what the allowed-actions endpoint reveals to an owner (S8) and the menu listings (S1).
+ * Every test uses the one restricted account, so they all live in this file: a file runs in one worker, files run in two.
  * WHY: the list filter joins ownership, grants and group access; a group deny removes only the access gained through the group.
  * HOW: the restricted account takes a persona's role per test; objects are made by the administrator and removed by the cleanup.
  */
@@ -8,7 +9,13 @@ import { test, expect, request as playwrightRequest, APIRequestContext } from '@
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, send, sendOk } from '../../../utils/epicOwnership';
-import { Persona, actionsByObject, allowedActions, listedCertificates, newKeyMaterial, uploadCertificate, Keys } from '../../../utils/epicVisibility';
+import { randomUUID } from 'node:crypto';
+import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
+import { pollUntil } from '../../../utils/regression/wait';
+import { readSmokeState } from '../../../utils/smokeState';
+import {
+    Persona, actionsByObject, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, Keys,
+} from '../../../utils/epicVisibility';
 
 const REGRESSION = ['@epic-367', '@regression'];
 
@@ -145,5 +152,85 @@ test.describe('all-resources role with an object deny', () => {
         expect((await send(persona.api, 'PATCH', `/api/v1/certificates/${certX.uuid}`, { ownerUuid: persona.userUuid })).status, 'C-x: the PATCH').toBe(403);
         expect(await ownerOf(certX.uuid), 'C-x is unchanged').toEqual(ownerBefore);
         expect((await send(persona.api, 'PATCH', `/api/v1/certificates/${certY.uuid}`, { ownerUuid: persona.userUuid })).status, 'C-y: the PATCH succeeds').toBeLessThan(300);
+    });
+});
+
+test.describe('allowed-actions of an owner', () => {
+    test('S8: the endpoint cannot be used to find objects', { tag: REGRESSION }, async () => {
+        const state = readSmokeState();
+        if (!state) throw new Error('The RA profile of the global setup is missing (.smoke-state.json)');
+        const keys = newKeyMaterial();
+        const hidden = await uploadCertificate(admin, cleanup, keys, `${run}-s8-hidden.example.com`);
+        const visible = await uploadCertificate(admin, cleanup, keys, `${run}-s8-visible.example.com`, { ownerUuid: persona.userUuid });
+        const vault = await createVaultProfile(admin, cleanup, `${run}-s8-vp`);
+        const secret = await createSecret(admin, cleanup, vault, `${run}-s8-own`, { ownerUuid: persona.userUuid });
+        await persona.becomeRoleless();
+
+        const answer = await allowedActions(persona.api, 'certificates', [hidden.uuid, randomUUID(), state.raProfileUuid, secret.uuid, visible.uuid, visible.uuid]);
+        expect(answer.status, 'the answer').toBe(200);
+        expect(Object.keys(actionsByObject(answer)), 'only the visible certificate, once: the hidden one, the random uuid, the RA profile and the secret are left out').toEqual([visible.uuid]);
+        const items = ((answer.json as { items: unknown[] }).items);
+        expect(items, 'the visible certificate appears once').toHaveLength(1);
+    });
+});
+
+interface Row {
+    persona: string;
+    shown: { certificates: boolean; keys: boolean; secrets: boolean };
+}
+
+const shown = (certificates: boolean, keys: boolean, secrets: boolean) => ({ certificates, keys, secrets });
+
+test.describe('menu listings', () => {
+    test('S1: allowedListings follows grants, ownership and group access', { tag: REGRESSION }, async () => {
+        test.setTimeout(420_000); // three secrets are activated by the vault, then seven personas wait for their profile
+        const g = await createGroup(admin, cleanup, `${run}-s1-g`);
+        const gd = await createGroup(admin, cleanup, `${run}-s1-gd`);
+        const d = await createGroup(admin, cleanup, `${run}-s1-d`);
+        const vault = await createVaultProfile(admin, cleanup, `${run}-s1-vp`);
+        const keys = newKeyMaterial();
+        const c1 = await uploadCertificate(admin, cleanup, keys, `${run}-s1-c1.example.com`);
+        await createSecret(admin, cleanup, vault, `${run}-s1-g`, { groups: [g.uuid] });
+        await createSecret(admin, cleanup, vault, `${run}-s1-gd`, { groups: [gd.uuid, d.uuid] });
+
+        const alone = (doc: PermissionDocument): PermissionDocument => doc;
+        const cases: Array<Row & { doc?: PermissionDocument }> = [
+            { persona: 'P0', shown: shown(false, false, false) },
+            { persona: 'P-create', shown: shown(true, false, false), doc: alone({ allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] }) },
+            {
+                persona: 'P-group', shown: shown(false, false, true),
+                doc: alone({ allowAllResources: false, resources: [{ name: 'groups', actions: [], objects: [{ uuid: g.uuid, name: g.name, allow: ['members'], deny: [] }] }] }),
+            },
+            {
+                // S-gd sits in the allowed group and in D, and that group holds no other secret: nothing is left to list
+                persona: 'P-denied', shown: shown(false, false, false),
+                doc: alone({ allowAllResources: false, resources: [{ name: 'groups', actions: [], objects: [{ uuid: gd.uuid, name: gd.name, allow: ['members'], deny: [] }, { uuid: d.uuid, name: d.name, allow: [], deny: ['members'] }] }] }),
+            },
+            {
+                persona: 'P-objgrant', shown: shown(true, false, false),
+                doc: alone({ allowAllResources: false, resources: [{ name: 'certificates', actions: [], objects: [{ uuid: c1.uuid, name: c1.cn, allow: ['list'], deny: [] }] }] }),
+            },
+            {
+                persona: 'P-objgrant-detail', shown: shown(false, false, false),
+                doc: alone({ allowAllResources: false, resources: [{ name: 'certificates', actions: [], objects: [{ uuid: c1.uuid, name: c1.cn, allow: ['detail'], deny: [] }] }] }),
+            },
+            { persona: 'P-owner', shown: shown(false, false, true) },
+        ];
+
+        for (const row of cases) {
+            await test.step(row.persona, async () => {
+                // the account owns S-own only from its own row on, so the rows before it are users without any object
+                if (row.persona === 'P-owner') await createSecret(admin, cleanup, vault, `${run}-s1-own`, { ownerUuid: persona.userUuid });
+                if (row.doc) await persona.become(cleanup, `${run}-s1-${row.persona.toLowerCase()}`, row.doc);
+                else await persona.becomeRoleless();
+                const listings = async () => (await readProfileOf(persona.api)).allowedListings;
+                const wanted = (l: string[]) => (['certificates', 'keys', 'secrets'] as const).every((r) => l.includes(r) === row.shown[r]);
+                const got = await pollUntil(listings, wanted, { timeoutMs: 45_000, intervalMs: 1_500, onTimeout: 'return' });
+                for (const always of ['dashboard', 'approvals']) expect(got, `${row.persona}: ${always} is listed`).toContain(always);
+                for (const resource of ['certificates', 'keys', 'secrets'] as const) {
+                    expect(got.includes(resource), `${row.persona}: ${resource} ${row.shown[resource] ? 'shown' : 'hidden'}`).toBe(row.shown[resource]);
+                }
+            });
+        }
     });
 });
