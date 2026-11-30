@@ -1,0 +1,76 @@
+/**
+ * administrator-pages — Epic ilm#367: the administrator is offered every operation on the detail pages.
+ * WHY: gating the controls by the allowed-actions answer must not take anything from a user who may do everything.
+ * HOW: the administrator opens a certificate, an RA profile, a role and the settings; no changing control is disabled, no permission tooltip appears, and the answer reports every grantable action.
+ */
+
+import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
+import { loadEnv, TestEnv } from '../../../utils/env';
+import { uniqueName } from '../../../utils/names';
+import { Cleanup, adminApi, issueThroughRaProfile } from '../../../utils/epicOwnership';
+import { readSmokeState } from '../../../utils/smokeState';
+import { actionsByObject, allowedActions, createRole } from '../../../utils/epicVisibility';
+import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
+
+const REGRESSION = ['@epic-367', '@regression'];
+
+let env: TestEnv;
+let grant: APIRequestContext;
+let admin: APIRequestContext;
+const cleanup = new Cleanup();
+const run = uniqueName('e367').toLowerCase();
+
+test.beforeAll(async () => {
+    test.setTimeout(90_000);
+    env = loadEnv();
+    grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
+    admin = adminApi(grant, env);
+});
+
+test.afterAll(async () => {
+    test.setTimeout(300_000);
+    try {
+        await cleanup.run(admin);
+    } finally {
+        await admin?.dispose();
+        await grant?.dispose();
+    }
+});
+
+test.describe('administrator, detail pages', () => {
+    test('S19: the administrator is offered every operation', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(300_000);
+        const state = readSmokeState();
+        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+        const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s19.example.com`);
+        const role = await createRole(admin, cleanup, `${run}-s19-subject`, { allowAllResources: false, resources: [] });
+
+        const reported = actionsByObject(await allowedActions(admin, 'certificates', [certificateUuid]))[certificateUuid];
+        expect(reported, 'the certificate is reported to the administrator').toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'archive']));
+        const profileActions = actionsByObject(await allowedActions(admin, 'raProfiles', [state.raProfileUuid]))[state.raProfileUuid];
+        expect(profileActions, 'the RA profile is reported to the administrator').toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'enable']));
+
+        await loginAsSmokeUser(page, env);
+        const main = page.locator('main');
+        const expectEnabled = async (label: string, testIds: string[]) => {
+            for (const testId of testIds) await expect(main.getByTestId(testId).first(), `${label}: ${testId} is enabled`).toBeEnabled();
+            await expect(page.getByRole('tooltip'), `${label}: no permission tooltip`).toHaveCount(0);
+        };
+
+        await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
+        await expect(main.getByTestId('trash-button'), 'the certificate page is shown').toBeVisible();
+        await expectEnabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'gavel-button', 'archive-button']);
+
+        await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
+        await expect(main.getByTestId('edit-button'), 'the RA profile page is shown').toBeVisible();
+        await expectEnabled('RA profile', ['edit-button', 'delete-button', 'disable-button']);
+
+        await page.goto(`/administrator/#/roles/detail/${role.uuid}`);
+        await expect(main.getByTestId('pencil-button'), 'the role page is shown').toBeVisible();
+        await expectEnabled('role', ['pencil-button', 'trash-button', 'user-cog-button', 'lock-button']);
+
+        await page.goto('/administrator/#/settings');
+        await expect(main.getByTestId('pencil-button'), 'the settings page is shown').toBeVisible();
+        await expectEnabled('settings', ['pencil-button']);
+    });
+});
