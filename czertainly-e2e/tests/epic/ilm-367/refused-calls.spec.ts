@@ -64,7 +64,7 @@ test.describe('read-only user, direct calls', () => {
         const revoke = await send(
             persona.api, 'POST',
             `/api/v2/operations/authorities/${raProfile.authorityUuid}/raProfiles/${raProfile.raProfileUuid}/certificates/${certificateUuid}/revoke`,
-            { reason: 'UNSPECIFIED', attributes: [] },
+            { reason: 'unspecified', attributes: [] },
         );
         expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(403);
         expect(await stateOf(), 'the certificate is not revoked').toBe('issued');
