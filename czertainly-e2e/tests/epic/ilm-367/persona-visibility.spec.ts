@@ -563,6 +563,44 @@ test.describe('grant on one object, detail page', () => {
     });
 });
 
+test.describe('owner and group member, secret and key detail', () => {
+    test('S18: an owner and a group member see their secret and key listed, but not their detail', { tag: ['@epic-367'] }, async ({ page }) => {
+        test.setTimeout(480_000);
+        const groupSecret = await createGroup(admin, cleanup, `${run}-s18-g`);
+        const groupKey = await createGroup(admin, cleanup, `${run}-s18-g2`);
+        const vault = await createVaultProfile(admin, cleanup, `${run}-s18-vp`);
+        const ownSecret = await createSecret(admin, cleanup, vault, `${run}-s18-own`, { ownerUuid: persona.userUuid });
+        const groupedSecret = await createSecret(admin, cleanup, vault, `${run}-s18-grouped`, { groups: [groupSecret.uuid] });
+        const key = await createKey(admin, cleanup, `${run}-s18-key`, { groups: [groupKey.uuid] });
+        const main = page.locator('main');
+        const expectListedButDenied = async (listUrl: string, detailUrl: string, name: string, who: string) => {
+            await page.goto(listUrl);
+            await expect(main.getByText(name, { exact: true }).first(), `${who}: ${name} is listed`).toBeVisible();
+            await page.goto(detailUrl);
+            await expect(page.getByText(/access denied/i).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
+        };
+        const signIn = async () => {
+            await page.context().clearCookies();
+            const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+            await login.goto();
+            await login.login();
+        };
+
+        await persona.becomeRoleless();
+        await signIn();
+        await expectListedButDenied('/administrator/#/secrets', `/administrator/#/secrets/detail/${ownSecret.uuid}`, ownSecret.name, 'the owner');
+
+        await persona.restore();
+        await persona.become(cleanup, `${run}-s18-role`, {
+            allowAllResources: false,
+            resources: [{ name: 'groups', actions: [], objects: [groupSecret, groupKey].map((g) => ({ uuid: g.uuid, name: g.name, allow: ['members'], deny: [] })) }],
+        });
+        await signIn();
+        await expectListedButDenied('/administrator/#/secrets', `/administrator/#/secrets/detail/${groupedSecret.uuid}`, groupedSecret.name, 'the group member');
+        await expectListedButDenied('/administrator/#/keys', `/administrator/#/keys/detail/${key.uuid}`, key.name, 'the group member');
+    });
+});
+
 async function sendDisable(api: APIRequestContext, secretUuid: string): Promise<void> {
     const answer = await send(api, 'PATCH', `/api/v1/secrets/${secretUuid}/disable`);
     if (answer.status >= 300) throw new Error(`Disabling the secret answered ${answer.status}: ${answer.text}`);
