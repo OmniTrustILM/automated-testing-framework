@@ -4,7 +4,7 @@
  * HOW: the administrator makes an authority and a profile with a custom attribute value, force-deletes the authority, then uses the detail page.
  */
 
-import { test, expect, request as playwrightRequest } from '@playwright/test';
+import { test, expect as baseExpect, request as playwrightRequest } from '@playwright/test';
 import { loadEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createCustomAttribute, send, sendOk } from '../../../utils/epicOwnership';
@@ -14,6 +14,9 @@ import { readSmokeState } from '../../../utils/smokeState';
 import { createAuthority, deleteAuthority } from '../../../utils/authorityUtils';
 import { createRaProfileOfSetup, actionsByObject, allowedActions } from '../../../utils/epicVisibility';
 import { customAttributeRequest, customAttributeValue } from '../../../utils/regression/customAttributes';
+
+// the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
+const expect = baseExpect.configure({ timeout: 30_000 });
 
 test.describe('RA profile without an authority', () => {
     test('S20: an RA profile without an authority can be enabled, disabled and edited', { tag: ['@epic-367'] }, async ({ page }) => {

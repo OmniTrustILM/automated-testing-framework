@@ -89,6 +89,7 @@ test.describe('allowed-actions answers', () => {
             expect(answer.status, `${resource}: the answer`).toBe(200);
             const reported = actionsByObject(answer)[uuid];
             expect(reported, `${resource}: the object is reported to the administrator`).toBeDefined();
+            expect(reported.length, `${resource}: the administrator is offered some actions`).toBeGreaterThan(0);
             expect(reported, `${resource}: no create`).not.toContain('create');
             expect(reported, `${resource}: no list`).not.toContain('list');
         }

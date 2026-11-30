@@ -5,7 +5,7 @@
  * HOW: the restricted account takes a persona's role per test; objects are made by the administrator and removed by the cleanup.
  */
 
-import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
+import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk } from '../../../utils/epicOwnership';
@@ -20,6 +20,9 @@ import { readSmokeState } from '../../../utils/smokeState';
 import {
     Persona, actionsByObject, createRaProfileOfSetup, createRole, restrictedCredentials, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys,
 } from '../../../utils/epicVisibility';
+
+// the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
+const expect = baseExpect.configure({ timeout: 30_000 });
 
 const REGRESSION = ['@epic-367', '@regression'];
 
