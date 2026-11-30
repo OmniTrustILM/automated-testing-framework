@@ -181,7 +181,7 @@ test.describe('RBAC matrix as the restricted second identity', { tag: tags.api }
                     expect(profile, 'the second identity\'s profile answers 200').toBeDefined();
                     const want = MATRIX_A_PROFILE[fixture];
                     for (const listing of ['dashboard', 'approvals']) expect(profile!.allowedListings, `${ROLE_WORDS[fixture]} lists ${listing}`).toContain(listing);
-                    if (fixture === 'F0') for (const listing of ['certificates', 'keys', 'secrets']) expect(profile!.allowedListings, `${ROLE_WORDS[fixture]} does not list ${listing}`).toContain(listing);
+                    if (fixture === 'F0') for (const listing of ['certificates', 'keys', 'secrets']) expect(profile!.allowedListings, `${ROLE_WORDS[fixture]} does not list ${listing}`).not.toContain(listing);
                     if (want.extraListings === 'all-listable') {
                         for (const listing of ['certificates', 'raProfiles', 'authorities', 'users', 'roles', 'groups']) expect(profile!.allowedListings, `${ROLE_WORDS[fixture]} lists ${listing}`).toContain(listing);
                     } else {

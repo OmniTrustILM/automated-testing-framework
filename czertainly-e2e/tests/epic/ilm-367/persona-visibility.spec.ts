@@ -78,7 +78,7 @@ test.describe('certificate list contents', () => {
         expect(twoPerPage.pages[0].sort(), 'both certificates fit the first page of two').toEqual([certA.uuid, certB.uuid].sort());
 
         const statistics = (await sendOk(persona.api, 'GET', '/api/v1/statistics')).json as Json;
-        expect(statistics.totalCertificates, 'the dashboard statistics count').toBe(3);
+        expect(statistics.totalCertificates, 'the dashboard statistics count').toBe(2);
     });
 
     test('S6: an object in an allowed and a denied group is neither listed nor opened', { tag: REGRESSION }, async () => {
@@ -95,7 +95,7 @@ test.describe('certificate list contents', () => {
         let listed = (await listedCertificates(persona.api)).uuids;
         expect(listed, 'members on G, deny members on D: C-d is not listed').not.toContain(certD.uuid);
         expect(listed, 'members on G, deny members on D: C-g stays listed').toContain(certG.uuid);
-        expect((await send(persona.api, 'GET', `/api/v1/certificates/${certD.uuid}`)).status, 'the detail of C-d').toBe(200);
+        expect((await send(persona.api, 'GET', `/api/v1/certificates/${certD.uuid}`)).status, 'the detail of C-d').toBe(403);
 
         await persona.restore();
         await persona.become(cleanup, `${run}-s6-role-2`, {
@@ -117,7 +117,7 @@ test.describe('certificate list contents', () => {
             resources: [{ name: 'groups', actions: [], objects: [{ uuid: g.uuid, name: g.name, allow: ['members'], deny: [] }, denyD] }],
         });
         expect((await listedCertificates(persona.api)).uuids, 'the owner: C-d is listed').toContain(owned.uuid);
-        expect((await send(persona.api, 'GET', `/api/v1/certificates/${owned.uuid}`)).status, 'the owner: the detail of C-d').toBe(403);
+        expect((await send(persona.api, 'GET', `/api/v1/certificates/${owned.uuid}`)).status, 'the owner: the detail of C-d').toBe(200);
 
         await persona.restore();
         const foreign = await uploadCertificate(admin, cleanup, keys, `${run}-s29-foreign.example.com`, { groups: [g.uuid, d.uuid] });
@@ -171,7 +171,7 @@ test.describe('allowed-actions of an owner', () => {
         expect(answer.status, 'the answer').toBe(200);
         expect(Object.keys(actionsByObject(answer)), 'only the visible certificate, once: the hidden one, the random uuid, the RA profile and the secret are left out').toEqual([visible.uuid]);
         const items = ((answer.json as { items: unknown[] }).items);
-        expect(items, 'the visible certificate appears once').toHaveLength(2);
+        expect(items, 'the visible certificate appears once').toHaveLength(1);
     });
 });
 
@@ -213,7 +213,7 @@ test.describe('menu listings', () => {
         await createSecret(admin, cleanup, vault, `${run}-s1-gd`, { groups: [gd.uuid, d.uuid] });
 
         await expectListings({ persona: 'P0', shown: shown(false, false, false) });
-        await expectListings({ persona: 'P-create', shown: shown(false, false, false), doc: { allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] } });
+        await expectListings({ persona: 'P-create', shown: shown(true, false, false), doc: { allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] } });
         await expectListings({ persona: 'P-group', shown: shown(false, false, true), doc: allowOn('groups', g, ['members']) });
         await expectListings({
             // S-gd sits in the allowed group and in D, and that group holds no other secret: nothing is left to list

@@ -16,7 +16,7 @@ import { testMeta, tags } from '../../../utils/regression/tags';
 import { answerOf } from '../../../utils/regression/apiReads';
 
 /** The default listings every profile carries (core#1555: dashboard and approvals for every user; certificates, keys and secrets only by grant, ownership or group access, ilm#367). */
-const DEFAULT_LISTINGS = ['dashboard', 'approvals', 'no-such-listing'];
+const DEFAULT_LISTINGS = ['dashboard', 'approvals'];
 
 test.describe('Authentication of API callers', { tag: tags.api }, () => {
 
