@@ -15,7 +15,7 @@ import { PermissionDocument, permissionBody } from './regression/rbac/authApi';
 import { Profile, parseProfile, restrictedIdentity } from './regression/rbac/identities';
 import { certificate, Identity } from './regression/inventory/importFixtures';
 import { newKeyMaterial } from './regression/pkiBuilders';
-import { Cleanup, Json, send, sendOk, uploadAndFind, userUuid, waitUntil } from './epicOwnership';
+import { Cleanup, Json, send, sendOk, uploadAndFind, waitUntil } from './epicOwnership';
 import { ApiAnswer } from './regression/apiReads';
 
 export type Keys = ReturnType<typeof newKeyMaterial>;
@@ -67,13 +67,31 @@ export class Persona {
     private original: string[] | undefined;
     readonly api: APIRequestContext;
 
-    private constructor(private readonly admin: APIRequestContext, readonly userUuid: string, api: APIRequestContext) {
+    private constructor(private readonly admin: APIRequestContext, readonly userUuid: string, api: APIRequestContext, private readonly created: boolean) {
         this.api = api;
     }
 
+    /** The account's ILM user: the one that exists, or a new enabled one that `dispose` removes (the regression suite removes its own the same way). */
     static async open(admin: APIRequestContext, grant: APIRequestContext, env: TestEnv): Promise<Persona> {
-        const uuid = await userUuid(admin, restrictedCredentials().username);
-        return new Persona(admin, uuid, restrictedApi(grant, env));
+        const { username } = restrictedCredentials();
+        const existing = ((await sendOk(admin, 'GET', '/api/v1/users')).json as Json[]).find((u) => String(u.username).toLowerCase() === username.toLowerCase());
+        if (existing) return new Persona(admin, String(existing.uuid), restrictedApi(grant, env), false);
+        const created = await sendOk(admin, 'POST', '/api/v1/users', {
+            username, firstName: 'QA', lastName: 'Persona', email: `${username}@example.test`, enabled: true,
+            description: 'Epic test account of the personas', groupUuids: [],
+            customAttributes: await requiredCustomAttributes(admin, 'users', username),
+        });
+        return new Persona(admin, String((created.json as Json).uuid), restrictedApi(grant, env), true);
+    }
+
+    /** Removes the user `open` made; roles are put back first. */
+    async dispose(): Promise<void> {
+        try {
+            await this.restore();
+        } finally {
+            await this.api.dispose();
+            if (this.created) await sendOk(this.admin, 'DELETE', `/api/v1/users/${this.userUuid}`);
+        }
     }
 
     private async setRoles(roleUuids: string[], doc?: PermissionDocument): Promise<Profile> {

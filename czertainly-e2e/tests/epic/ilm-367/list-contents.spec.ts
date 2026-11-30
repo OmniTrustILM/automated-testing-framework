@@ -42,8 +42,12 @@ test.afterEach(async () => {
 });
 
 test.afterAll(async () => {
-    await Promise.all([admin?.dispose(), persona?.api.dispose()]);
-    await grant?.dispose();
+    try {
+        await persona?.dispose();
+    } finally {
+        await admin?.dispose();
+        await grant?.dispose();
+    }
 });
 
 const groupAllow = (...groups: Array<{ uuid: string; name: string }>) => ({
