@@ -7,9 +7,9 @@
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, send, sendOk } from '../../../utils/epicOwnership';
+import { Cleanup, Json, adminApi, issueThroughRaProfile, send, sendOk } from '../../../utils/epicOwnership';
 import { readSmokeState } from '../../../utils/smokeState';
-import { Persona, newKeyMaterial, uploadCertificate } from '../../../utils/epicVisibility';
+import { Persona } from '../../../utils/epicVisibility';
 
 const REGRESSION = ['@epic-367', '@regression'];
 
@@ -48,7 +48,8 @@ test.describe('read-only user, direct calls', () => {
         test.setTimeout(240_000);
         const state = readSmokeState();
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
-        const certificate = await uploadCertificate(admin, cleanup, newKeyMaterial(), `${run}-s11.example.com`);
+        const raProfile = { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid };
+        const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, raProfile, `${run}-s11.example.com`);
         await persona.become(cleanup, `${run}-s11-role`, {
             allowAllResources: false,
             resources: [
@@ -58,14 +59,14 @@ test.describe('read-only user, direct calls', () => {
             ],
         });
 
-        const stateOf = async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificate.uuid}`)).json as Json).state;
-        const stateBefore = await stateOf();
+        const stateOf = async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).state;
+        expect(await stateOf(), 'the certificate is issued').toBe('issued');
         const revoke = await send(
             persona.api, 'POST',
-            `/api/v2/operations/authorities/${state.authorityUuid}/raProfiles/${state.raProfileUuid}/certificates/${certificate.uuid}/revoke`,
-            { reason: 'unspecified', attributes: [] },
+            `/api/v2/operations/authorities/${raProfile.authorityUuid}/raProfiles/${raProfile.raProfileUuid}/certificates/${certificateUuid}/revoke`,
+            { reason: 'UNSPECIFIED', attributes: [] },
         );
-        expect(revoke.status, 'revoke a certificate').toBe(403);
-        expect(await stateOf(), 'the certificate is not revoked').toBe(stateBefore);
+        expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(403);
+        expect(await stateOf(), 'the certificate is not revoked').toBe('issued');
     });
 });
