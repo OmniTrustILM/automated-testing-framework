@@ -60,12 +60,13 @@ const shown = (certificates: boolean, keys: boolean, secrets: boolean) => ({ cer
 test.describe('menu listings', () => {
     test('S1: allowedListings follows grants, ownership and group access', { tag: REGRESSION }, async () => {
         const g = await createGroup(admin, cleanup, `${run}-s1-g`);
+        const gd = await createGroup(admin, cleanup, `${run}-s1-gd`);
         const d = await createGroup(admin, cleanup, `${run}-s1-d`);
         const vault = await createVaultProfile(admin, cleanup, `${run}-s1-vp`);
         const keys = newKeyMaterial();
         const c1 = await uploadCertificate(admin, cleanup, keys, `${run}-s1-c1.example.com`);
         await createSecret(admin, cleanup, vault, `${run}-s1-g`, { groups: [g.uuid] });
-        await createSecret(admin, cleanup, vault, `${run}-s1-gd`, { groups: [g.uuid, d.uuid] });
+        await createSecret(admin, cleanup, vault, `${run}-s1-gd`, { groups: [gd.uuid, d.uuid] });
 
         const alone = (doc: PermissionDocument): PermissionDocument => doc;
         const cases: Array<Row & { doc?: PermissionDocument }> = [
@@ -76,9 +77,9 @@ test.describe('menu listings', () => {
                 doc: alone({ allowAllResources: false, resources: [{ name: 'groups', actions: [], objects: [{ uuid: g.uuid, name: g.name, allow: ['members'], deny: [] }] }] }),
             },
             {
-                // the denied group D holds S-gd, and G holds no other secret: nothing is left to list
+                // S-gd sits in the allowed group and in D, and that group holds no other secret: nothing is left to list
                 persona: 'P-denied', shown: shown(false, false, false),
-                doc: alone({ allowAllResources: false, resources: [{ name: 'groups', actions: [], objects: [{ uuid: g.uuid, name: g.name, allow: ['members'], deny: [] }, { uuid: d.uuid, name: d.name, allow: [], deny: ['members'] }] }] }),
+                doc: alone({ allowAllResources: false, resources: [{ name: 'groups', actions: [], objects: [{ uuid: gd.uuid, name: gd.name, allow: ['members'], deny: [] }, { uuid: d.uuid, name: d.name, allow: [], deny: ['members'] }] }] }),
             },
             {
                 persona: 'P-objgrant', shown: shown(true, false, false),
