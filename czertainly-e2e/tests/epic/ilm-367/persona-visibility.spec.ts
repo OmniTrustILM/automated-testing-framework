@@ -686,6 +686,77 @@ test.describe('menu and list pages of restricted users', () => {
     });
 });
 
+const READ_ONLY_LISTS = [
+    { name: 'certificates', actions: ['list', 'detail'] },
+    { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
+    { name: 'signingProfiles', actions: ['list', 'detail'] },
+    { name: 'secrets', actions: ['list', 'detail'] },
+    { name: 'authorities', actions: ['list', 'detail'] },
+    { name: 'vaultProfiles', actions: ['members'] },
+];
+
+test.describe('list pages follow the permission', () => {
+    test('S12: Add, Delete and the other list actions follow the permission', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(600_000);
+        const vault = await createVaultProfile(admin, cleanup, `${run}-s12-vp`);
+        const secret = await createSecret(admin, cleanup, vault, `${run}-s12-secret`);
+        const profile = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s12-ra`);
+        const certificate = await uploadCertificate(admin, cleanup, keys, `${run}-s12.example.com`);
+        await persona.become(cleanup, `${run}-s12-ro`, { allowAllResources: false, resources: READ_ONLY_LISTS });
+        await signInAsPersona(page);
+
+        const main = page.locator('main');
+        const expectDisabledWithTooltip = async (label: string, testId: string) => {
+            const control = main.getByTestId(testId).first();
+            await expect(control, `${label} is disabled`).toBeDisabled();
+            await control.locator('xpath=..').hover();
+            await expect(page.getByRole('tooltip'), `${label} names the missing permission`).toContainText(/permission/i);
+        };
+        const checkRow = async (name: string) => main.getByRole('row').filter({ hasText: name }).getByRole('checkbox').check();
+
+        for (const [list, add] of [['certificates', 'add-certificate-button'], ['raprofiles', 'plus-button'], ['signingprofiles', 'create-button'], ['secrets', 'plus-button']]) {
+            await page.goto(`/administrator/#/${list}`);
+            await expect(main.getByTestId(add).first(), `${list}: the page is shown`).toBeVisible();
+            await expectDisabledWithTooltip(`${list}: Add`, add);
+        }
+
+        await page.goto('/administrator/#/secrets');
+        await checkRow(secret.name);
+        await expectDisabledWithTooltip('Secrets: Delete', 'delete-button');
+        await expectDisabledWithTooltip('Secrets: Enable', 'check-button');
+
+        await page.goto('/administrator/#/raprofiles');
+        await checkRow(profile.name);
+        await expectDisabledWithTooltip('RA Profiles: Check Compliance', 'gavel-button');
+
+        const refuseDelete = async (list: string, deleteId: string, name: string, stillThere: () => Promise<number>) => {
+            await page.goto(`/administrator/#/${list}`);
+            await checkRow(name);
+            await expect(main.getByTestId(deleteId).first(), `${list}: Delete stays enabled, the server decides`).toBeEnabled();
+            await main.getByTestId(deleteId).first().click();
+            await page.getByRole('dialog').getByRole('button', { name: /^(yes|delete|confirm)/i }).first().click();
+            await expect(page.getByTestId(/^alert-\d+$/).filter({ hasText: /denied|forbidden|unable|permission|error|fail/i }).first(), `${list}: the user is told about the refusal`).toBeVisible();
+            expect(await stillThere(), `${list}: the object still exists`).toBeLessThan(300);
+        };
+        await refuseDelete('raprofiles', 'trash-button', profile.name, async () => (await send(admin, 'GET', `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`)).status);
+        await refuseDelete('certificates', 'delete-button', certificate.cn, async () => (await send(admin, 'GET', `/api/v1/certificates/${certificate.uuid}`)).status);
+
+        await persona.restore();
+        await persona.become(cleanup, `${run}-s12-create`, { allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] });
+        await signInAsPersona(page);
+        await page.goto('/administrator/#/certificates');
+        await expect(main.getByTestId('add-certificate-button'), 'P-create: Add on Certificates is enabled').toBeEnabled();
+
+        await page.context().clearCookies();
+        await loginAsSmokeUser(page, env);
+        await page.goto('/administrator/#/certificates');
+        const adminDelete = main.getByTestId('delete-button').first();
+        await expect(adminDelete, 'administrator: Delete is disabled with no row checked').toBeDisabled();
+        await adminDelete.locator('xpath=..').hover();
+        await expect(page.getByRole('tooltip'), 'administrator: Delete shows its title on hover').toContainText(/delete/i);
+    });
+});
+
 async function sendDisable(api: APIRequestContext, secretUuid: string): Promise<void> {
     const answer = await send(api, 'PATCH', `/api/v1/secrets/${secretUuid}/disable`);
     if (answer.status >= 300) throw new Error(`Disabling the secret answered ${answer.status}: ${answer.text}`);
