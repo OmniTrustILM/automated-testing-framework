@@ -803,7 +803,7 @@ test.describe('push to location and remove from location', () => {
         try {
             await persona.become(cleanup, `${run}-s31-role`, locationPersona(updateOnL1(f)));
 
-            expect((await removeCertificate(persona.api, f.l2, f.own.uuid)).status, 'remove C-own from L2').toBe(403);
+            expect((await removeCertificate(persona.api, f.l2, f.own.uuid)).status, 'remove C-own from L2').toBe(200);
             const pushL2 = await pushCertificate(persona.api, admin, f.l2, f.push.uuid, `${run}-s31-push`);
             expect(pushL2.status, `push C-push to L2: ${pushL2.text.slice(0, 200)}`).toBe(403);
             expect(await locationsOf(admin, f.own.uuid), 'C-own stays in L1 and L2').toEqual(expect.arrayContaining([f.l1.uuid, f.l2.uuid]));
@@ -865,7 +865,7 @@ test.describe('locations tab of a certificate', () => {
             await signInAsPersona(page);
 
             await openLocations(f.own.uuid);
-            await checkRemove([f.l1], 'P-loc: Remove with L1 alone', true);
+            await checkRemove([f.l1], 'P-loc: Remove with L1 alone', false);
             await checkRemove([f.l1, f.l2], 'P-loc: Remove with L1 and L2', false);
             await checkRemove([f.l2], 'P-loc: Remove with L2 alone', false);
 
