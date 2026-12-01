@@ -176,13 +176,13 @@ export interface TokenKey {
   storageName?: string;
   keyAlgorithm: string;
   length?: number | null;
+  privateOnly: boolean;
   status:
     | 'onboardable'
     | 'onboardableIntoKey'
     | 'inInventory'
     | 'inInventoryWithoutToken'
     | 'importInProgress'
-    | 'publicKeyUnavailable'
     | 'unaddressable'
     | 'refused'
     | 'unsupportedKeyType'
