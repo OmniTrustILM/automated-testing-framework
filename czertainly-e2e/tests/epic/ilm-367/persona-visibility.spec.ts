@@ -956,6 +956,7 @@ test.describe('locations tab of a certificate', () => {
             await checkRow(pushDialog, f.l1.name, true);
             const alias = pushDialog.getByLabel('Alias');
             await expect(alias, 'the Alias field is editable once the push attributes are loaded').toBeEnabled();
+            await alias.click();
             await alias.fill(`${run}-s23-push`);
             await dismissToasts(page);
             await pushButton(pushDialog).click();
