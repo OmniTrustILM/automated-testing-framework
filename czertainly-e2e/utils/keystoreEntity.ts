@@ -102,8 +102,8 @@ export function removeCertificate(api: APIRequestContext, location: KeystoreLoca
 
 /** The uuids of the locations the certificate is in. */
 export async function locationsOf(api: APIRequestContext, certificateUuid: string): Promise<string[]> {
-    const body = (await sendOk(api, 'GET', `/api/v1/certificates/${certificateUuid}/locations`)).json as Json;
-    return ((body.locations ?? []) as Json[]).map((l) => String(l.uuid));
+    const locations = (await sendOk(api, 'GET', `/api/v1/certificates/${certificateUuid}/locations`)).json as Json[];
+    return locations.map((l) => String(l.uuid));
 }
 
 /** Takes the certificate out of the locations it is in, so the keystore keeps nothing of the test; the cleanup then deletes the certificate. */
