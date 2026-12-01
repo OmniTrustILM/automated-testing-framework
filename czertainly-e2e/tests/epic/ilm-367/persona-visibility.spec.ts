@@ -654,7 +654,8 @@ test.describe('menu and list pages of restricted users', () => {
         const main = page.locator('main');
         await expect(main.getByText(ownSecret.name).first(), 'the list holds S-own').toBeVisible();
         await expect(main.getByText(foreignSecret.name), 'the list does not hold the secret of another user').toHaveCount(0);
-        await expect(page.getByRole('alert'), 'the Secrets page shows no error alert').toHaveCount(0);
+        await page.waitForLoadState('networkidle');
+        expect(await page.getByRole('alert').allTextContents(), 'the Secrets page shows no error alert').toEqual([]);
         expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
     });
 
@@ -675,7 +676,8 @@ test.describe('menu and list pages of restricted users', () => {
 
         await page.goto(`/administrator/#/certificates/detail/${certificate.uuid}`);
         await expect(page.getByRole('tab', { name: 'Details', exact: true }), 'C-g\'s detail opens').toBeVisible();
-        await expect(page.getByRole('alert'), 'the detail page shows no error alert').toHaveCount(0);
+        await page.waitForLoadState('networkidle');
+        expect(await page.getByRole('alert').allTextContents(), 'the detail page shows no error alert').toEqual([]);
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificate.uuid]))[certificate.uuid] ?? [];
         for (const [action, testId] of [['delete', 'trash-button'], ['update', 'pencil-button']] as const) {
             const control = main.getByTestId(testId).first();
