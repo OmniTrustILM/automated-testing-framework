@@ -46,7 +46,7 @@ test.afterAll(async () => {
 
 test('S24: the Appearance form is editable for the administrator and disabled for a read-only user', { tag: ['@epic-367', '@regression', '@exclusive'] }, async ({ page }) => {
     await persona.become(cleanup, `${run}-s24-ro`, { allowAllResources: false, resources: [{ name: 'settings', actions: ['list', 'detail'] }] });
-    const primary = page.getByTestId('color-hex-primaryColor');
+    const primary = page.getByTestId('color-swatch-primaryColor');
     const save = page.getByRole('button', { name: 'Save', exact: true });
 
     await loginAsSmokeUser(page, env);
@@ -56,7 +56,7 @@ test('S24: the Appearance form is editable for the administrator and disabled fo
     const before = await primary.inputValue();
     await primary.fill(before.toLowerCase() === '#123456' ? '#654321' : '#123456');
     await expect(save, 'administrator: a changed value can be saved').toBeEnabled();
-    await primary.fill(before);
+    await page.reload();
 
     await page.context().clearCookies();
     const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
