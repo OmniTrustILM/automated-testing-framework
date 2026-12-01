@@ -5,10 +5,10 @@
  * HOW: the restricted account takes a persona's role per test; objects are made by the administrator and removed by the cleanup.
  */
 
-import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
+import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Page } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk } from '../../../utils/epicOwnership';
+import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
@@ -605,6 +605,84 @@ test.describe('owner and group member, secret and key detail', () => {
         await signIn();
         await expectListedButDenied('/administrator/#/secrets', `/administrator/#/secrets/detail/${groupedSecret.uuid}`, groupedSecret.name, 'the group member');
         await expectListedButDenied('/administrator/#/keys', `/administrator/#/keys/detail/${key.uuid}`, key.name, 'the group member');
+    });
+});
+
+interface SearchField { fieldLabel: string; value?: unknown }
+
+/** Opens a list page and returns the fields of its filter catalogue, as the page received them. */
+async function openListWithCatalogue(page: Page, resource: 'secrets' | 'certificates', url: string): Promise<SearchField[]> {
+    const catalogue = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/${resource}/search` && r.request().method() === 'GET');
+    await page.goto(url);
+    const groups = (await (await catalogue).json()) as Array<{ searchFieldData: SearchField[] }>;
+    return groups.flatMap((g) => g.searchFieldData);
+}
+
+const hasNoValueList = (field: SearchField | undefined): boolean =>
+    field !== undefined && (field.value === undefined || field.value === null || (Array.isArray(field.value) && field.value.length === 0));
+
+async function signInAsPersona(page: Page): Promise<void> {
+    await page.context().clearCookies();
+    const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+    await login.goto();
+    await login.login();
+}
+
+test.describe('menu and list pages of restricted users', () => {
+    test('S2: the menu hides the sections the user cannot open', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(420_000);
+        const vault = await createVaultProfile(admin, cleanup, `${run}-s2-vp`);
+        const ownSecret = await createSecret(admin, cleanup, vault, `${run}-s2-own`);
+        const foreignSecret = await createSecret(admin, cleanup, vault, `${run}-s2-foreign`);
+        const sidebar = page.getByTestId('sidebar-sticky');
+
+        await persona.becomeRoleless();
+        await signInAsPersona(page);
+        await expect(sidebar.getByTestId('sidebar-dashboard'), 'the menu is shown').toBeAttached();
+        for (const entry of ['sidebar-certificates', 'sidebar-keys', 'sidebar-secrets']) {
+            await expect(sidebar.getByTestId(entry), `P0: ${entry} is not in the menu`).toHaveCount(0);
+        }
+
+        await sendOk(admin, 'PATCH', `/api/v1/secrets/${ownSecret.uuid}`, { ownerUuid: persona.userUuid });
+        await waitUntil(async () => (await readProfileOf(persona.api)).allowedListings.includes('secrets'), 'the profile of P-owner lists secrets');
+        await signInAsPersona(page);
+        await expect(sidebar.getByTestId('sidebar-secrets'), 'P-owner: Secrets is in the menu').toBeAttached();
+        for (const entry of ['sidebar-certificates', 'sidebar-keys']) {
+            await expect(sidebar.getByTestId(entry), `P-owner: ${entry} is not in the menu`).toHaveCount(0);
+        }
+        const fields = await openListWithCatalogue(page, 'secrets', '/administrator/#/secrets');
+        const main = page.locator('main');
+        await expect(main.getByText(ownSecret.name).first(), 'the list holds S-own').toBeVisible();
+        await expect(main.getByText(foreignSecret.name), 'the list does not hold the secret of another user').toHaveCount(0);
+        await expect(page.getByRole('alert'), 'the Secrets page shows no error alert').toHaveCount(0);
+        expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
+    });
+
+    test('S17: group access to a certificate keeps list and detail', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(420_000);
+        const g = await createGroup(admin, cleanup, `${run}-s17-g`);
+        const certificate = await uploadCertificate(admin, cleanup, keys, `${run}-s17.example.com`, { groups: [g.uuid] });
+        await persona.become(cleanup, `${run}-s17-role`, { allowAllResources: false, resources: [groupAllow(g)] });
+
+        await signInAsPersona(page);
+        const fields = await openListWithCatalogue(page, 'certificates', '/administrator/#/certificates');
+        const main = page.locator('main');
+        await expect(main.getByText(certificate.cn).first(), 'C-g is listed').toBeVisible();
+        await expect(page.getByRole('alert'), 'the Certificates page shows no error alert').toHaveCount(0);
+        for (const label of ['Owner', 'RA Profile']) {
+            expect(hasNoValueList(fields.find((f) => f.fieldLabel === label)), `the ${label} filter has no value list`).toBe(true);
+        }
+
+        await page.goto(`/administrator/#/certificates/detail/${certificate.uuid}`);
+        await expect(page.getByRole('tab', { name: 'Details', exact: true }), 'C-g\'s detail opens').toBeVisible();
+        await expect(page.getByText(/access denied/i), 'no Access denied').toHaveCount(0);
+        const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificate.uuid]))[certificate.uuid] ?? [];
+        for (const [action, testId] of [['delete', 'trash-button'], ['update', 'pencil-button']] as const) {
+            const control = main.getByTestId(testId).first();
+            if (await control.count() === 0) continue;
+            if (reported.includes(action)) await expect(control, `${testId} is enabled: ${action} is reported`).toBeEnabled();
+            else await expect(control, `${testId} is disabled: ${action} is not reported`).toBeDisabled();
+        }
     });
 });
 
