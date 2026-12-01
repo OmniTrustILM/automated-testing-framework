@@ -75,9 +75,13 @@ test('Secrets list of a roleless secret owner: refused requests and alerts', { t
 
     await persona.becomeRoleless();
     await waitUntil(async () => (await readProfileOf(persona.api)).allowedListings.includes('secrets'), 'the owner may list secrets');
-    await signIn(page);
+    // a fresh sign-in before each page: alerts stay on screen across in-app navigation
     const rounds = [];
-    for (const round of [1, 2]) rounds.push(await openAndRead(page, `round ${round}, roleless owner, Secrets`, 'secrets', secret.name));
+    for (const round of [1, 2]) {
+        await signIn(page);
+        rounds.push(await openAndRead(page, `round ${round}, roleless owner, Secrets`, 'secrets', secret.name));
+    }
+    await signIn(page);
     const certificates = await openAndRead(page, 'control, roleless owner, Certificates', 'certificates', certificate.cn);
 
     await persona.become(cleanup, `${run}-role`, {
