@@ -9,6 +9,7 @@ import { test, expect as baseExpect, request as playwrightRequest, APIRequestCon
 import { loadEnv, TestEnv, keystoreEntityEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
+import { dismissToasts } from '../../../pages/ui/toast';
 import { widgetTitled } from '../../../pages/ui/widget';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
@@ -836,8 +837,10 @@ test.describe('locations tab of a certificate', () => {
             await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
             await page.getByRole('tab', { name: 'Locations', exact: true }).click();
             await expect(locationsWidget(), 'the Locations tab is shown').toBeVisible();
+            await dismissToasts(page);
         };
         const openPushDialog = async () => {
+            await dismissToasts(page);
             await locationsWidget().getByTestId('plus-button').click();
             return page.getByRole('dialog');
         };
@@ -853,6 +856,7 @@ test.describe('locations tab of a certificate', () => {
             await checkRow(dialog, location.name, true);
             if (allowed) await expectEnabled(pushButton(dialog), label);
             else await expectDisabledByPermission(pushButton(dialog), label);
+            await dismissToasts(page);
             await dialog.getByRole('button', { name: 'Cancel' }).click();
         };
 
@@ -886,11 +890,13 @@ test.describe('locations tab of a certificate', () => {
             const dialog = await openPushDialog();
             await checkRow(dialog, f.l1.name, true);
             await fillPushAttributes(dialog, `${run}-s23-push`);
+            await dismissToasts(page);
             await pushButton(dialog).click();
             await expect.poll(() => locationsOf(admin, f.push.uuid), 'C-push is in L1').toEqual([f.l1.uuid]);
 
             await openLocations(f.own.uuid);
             await checkRow(locationsWidget(), f.l1.name, true);
+            await dismissToasts(page);
             await locationsWidget().getByTestId('trash-button').click();
             await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
             await expect.poll(() => locationsOf(admin, f.own.uuid), 'C-own is no longer in L1').toEqual([f.l2.uuid]);
