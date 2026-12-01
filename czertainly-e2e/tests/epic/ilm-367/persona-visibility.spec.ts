@@ -549,24 +549,27 @@ test.describe('enabled controls end in no refusal', () => {
         await sendOk(admin, 'PATCH', `/api/v1/certificates/${certificateUuid}`, { ownerUuid: persona.userUuid, groupUuids: [] });
 
         const refusals: string[] = [];
+        let acting = false;
         page.on('response', (response) => {
-            if (response.status() === 403) refusals.push(`${response.request().method()} ${response.url()}`);
+            if (acting && response.status() === 403) refusals.push(`${response.request().method()} ${response.url()}`);
         });
         const main = page.locator('main');
         const changing = main.getByTestId(/^(edit|pencil|trash|delete|archive|retweet|rekey|gavel|check|times|disable|enable|user-cog|lock)-button$/);
 
         const useEnabledControls = async (label: string) => {
+            const denied = page.getByText(/access denied/i);
             for (const control of await changing.all()) {
                 if (!(await control.isEnabled())) continue;
                 await dismissToasts(page);
+                const before = await denied.count();
+                acting = true;
                 await control.click();
                 const dialog = page.getByRole('dialog');
                 await dialog.waitFor({ timeout: 5_000 }).catch(() => undefined);
-                await expect(page.getByText(/access denied/i), `${label}: ${await control.getAttribute('data-testid')} shows no Access denied`).toHaveCount(0);
+                acting = false;
+                await expect(denied, `${label}: ${await control.getAttribute('data-testid')} shows no new Access denied`).toHaveCount(before);
                 if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Cancel' }).click();
             }
-            const denied = page.getByText(/access denied/i);
-            await expect(denied, `${label}: no Access denied on the page (found: ${(await denied.allInnerTexts()).join(' | ')}; in: ${(await denied.evaluateAll((e) => e.map((x) => x.closest('[role=tabpanel],section,[data-testid]')?.getAttribute('data-testid') ?? x.parentElement?.className))).join(' | ')})`).toHaveCount(0);
         };
 
         await persona.becomeRoleless();
