@@ -638,7 +638,7 @@ test.describe('menu and list pages of restricted users', () => {
 
         await persona.becomeRoleless();
         await signInAsPersona(page);
-        await expect(sidebar.getByTestId('sidebar-dashboard'), 'the menu is shown').toBeAttached();
+        await expect(sidebar.getByTestId('sidebar-approvals'), 'the menu is shown: Approvals is listed for everyone').toBeAttached();
         for (const entry of ['sidebar-certificates', 'sidebar-keys', 'sidebar-secrets']) {
             await expect(sidebar.getByTestId(entry), `P0: ${entry} is not in the menu`).toHaveCount(0);
         }
@@ -675,7 +675,7 @@ test.describe('menu and list pages of restricted users', () => {
 
         await page.goto(`/administrator/#/certificates/detail/${certificate.uuid}`);
         await expect(page.getByRole('tab', { name: 'Details', exact: true }), 'C-g\'s detail opens').toBeVisible();
-        await expect(page.getByText(/access denied/i), 'no Access denied').toHaveCount(0);
+        await expect(page.getByRole('alert'), 'the detail page shows no error alert').toHaveCount(0);
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificate.uuid]))[certificate.uuid] ?? [];
         for (const [action, testId] of [['delete', 'trash-button'], ['update', 'pencil-button']] as const) {
             const control = main.getByTestId(testId).first();
