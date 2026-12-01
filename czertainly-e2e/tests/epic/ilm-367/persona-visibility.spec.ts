@@ -576,9 +576,6 @@ test.describe('enabled controls end in no refusal', () => {
         await expect(main.getByTestId('archive-button'), 'the certificate page is shown to its owner').toBeEnabled();
         await useEnabledControls('P-owner, C-own');
 
-        await dismissToasts(page);
-        await main.getByTestId('archive-button').click();
-        await page.getByRole('dialog').getByRole('button', { name: 'Archive', exact: true }).click();
         await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).archived, 'C-own is archived').toBe(true);
         await expect(page.getByText(/access denied/i), 'P-owner: archiving ends in no Access denied').toHaveCount(0);
 
