@@ -946,7 +946,7 @@ test.describe('protocol and time quality detail pages', () => {
                 const control = main.getByTestId(testId).first();
                 await expect(control, `P-ro, ${p.label}: ${testId} is disabled`).toBeDisabled();
                 await control.locator('xpath=..').hover();
-                await expect(page.getByRole('tooltip'), `P-ro, ${p.label}: ${testId} names the missing permission`).toContainText(/zzz-mutated/i);
+                await expect(page.getByRole('tooltip'), `P-ro, ${p.label}: ${testId} names the missing permission`).toContainText(/permission/i);
             }
             for (const control of await changing.all()) await expect(control, `P-ro, ${p.label}: every changing control is disabled`).toBeDisabled();
         }
