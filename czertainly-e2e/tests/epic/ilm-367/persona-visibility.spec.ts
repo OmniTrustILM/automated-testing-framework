@@ -565,7 +565,8 @@ test.describe('enabled controls end in no refusal', () => {
                 await expect(page.getByText(/access denied/i), `${label}: ${await control.getAttribute('data-testid')} shows no Access denied`).toHaveCount(0);
                 if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Cancel' }).click();
             }
-            await expect(page.getByText(/access denied/i), `${label}: no Access denied on the page`).toHaveCount(0);
+            const denied = page.getByText(/access denied/i);
+            await expect(denied, `${label}: no Access denied on the page (found: ${(await denied.allInnerTexts()).join(' | ')}; in: ${(await denied.evaluateAll((e) => e.map((x) => x.closest('[role=tabpanel],section,[data-testid]')?.getAttribute('data-testid') ?? x.parentElement?.className))).join(' | ')})`).toHaveCount(0);
         };
 
         await persona.becomeRoleless();
