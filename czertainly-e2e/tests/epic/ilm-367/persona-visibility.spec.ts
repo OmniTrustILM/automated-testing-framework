@@ -902,3 +902,65 @@ test.describe('locations tab of a certificate', () => {
         }
     });
 });
+
+test.describe('protocol and time quality detail pages', () => {
+    test('S25: EST profile and time quality configuration pages follow the permission', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(420_000);
+        const est = await sendOk(admin, 'POST', '/api/v1/estProfiles', {
+            name: `${run}-s25-est`, authenticationPolicy: 'certificateRegistration', customAttributes: [],
+        });
+        const estUuid = (est.json as Json).uuid as string;
+        cleanup.add('estProfile', `${run}-s25-est`, () => sendOk(admin, 'DELETE', `/api/v1/estProfiles/${estUuid}`));
+        const quality = await sendOk(admin, 'POST', '/api/v1/timeQualityConfigurations', {
+            name: `${run}-s25-tq`, accuracy: 'PT1S', ntpServers: ['ntp.example.test'], ntpCheckInterval: 'PT0.5S', ntpCheckTimeout: 'PT0.3S',
+            ntpSamplesPerServer: 3, ntpServersMinReachable: 1, maxClockDrift: 'PT0.8S', leapSecondGuard: true, customAttributes: [],
+        });
+        const qualityUuid = (quality.json as Json).uuid as string;
+        cleanup.add('timeQualityConfiguration', `${run}-s25-tq`, () => sendOk(admin, 'DELETE', `/api/v1/timeQualityConfigurations/${qualityUuid}`));
+        await persona.become(cleanup, `${run}-s25-role`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'estProfiles', actions: ['list', 'detail'] },
+                { name: 'timeQualityConfigurations', actions: ['list', 'detail'] },
+                { name: 'signingProfiles', actions: ['list'] },
+            ],
+        });
+
+        const main = page.locator('main');
+        const changing = main.getByTestId(/^(edit|pencil|trash|delete|check|times)-button$/);
+        const pages = [
+            { label: 'EST profile', url: `/administrator/#/estprofiles/detail/${estUuid}`, controls: ['pencil-button', 'trash-button', 'check-button'] },
+            { label: 'time quality configuration', url: `/administrator/#/timequalityconfigurations/detail/${qualityUuid}`, controls: ['edit-button', 'delete-button'] },
+        ];
+        const open = async (url: string) => {
+            await page.goto(url);
+            await expect(changing.first(), 'the page is shown').toBeVisible();
+        };
+
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        for (const p of pages) {
+            await open(p.url);
+            for (const testId of p.controls) {
+                const control = main.getByTestId(testId).first();
+                await expect(control, `P-ro, ${p.label}: ${testId} is disabled`).toBeDisabled();
+                await control.locator('xpath=..').hover();
+                await expect(page.getByRole('tooltip'), `P-ro, ${p.label}: ${testId} names the missing permission`).toContainText(/permission/i);
+            }
+            for (const control of await changing.all()) await expect(control, `P-ro, ${p.label}: every changing control is disabled`).toBeDisabled();
+        }
+
+        await page.context().clearCookies();
+        await loginAsSmokeUser(page, env);
+        for (const p of pages) {
+            await open(p.url);
+            for (const testId of p.controls) {
+                const control = main.getByTestId(testId).first();
+                await expect(control, `administrator, ${p.label}: ${testId} is enabled`).toBeEnabled();
+                await control.locator('xpath=..').hover();
+                await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), `administrator, ${p.label}: ${testId} has no permission tooltip`).toHaveCount(0);
+            }
+        }
+    });
+});
