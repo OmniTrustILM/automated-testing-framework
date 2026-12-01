@@ -17,6 +17,7 @@ import { getCertificateKeyUuid } from '../../../utils/keyUtils';
 import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
 import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
+import { KeystoreLocation, createKeystoreEntity, createKeystoreLocation, L1_PATH, L2_PATH, locationsOf, pushCertificate, removeCertificate, removeFromLocations } from '../../../utils/keystoreEntity';
 import {
     Persona, actionsByObject, createRaProfileOfSetup, createRole, restrictedCredentials, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys,
 } from '../../../utils/epicVisibility';
@@ -763,3 +764,56 @@ async function sendDisable(api: APIRequestContext, secretUuid: string): Promise<
     const answer = await send(api, 'PATCH', `/api/v1/secrets/${secretUuid}/disable`);
     if (answer.status >= 300) throw new Error(`Disabling the secret answered ${answer.status}: ${answer.text}`);
 }
+
+const CERTIFICATE_PARENTS = [
+    { name: 'certificates', actions: ['list', 'detail'] },
+    { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
+    { name: 'authorities', actions: ['list', 'detail'] },
+    { name: 'entities', actions: ['detail'] },
+];
+
+interface LocationFixture { l1: KeystoreLocation; l2: KeystoreLocation; own: { uuid: string; cn: string }; push: { uuid: string; cn: string } }
+
+/** L1 and L2 on an entity of the run; C-own pushed to both, C-push in neither. */
+async function locationFixture(label: string): Promise<LocationFixture> {
+    const entity = await createKeystoreEntity(admin, cleanup, env, `${run}-${label}-entity`);
+    const l1 = await createKeystoreLocation(admin, cleanup, entity, `${run}-${label}-l1`, L1_PATH);
+    const l2 = await createKeystoreLocation(admin, cleanup, entity, `${run}-${label}-l2`, L2_PATH);
+    const own = await uploadCertificate(admin, cleanup, keys, `${run}-${label}-own.example.com`);
+    const push = await uploadCertificate(admin, cleanup, keys, `${run}-${label}-push.example.com`);
+    for (const location of [l1, l2]) {
+        const pushed = await pushCertificate(admin, admin, location, own.uuid, `${run}-${label}-own`);
+        expect(pushed.status, `set-up: C-own is pushed to ${location.name}: ${pushed.text.slice(0, 300)}`).toBe(200);
+    }
+    return { l1, l2, own, push };
+}
+
+type Grant = PermissionDocument['resources'] extends Array<infer G> | undefined ? G : never;
+const locationPersona = (locations: Grant): PermissionDocument => ({
+    allowAllResources: false, resources: [...CERTIFICATE_PARENTS, locations],
+});
+const updateOnL1 = (f: LocationFixture): Grant => ({ name: 'locations', actions: ['list', 'detail'], objects: [{ uuid: f.l1.uuid, name: f.l1.name, allow: ['update'], deny: [] }] });
+
+test.describe('push to location and remove from location', () => {
+    test('S31: the server refuses push and remove on a location without update', { tag: REGRESSION }, async () => {
+        test.setTimeout(420_000);
+        const f = await locationFixture('s31');
+        try {
+            await persona.become(cleanup, `${run}-s31-role`, locationPersona(updateOnL1(f)));
+
+            expect((await removeCertificate(persona.api, f.l2, f.own.uuid)).status, 'remove C-own from L2').toBe(403);
+            const pushL2 = await pushCertificate(persona.api, admin, f.l2, f.push.uuid, `${run}-s31-push`);
+            expect(pushL2.status, `push C-push to L2: ${pushL2.text.slice(0, 200)}`).toBe(403);
+            expect(await locationsOf(admin, f.own.uuid), 'C-own stays in L1 and L2').toEqual(expect.arrayContaining([f.l1.uuid, f.l2.uuid]));
+            expect(await locationsOf(admin, f.push.uuid), 'C-push is in no location').toEqual([]);
+
+            const pushL1 = await pushCertificate(persona.api, admin, f.l1, f.push.uuid, `${run}-s31-push`);
+            expect(pushL1.status, `control: push C-push to L1: ${pushL1.text.slice(0, 200)}`).toBe(200);
+            expect(await locationsOf(admin, f.push.uuid), 'control: C-push is in L1').toEqual([f.l1.uuid]);
+            expect((await removeCertificate(persona.api, f.l1, f.push.uuid)).status, 'control: remove C-push from L1').toBe(200);
+            expect(await locationsOf(admin, f.push.uuid), 'control: C-push is in no location again').toEqual([]);
+        } finally {
+            for (const c of [f.own, f.push]) await removeFromLocations(admin, [f.l1, f.l2], c.uuid);
+        }
+    });
+});
