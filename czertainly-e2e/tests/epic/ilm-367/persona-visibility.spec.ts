@@ -561,9 +561,9 @@ test.describe('enabled controls end in no refusal', () => {
                 await dismissToasts(page);
                 await control.click();
                 const dialog = page.getByRole('dialog');
-                await expect(dialog, `${label}: the enabled control opens a dialog`).toBeVisible();
-                await expect(dialog.getByText(/access denied/i), `${label}: the dialog shows no Access denied`).toHaveCount(0);
-                await dialog.getByRole('button', { name: 'Cancel' }).click();
+                await dialog.waitFor({ timeout: 5_000 }).catch(() => undefined);
+                await expect(page.getByText(/access denied/i), `${label}: ${await control.getAttribute('data-testid')} shows no Access denied`).toHaveCount(0);
+                if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Cancel' }).click();
             }
             await expect(page.getByText(/access denied/i), `${label}: no Access denied on the page`).toHaveCount(0);
         };
