@@ -540,6 +540,69 @@ test.describe('owner, detail page', () => {
     });
 });
 
+test.describe('enabled controls end in no refusal', () => {
+    test('S14: no offered single-object action ends in Access denied', { tag: ['@epic-367'] }, async ({ page }) => {
+        test.setTimeout(420_000);
+        const state = readSmokeState();
+        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+        const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s14.example.com`);
+        await sendOk(admin, 'PATCH', `/api/v1/certificates/${certificateUuid}`, { ownerUuid: persona.userUuid, groupUuids: [] });
+
+        const refusals: string[] = [];
+        page.on('response', (response) => {
+            if (response.status() === 403) refusals.push(`${response.request().method()} ${response.url()}`);
+        });
+        const main = page.locator('main');
+        const changing = main.getByTestId(/^(edit|pencil|trash|delete|archive|retweet|rekey|gavel|check|times|disable|enable|user-cog|lock)-button$/);
+
+        const useEnabledControls = async (label: string) => {
+            for (const control of await changing.all()) {
+                if (!(await control.isEnabled())) continue;
+                await dismissToasts(page);
+                await control.click();
+                const dialog = page.getByRole('dialog');
+                await expect(dialog, `${label}: the enabled control opens a dialog`).toBeVisible();
+                await expect(dialog.getByText(/access denied/i), `${label}: the dialog shows no Access denied`).toHaveCount(0);
+                await dialog.getByRole('button', { name: 'Cancel' }).click();
+            }
+            await expect(page.getByText(/access denied/i), `${label}: no Access denied on the page`).toHaveCount(0);
+        };
+
+        await persona.becomeRoleless();
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
+        await expect(main.getByTestId('archive-button'), 'the certificate page is shown to its owner').toBeEnabled();
+        await useEnabledControls('P-owner, C-own');
+
+        await dismissToasts(page);
+        await main.getByTestId('archive-button').click();
+        await page.getByRole('dialog').getByRole('button', { name: 'Archive', exact: true }).click();
+        await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).archived, 'C-own is archived').toBe(true);
+        await expect(page.getByText(/access denied/i), 'P-owner: archiving ends in no Access denied').toHaveCount(0);
+
+        await persona.restore();
+        await persona.become(cleanup, `${run}-s14-role`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'certificates', actions: ['list', 'detail'] },
+                { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
+                { name: 'authorities', actions: ['list', 'detail'] },
+            ],
+        });
+        await signInAsPersona(page);
+        await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
+        await expect(main.getByTestId('refresh-icon').first(), 'the certificate page is shown to P-ro').toBeVisible();
+        await useEnabledControls('P-ro, certificate');
+        await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
+        await expect(main.getByTestId('edit-button'), 'the RA profile page is shown to P-ro').toBeVisible();
+        await useEnabledControls('P-ro, RA profile');
+
+        expect(refusals, 'no request of an offered action was refused with 403').toEqual([]);
+    });
+});
+
 test.describe('grant on one object, detail page', () => {
     test('S16: a grant on one object enables actions on that object only', { tag: REGRESSION }, async ({ page }) => {
         test.setTimeout(300_000);
