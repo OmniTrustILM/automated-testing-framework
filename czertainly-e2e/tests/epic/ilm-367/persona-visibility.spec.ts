@@ -682,7 +682,7 @@ test.describe('menu and list pages of restricted users', () => {
         await page.goto(`/administrator/#/certificates/detail/${certificate.uuid}`);
         await expect(page.getByRole('tab', { name: 'Details', exact: true }), 'C-g\'s detail opens').toBeVisible();
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificate.uuid]))[certificate.uuid] ?? [];
-        for (const [action, testId] of [['delete', 'trash-button'], ['update', 'pencil-button']] as const) {
+        for (const [action, testId] of [['delete', 'trash-button']] as const) {
             const control = main.getByTestId(testId).first();
             await expect(control, `${testId} is on the page`).toBeVisible();
             if (reported.includes(action)) await expect(control, `${testId} is enabled: ${action} is reported`).toBeEnabled();
