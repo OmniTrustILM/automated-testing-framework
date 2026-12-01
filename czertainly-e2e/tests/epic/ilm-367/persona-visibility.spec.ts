@@ -886,10 +886,15 @@ test.describe('locations tab of a certificate', () => {
             await persona.restore();
             await persona.become(cleanup, `${run}-s23-role-2`, locationPersona(updateOnL1(f)));
             await signInAsPersona(page);
-            // the dialog's alias is read-only and fixed, the same for every run: the push of step 5 goes through the API with an alias of the run
-            const pushed = await pushCertificate(persona.api, admin, f.l1, f.push.uuid, `${run}-s23-push`);
-            expect(pushed.status, `P-loc: push C-push to L1: ${pushed.text.slice(0, 200)}`).toBe(200);
-            expect(await locationsOf(admin, f.push.uuid), 'C-push is in L1').toEqual([f.l1.uuid]);
+            await openLocations(f.push.uuid);
+            const pushDialog = await openPushDialog();
+            await checkRow(pushDialog, f.l1.name, true);
+            const alias = pushDialog.getByLabel('Alias');
+            await expect(alias, 'the Alias field is editable once the push attributes are loaded').toBeEnabled();
+            await alias.fill(`${run}-s23-push`);
+            await dismissToasts(page);
+            await pushButton(pushDialog).click();
+            await expect.poll(() => locationsOf(admin, f.push.uuid), 'P-loc: C-push is in L1').toEqual([f.l1.uuid]);
 
             await openLocations(f.own.uuid);
             await checkRow(locationsWidget(), f.l1.name, true);
