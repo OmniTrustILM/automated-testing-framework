@@ -5,10 +5,11 @@
  * HOW: the restricted account takes a persona's role per test; objects are made by the administrator and removed by the cleanup.
  */
 
-import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Page } from '@playwright/test';
-import { loadEnv, TestEnv } from '../../../utils/env';
+import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Locator, Page } from '@playwright/test';
+import { loadEnv, TestEnv, keystoreEntityEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
+import { widgetTitled } from '../../../pages/ui/widget';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
@@ -817,3 +818,90 @@ test.describe('push to location and remove from location', () => {
         }
     });
 });
+
+test.describe('locations tab of a certificate', () => {
+    test('S23: Push to location and Remove follow each selected location', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(600_000);
+        const f = await locationFixture('s23');
+        const main = page.locator('main');
+        const locationsWidget = () => widgetTitled(main, 'Certificate Locations');
+        const checkRow = (scope: Locator, name: string, checked: boolean) => scope.getByRole('row').filter({ hasText: name }).getByRole('checkbox').setChecked(checked);
+        const expectEnabled = async (control: Locator, label: string) => expect(control, `${label} is enabled`).toBeEnabled();
+        const expectDisabledByPermission = async (control: Locator, label: string) => {
+            await expect(control, `${label} is disabled`).toBeDisabled();
+            await control.locator('xpath=..').hover();
+            await expect(page.getByRole('tooltip'), `${label} names the missing permission`).toContainText(/permission/i);
+        };
+        const openLocations = async (certificateUuid: string) => {
+            await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
+            await page.getByRole('tab', { name: 'Locations', exact: true }).click();
+            await expect(locationsWidget(), 'the Locations tab is shown').toBeVisible();
+        };
+        const openPushDialog = async () => {
+            await locationsWidget().getByTestId('plus-button').click();
+            return page.getByRole('dialog');
+        };
+        const pushButton = (dialog: Locator) => dialog.getByRole('button', { name: 'Push', exact: true });
+        const checkRemove = async (rows: KeystoreLocation[], label: string, allowed: boolean) => {
+            for (const location of [f.l1, f.l2]) await checkRow(locationsWidget(), location.name, rows.includes(location));
+            const remove = locationsWidget().getByTestId('trash-button');
+            if (allowed) await expectEnabled(remove, label);
+            else await expectDisabledByPermission(remove, label);
+        };
+        const checkPush = async (location: KeystoreLocation, label: string, allowed: boolean) => {
+            const dialog = await openPushDialog();
+            await checkRow(dialog, location.name, true);
+            if (allowed) await expectEnabled(pushButton(dialog), label);
+            else await expectDisabledByPermission(pushButton(dialog), label);
+            await dialog.getByRole('button', { name: 'Cancel' }).click();
+        };
+
+        try {
+            await persona.become(cleanup, `${run}-s23-role-1`, locationPersona(updateOnL1(f)));
+            await signInAsPersona(page);
+
+            await openLocations(f.own.uuid);
+            await checkRemove([f.l1], 'P-loc: Remove with L1 alone', true);
+            await checkRemove([f.l1, f.l2], 'P-loc: Remove with L1 and L2', false);
+            await checkRemove([f.l2], 'P-loc: Remove with L2 alone', false);
+
+            await openLocations(f.push.uuid);
+            await checkPush(f.l1, 'P-loc: Push to L1', true);
+            await checkPush(f.l2, 'P-loc: Push to L2', false);
+
+            for (const [label, actions, allowed] of [['P-loc-all', ['list', 'detail', 'update'], true], ['P-loc-ro', ['list', 'detail'], false]] as const) {
+                await persona.restore();
+                await persona.become(cleanup, `${run}-s23-${label.toLowerCase()}`, locationPersona({ name: 'locations', actions: [...actions] }));
+                await signInAsPersona(page);
+                await openLocations(f.own.uuid);
+                await checkRemove([f.l1, f.l2], `${label}: Remove with L1 and L2`, allowed);
+                await openLocations(f.push.uuid);
+                await checkPush(f.l2, `${label}: Push to L2`, allowed);
+            }
+
+            await persona.restore();
+            await persona.become(cleanup, `${run}-s23-role-2`, locationPersona(updateOnL1(f)));
+            await signInAsPersona(page);
+            await openLocations(f.push.uuid);
+            const dialog = await openPushDialog();
+            await checkRow(dialog, f.l1.name, true);
+            await fillPushAttributes(dialog, `${run}-s23-push`);
+            await pushButton(dialog).click();
+            await expect.poll(() => locationsOf(admin, f.push.uuid), 'C-push is in L1').toEqual([f.l1.uuid]);
+
+            await openLocations(f.own.uuid);
+            await checkRow(locationsWidget(), f.l1.name, true);
+            await locationsWidget().getByTestId('trash-button').click();
+            await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
+            await expect.poll(() => locationsOf(admin, f.own.uuid), 'C-own is no longer in L1').toEqual([f.l2.uuid]);
+        } finally {
+            for (const c of [f.own, f.push]) await removeFromLocations(admin, [f.l1, f.l2], c.uuid);
+        }
+    });
+});
+
+/** Fills the Location Attributes of the push dialog: the alias of the run and the keystore password, by their labels. */
+async function fillPushAttributes(dialog: Locator, alias: string): Promise<void> {
+    await dialog.getByLabel(/alias/i).fill(alias);
+    await dialog.locator('input[type="password"]').first().fill(keystoreEntityEnv().keystorePassword);
+}
