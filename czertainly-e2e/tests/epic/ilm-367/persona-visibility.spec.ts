@@ -684,7 +684,7 @@ test.describe('menu and list pages of restricted users', () => {
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificate.uuid]))[certificate.uuid] ?? [];
         for (const [action, testId] of [['delete', 'trash-button'], ['update', 'pencil-button']] as const) {
             const control = main.getByTestId(testId).first();
-            if (await control.count() === 0) continue;
+            await expect(control, `${testId} is on the page`).toBeVisible();
             if (reported.includes(action)) await expect(control, `${testId} is enabled: ${action} is reported`).toBeEnabled();
             else await expect(control, `${testId} is disabled: ${action} is not reported`).toBeDisabled();
         }

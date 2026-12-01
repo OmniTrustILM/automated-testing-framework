@@ -53,8 +53,12 @@ test.describe('administrator, detail pages', () => {
         await loginAsSmokeUser(page, env);
         const main = page.locator('main');
         const expectEnabled = async (label: string, testIds: string[]) => {
-            for (const testId of testIds) await expect(main.getByTestId(testId).first(), `${label}: ${testId} is enabled`).toBeEnabled();
-            await expect(page.getByRole('tooltip'), `${label}: no permission tooltip`).toHaveCount(0);
+            for (const testId of testIds) {
+                const control = main.getByTestId(testId).first();
+                await expect(control, `${label}: ${testId} is enabled`).toBeEnabled();
+                await control.locator('xpath=..').hover();
+                await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), `${label}: ${testId} shows no permission tooltip`).toHaveCount(0);
+            }
         };
 
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
