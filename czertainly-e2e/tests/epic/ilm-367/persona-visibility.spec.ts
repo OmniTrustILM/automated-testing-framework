@@ -6,7 +6,7 @@
  */
 
 import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Locator, Page } from '@playwright/test';
-import { loadEnv, TestEnv, keystoreEntityEnv } from '../../../utils/env';
+import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
 import { dismissToasts } from '../../../pages/ui/toast';
@@ -886,13 +886,10 @@ test.describe('locations tab of a certificate', () => {
             await persona.restore();
             await persona.become(cleanup, `${run}-s23-role-2`, locationPersona(updateOnL1(f)));
             await signInAsPersona(page);
-            await openLocations(f.push.uuid);
-            const dialog = await openPushDialog();
-            await checkRow(dialog, f.l1.name, true);
-            await fillPushAttributes(dialog, `${run}-s23-push`);
-            await dismissToasts(page);
-            await pushButton(dialog).click();
-            await expect.poll(() => locationsOf(admin, f.push.uuid), 'C-push is in L1').toEqual([f.l1.uuid]);
+            // the dialog's alias is read-only and fixed, the same for every run: the push of step 5 goes through the API with an alias of the run
+            const pushed = await pushCertificate(persona.api, admin, f.l1, f.push.uuid, `${run}-s23-push`);
+            expect(pushed.status, `P-loc: push C-push to L1: ${pushed.text.slice(0, 200)}`).toBe(200);
+            expect(await locationsOf(admin, f.push.uuid), 'C-push is in L1').toEqual([f.l1.uuid]);
 
             await openLocations(f.own.uuid);
             await checkRow(locationsWidget(), f.l1.name, true);
@@ -905,9 +902,3 @@ test.describe('locations tab of a certificate', () => {
         }
     });
 });
-
-/** Fills the Location Attributes of the push dialog: the alias of the run and the keystore password, by their labels. */
-async function fillPushAttributes(dialog: Locator, alias: string): Promise<void> {
-    await dialog.getByLabel(/alias/i).fill(alias);
-    await dialog.locator('input[type="password"]').first().fill(keystoreEntityEnv().keystorePassword);
-}
