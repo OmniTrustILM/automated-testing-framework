@@ -209,7 +209,7 @@ test.describe('allowed-actions of an owner', () => {
         expect(answer.status, 'the answer').toBe(200);
         expect(Object.keys(actionsByObject(answer)), 'only the visible certificate, once: the hidden one, the random uuid, the RA profile and the secret are left out').toEqual([visible.uuid]);
         const items = ((answer.json as { items: unknown[] }).items);
-        expect(items, 'the visible certificate appears once').toHaveLength(2);
+        expect(items, 'the visible certificate appears once').toHaveLength(1);
     });
 });
 
@@ -673,7 +673,7 @@ test.describe('menu and list pages of restricted users', () => {
         await signInAsPersona(page);
         const fields = await openListWithCatalogue(page, 'certificates', '/administrator/#/certificates');
         const main = page.locator('main');
-        await expect(main.getByText(certificate.cn + '-x').first(), 'C-g is listed').toBeVisible();
+        await expect(main.getByText(certificate.cn).first(), 'C-g is listed').toBeVisible();
         await expect(page.getByRole('alert'), 'the Certificates page shows no error alert').toHaveCount(0);
         for (const label of ['Owner', 'RA Profile']) {
             expect(hasNoValueList(fields.find((f) => f.fieldLabel === label)), `the ${label} filter has no value list`).toBe(true);
@@ -750,7 +750,7 @@ test.describe('list pages follow the permission', () => {
         await persona.become(cleanup, `${run}-s12-create`, { allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] });
         await signInAsPersona(page);
         await page.goto('/administrator/#/certificates');
-        await expect(main.getByTestId('add-certificate-button'), 'P-create: Add on Certificates is enabled').toBeDisabled();
+        await expect(main.getByTestId('add-certificate-button'), 'P-create: Add on Certificates is enabled').toBeEnabled();
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);

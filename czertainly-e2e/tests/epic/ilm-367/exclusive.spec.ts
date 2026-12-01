@@ -52,7 +52,7 @@ test('S24: the Appearance form is editable for the administrator and disabled fo
     await loginAsSmokeUser(page, env);
     await page.goto('/administrator/#/settings?tab=appearance');
     await expect(primary, 'the Appearance form is shown').toBeVisible();
-    await expect(primary, 'administrator: the colour is editable').toBeDisabled();
+    await expect(primary, 'administrator: the colour is editable').toBeEnabled();
     const before = await primary.inputValue();
     await primary.fill(before.toLowerCase() === '#123456' ? '#654321' : '#123456');
     await expect(save, 'administrator: a changed value can be saved').toBeEnabled();
