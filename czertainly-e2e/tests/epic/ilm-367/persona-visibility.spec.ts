@@ -1084,3 +1084,37 @@ test.describe('protocol and time quality detail pages', () => {
         await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'administrator, discovery: no permission tooltip').toHaveCount(0);
     });
 });
+
+test.describe('key import', () => {
+    test('S24: key import is offered to the administrator and disabled for a read-only user', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(300_000);
+        await persona.become(cleanup, `${run}-s24-key-role`, {
+            allowAllResources: false,
+            resources: [{ name: 'keys', actions: ['list', 'detail'] }, { name: 'tokens', actions: ['list', 'detail'] }],
+        });
+        const add = page.locator('main').getByTestId('plus-button').first();
+        const openKeys = async () => {
+            await page.goto('/administrator/#/keys');
+            await expect(add, 'the Keys list is shown').toBeVisible();
+        };
+
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        await openKeys();
+        await expect(add, 'P-ro: Add key (the way to import key material) is disabled').toBeDisabled();
+        await add.locator('xpath=..').hover();
+        await expect(page.getByRole('tooltip'), 'P-ro: Add key names the missing permission').toContainText(/permission/i);
+        await expect(page.getByRole('tab', { name: 'Import material', exact: true }), 'P-ro: no import form is reachable').toHaveCount(0);
+
+        await page.context().clearCookies();
+        await loginAsSmokeUser(page, env);
+        await openKeys();
+        await expect(add, 'administrator: Add key is enabled').toBeEnabled();
+        await add.click();
+        const importTab = page.getByRole('tab', { name: 'Import material', exact: true });
+        await expect(importTab, 'administrator: the key import form is offered').toBeVisible();
+        await importTab.click();
+        await expect(importTab, 'administrator: the key import form opens').toHaveAttribute('aria-selected', 'true');
+    });
+});
