@@ -870,6 +870,8 @@ test.describe('list pages follow the permission', () => {
             await page.goto(`/administrator/#/${list}`);
             await checkRow(name);
             await expect(main.getByTestId(deleteId).first(), `${list}: Delete stays enabled, the server decides`).toBeEnabled();
+            // the page's own refused reads (groups, filters) cover the button
+            await dismissToasts(page);
             await main.getByTestId(deleteId).first().click();
             await page.getByRole('dialog').getByRole('button', { name: /^(yes|delete|confirm)/i }).first().click();
             await expect(page.getByTestId(/^alert-\d+$/).filter({ hasText: /denied|forbidden|unable|permission|error|fail/i }).first(), `${list}: the user is told about the refusal`).toBeVisible();
