@@ -11,6 +11,7 @@ import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
 import { assertToast, dismissToasts } from '../../../pages/ui/toast';
 import { watchApiCall } from '../../../pages/ui/waitForResponse';
+import { expectDisabledWithPermissionTooltip, expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
 import { widgetTitled } from '../../../pages/ui/widget';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
@@ -525,9 +526,11 @@ test.describe('read-only user, detail pages', () => {
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
         const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s13.example.com`);
         const subjectRole = await createRole(admin, cleanup, `${run}-s13-subject`, { allowAllResources: false, resources: [] });
+        const signingProfile = await signingProfileOf(`${run}-s13-sp`);
         await persona.become(cleanup, `${run}-s13-role`, {
             allowAllResources: false,
             resources: [
+                { name: 'signingProfiles', actions: ['list', 'detail'] },
                 { name: 'certificates', actions: ['list', 'detail'] },
                 { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
                 { name: 'authorities', actions: ['list', 'detail'] },
@@ -542,10 +545,7 @@ test.describe('read-only user, detail pages', () => {
         const main = page.locator('main');
         const expectDisabled = async (page_: string, testIds: string[]) => {
             for (const testId of testIds) {
-                const control = main.getByTestId(testId).first();
-                await expect(control, `${page_}: ${testId} is disabled`).toBeDisabled();
-                await control.locator('xpath=..').hover();
-                await expect(page.getByRole('tooltip'), `${page_}: ${testId} names the missing permission`).toContainText(/permission/i);
+                await expectDisabledWithPermissionTooltip(page, main.getByTestId(testId).first(), `${page_}: ${testId}`);
             }
         };
 
@@ -564,6 +564,10 @@ test.describe('read-only user, detail pages', () => {
         await page.goto('/administrator/#/settings');
         await expect(main.getByTestId('pencil-button'), 'the settings page is shown').toBeVisible();
         await expectDisabled('settings', ['pencil-button']);
+
+        await page.goto(`/administrator/#/signingprofiles/detail/${signingProfile.uuid}`);
+        await expect(main.getByTestId('pencil-button'), 'the signing profile page is shown').toBeVisible();
+        await expectDisabled('signing profile', ['pencil-button', 'trash-button']);
     });
 });
 
@@ -661,10 +665,7 @@ test.describe('owner, detail page', () => {
         await expect(main.getByTestId('archive-button'), 'Archive is enabled: the owner may archive').toBeEnabled();
         await expect(main.getByRole('button', { name: 'Update Owner' }), 'Update Owner is enabled: the owner may update').toBeEnabled();
         for (const testId of ['trash-button', 'retweet-button', 'gavel-button']) {
-            const control = main.getByTestId(testId).first();
-            await expect(control, `${testId} is disabled: its action is not reported or its endpoint checks only the resource`).toBeDisabled();
-            await control.locator('xpath=..').hover();
-            await expect(page.getByRole('tooltip'), `${testId} names the missing permission`).toContainText(/permission/i);
+            await expectDisabledWithPermissionTooltip(page, main.getByTestId(testId).first(), `${testId} (its action is not reported or its endpoint checks only the resource)`);
         }
     });
 });
@@ -773,10 +774,7 @@ test.describe('grant on one object, detail page', () => {
 
         await raProfilePage.goToDetail(profileB.authorityUuid, profileB.uuid);
         for (const testId of ['edit-button', 'enable-button']) {
-            const control = raProfilePage.main.getByTestId(testId).first();
-            await expect(control, `B: ${testId} is disabled`).toBeDisabled();
-            await control.locator('xpath=..').hover();
-            await expect(page.getByRole('tooltip'), `B: ${testId} names the missing permission`).toContainText(/permission/i);
+            await expectDisabledWithPermissionTooltip(page, raProfilePage.main.getByTestId(testId).first(), `B: ${testId}`);
         }
     });
 });
@@ -925,10 +923,7 @@ test.describe('list pages follow the permission', () => {
 
         const main = page.locator('main');
         const expectDisabledWithTooltip = async (label: string, testId: string) => {
-            const control = main.getByTestId(testId).first();
-            await expect(control, `${label} is disabled`).toBeDisabled();
-            await control.locator('xpath=..').hover();
-            await expect(page.getByRole('tooltip'), `${label} names the missing permission`).toContainText(/permission/i);
+            await expectDisabledWithPermissionTooltip(page, main.getByTestId(testId).first(), label);
         };
         const checkRow = async (name: string) => main.getByRole('row').filter({ hasText: name }).getByRole('checkbox').check();
 
@@ -1056,11 +1051,7 @@ test.describe('locations tab of a certificate', () => {
         const locationsWidget = () => widgetTitled(main, 'Certificate Locations');
         const checkRow = (scope: Locator, name: string, checked: boolean) => scope.getByRole('row').filter({ hasText: name }).getByRole('checkbox').setChecked(checked);
         const expectEnabled = async (control: Locator, label: string) => expect(control, `${label} is enabled`).toBeEnabled();
-        const expectDisabledByPermission = async (control: Locator, label: string) => {
-            await expect(control, `${label} is disabled`).toBeDisabled();
-            await control.locator('xpath=..').hover();
-            await expect(page.getByRole('tooltip'), `${label} names the missing permission`).toContainText(/permission/i);
-        };
+        const expectDisabledByPermission = (control: Locator, label: string) => expectDisabledWithPermissionTooltip(page, control, label);
         const openLocations = async (certificateUuid: string) => {
             await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
             await page.getByRole('tab', { name: 'Locations', exact: true }).click();
@@ -1177,10 +1168,7 @@ test.describe('protocol and time quality detail pages', () => {
         for (const p of pages) {
             await open(p.url);
             for (const testId of p.controls) {
-                const control = main.getByTestId(testId).first();
-                await expect(control, `P-ro, ${p.label}: ${testId} is disabled`).toBeDisabled();
-                await control.locator('xpath=..').hover();
-                await expect(page.getByRole('tooltip'), `P-ro, ${p.label}: ${testId} names the missing permission`).toContainText(/permission/i);
+                await expectDisabledWithPermissionTooltip(page, main.getByTestId(testId).first(), `P-ro, ${p.label}: ${testId}`);
             }
             for (const control of await changing.all()) await expect(control, `P-ro, ${p.label}: every changing control is disabled`).toBeDisabled();
         }
@@ -1190,10 +1178,7 @@ test.describe('protocol and time quality detail pages', () => {
         for (const p of pages) {
             await open(p.url);
             for (const testId of p.controls) {
-                const control = main.getByTestId(testId).first();
-                await expect(control, `administrator, ${p.label}: ${testId} is enabled`).toBeEnabled();
-                await control.locator('xpath=..').hover();
-                await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), `administrator, ${p.label}: ${testId} has no permission tooltip`).toHaveCount(0);
+                await expectEnabledWithoutPermissionTooltip(page, main.getByTestId(testId).first(), `administrator, ${p.label}: ${testId}`);
             }
         }
     });
@@ -1232,10 +1217,7 @@ test.describe('protocol and time quality detail pages', () => {
         const expectDeniedFor = async (testIds: string[]) => {
             for (const testId of testIds) {
                 await page.reload();
-                const control = main.getByTestId(testId).first();
-                await expect(control, `P-ro: ${testId} is disabled`).toBeDisabled();
-                await control.locator('xpath=..').hover();
-                await expect(page.getByRole('tooltip'), `P-ro: ${testId} names the missing permission`).toContainText(/permission/i);
+                await expectDisabledWithPermissionTooltip(page, main.getByTestId(testId).first(), `P-ro: ${testId}`);
             }
         };
         await expectDeniedFor(['cross-circle-button', 'times-button']);
@@ -1249,18 +1231,12 @@ test.describe('protocol and time quality detail pages', () => {
         await loginAsSmokeUser(page, env);
         await open();
         for (const testId of ['cross-circle-button', 'times-button']) {
-            const control = main.getByTestId(testId).first();
-            await expect(control, `administrator: ${testId} is enabled`).toBeEnabled();
-            await control.locator('xpath=..').hover();
-            await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), `administrator: ${testId} has no permission tooltip`).toHaveCount(0);
+            await expectEnabledWithoutPermissionTooltip(page, main.getByTestId(testId).first(), `administrator: ${testId}`);
         }
         await sendOk(admin, 'PATCH', `${accountPath}/disable`);
         await page.reload();
         await expect(main.getByTestId('cross-circle-button'), 'the page is shown again').toBeVisible();
-        const enable = main.getByTestId('check-button').first();
-        await expect(enable, 'administrator: Enable is enabled for a disabled account').toBeEnabled();
-        await enable.locator('xpath=..').hover();
-        await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'administrator: Enable has no permission tooltip').toHaveCount(0);
+        await expectEnabledWithoutPermissionTooltip(page, main.getByTestId('check-button').first(), 'administrator: Enable of a disabled account');
     });
 
     test('S25: signing record detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
@@ -1286,16 +1262,12 @@ test.describe('protocol and time quality detail pages', () => {
         await login.goto();
         await login.login();
         await open();
-        await expect(remove, 'P-ro, signing record: Delete is disabled').toBeDisabled();
-        await remove.locator('xpath=..').hover();
-        await expect(page.getByRole('tooltip'), 'P-ro, signing record: Delete names the missing permission').toContainText(/permission/i);
+        await expectDisabledWithPermissionTooltip(page, remove, 'P-ro, signing record: Delete');
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
         await open();
-        await expect(remove, 'administrator, signing record: Delete is enabled').toBeEnabled();
-        await remove.locator('xpath=..').hover();
-        await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'administrator, signing record: no permission tooltip').toHaveCount(0);
+        await expectEnabledWithoutPermissionTooltip(page, remove, 'administrator, signing record: Delete');
     });
 
     test('S25: discovery detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
@@ -1332,16 +1304,12 @@ test.describe('protocol and time quality detail pages', () => {
         await login.goto();
         await login.login();
         await open();
-        await expect(trash, 'P-ro, discovery: Delete is disabled').toBeDisabled();
-        await trash.locator('xpath=..').hover();
-        await expect(page.getByRole('tooltip'), 'P-ro, discovery: Delete names the missing permission').toContainText(/permission/i);
+        await expectDisabledWithPermissionTooltip(page, trash, 'P-ro, discovery: Delete');
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
         await open();
-        await expect(trash, 'administrator, discovery: Delete is enabled').toBeEnabled();
-        await trash.locator('xpath=..').hover();
-        await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'administrator, discovery: no permission tooltip').toHaveCount(0);
+        await expectEnabledWithoutPermissionTooltip(page, trash, 'administrator, discovery: Delete');
     });
 });
 
@@ -1362,9 +1330,7 @@ test.describe('key import', () => {
         await login.goto();
         await login.login();
         await openKeys();
-        await expect(add, 'P-ro: Add key (the way to import key material) is disabled').toBeDisabled();
-        await add.locator('xpath=..').hover();
-        await expect(page.getByRole('tooltip'), 'P-ro: Add key names the missing permission').toContainText(/permission/i);
+        await expectDisabledWithPermissionTooltip(page, add, 'P-ro: Add key (the way to import key material)');
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);

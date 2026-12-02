@@ -9,7 +9,8 @@ import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, adminApi, issueThroughRaProfile, sendOk } from '../../../utils/epicOwnership';
 import { readSmokeState } from '../../../utils/smokeState';
-import { actionsByObject, allowedActions, createRole } from '../../../utils/epicVisibility';
+import { actionsByObject, allowedActions, createRole, createSecret, createSigningProfile, createVaultProfile } from '../../../utils/epicVisibility';
+import { expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 
 const REGRESSION = ['@epic-367', '@regression'];
@@ -45,12 +46,19 @@ test.describe('administrator, detail pages', () => {
         const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s19.example.com`);
         const role = await createRole(admin, cleanup, `${run}-s19-subject`, { allowAllResources: false, resources: [] });
 
+        const signingProfile = await createSigningProfile(admin, cleanup, `${run}-s19-sp`);
+        const vault = await createVaultProfile(admin, cleanup, `${run}-s19-vp`);
+        const secret = await createSecret(admin, cleanup, vault, `${run}-s19-secret`);
+
         const resources = (await sendOk(admin, 'GET', '/api/v1/auth/resources')).json as Array<{ name: string; actions: unknown[] }>;
-        const reported = actionsByObject(await allowedActions(admin, 'certificates', [certificateUuid]))[certificateUuid];
-        const profileActions = actionsByObject(await allowedActions(admin, 'raProfiles', [state.raProfileUuid]))[state.raProfileUuid];
+        const reportedFor = async (resource: string, uuid: string) => actionsByObject(await allowedActions(admin, resource, [uuid]))[uuid];
         const grantable = async (resource: string) => ((resources.find((r) => r.name === resource)?.actions ?? []) as Array<{ name: string }>).map((a) => a.name);
         // list, create and register make new objects: they belong to the resource, not to one object
-        for (const [label, resource, answer] of [['certificate', 'certificates', reported], ['RA profile', 'raProfiles', profileActions]] as const) {
+        for (const [label, resource, uuid] of [
+            ['certificate', 'certificates', certificateUuid], ['RA profile', 'raProfiles', state.raProfileUuid],
+            ['signing profile', 'signingProfiles', signingProfile.uuid], ['secret', 'secrets', secret.uuid],
+        ] as const) {
+            const answer = await reportedFor(resource, uuid);
             const objectActions = (await grantable(resource)).filter((a) => !['list', 'create', 'register'].includes(a));
             expect(objectActions, `${label}: the platform lists its grantable actions`).toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
             expect(answer, `${label}: every grantable action of the object is reported`).toEqual(expect.arrayContaining(objectActions));
@@ -59,15 +67,19 @@ test.describe('administrator, detail pages', () => {
         await loginAsSmokeUser(page, env);
         const main = page.locator('main');
         const expectEnabled = async (label: string, testIds: string[]) => {
-            for (const testId of testIds) {
-                const control = main.getByTestId(testId).first();
-                await expect(control, `${label}: ${testId} is enabled`).toBeEnabled();
-                await control.locator('xpath=..').hover();
-                // the control's own tooltip (its title) must have rendered before "no permission tooltip" means anything
-                await expect(page.getByRole('tooltip').first(), `${label}: ${testId} shows its title on hover`).toBeVisible();
-                await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), `${label}: ${testId} shows no permission tooltip`).toHaveCount(0);
-            }
+            for (const testId of testIds) await expectEnabledWithoutPermissionTooltip(page, main.getByTestId(testId).first(), `${label}: ${testId}`);
         };
+
+        // the S12 lists: Add is enabled
+        for (const [list, add] of [['certificates', 'add-certificate-button'], ['raprofiles', 'plus-button'], ['signingprofiles', 'create-button'], ['secrets', 'plus-button']]) {
+            await page.goto(`/administrator/#/${list}`);
+            await expect(main.getByTestId(add).first(), `${list}: the page is shown`).toBeVisible();
+            await expectEnabled(`${list} list`, [add]);
+        }
+
+        await page.goto(`/administrator/#/signingprofiles/detail/${signingProfile.uuid}`);
+        await expect(main.getByTestId('pencil-button'), 'the signing profile page is shown').toBeVisible();
+        await expectEnabled('signing profile', ['pencil-button', 'trash-button']);
 
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(main.getByTestId('trash-button'), 'the certificate page is shown').toBeVisible();
