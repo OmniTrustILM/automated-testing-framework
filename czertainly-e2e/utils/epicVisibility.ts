@@ -135,7 +135,12 @@ export class Persona {
     }
 
     private async setRoles(roleUuids: string[], doc?: PermissionDocument, timeoutMs = 60_000): Promise<Profile> {
-        await sendOk(this.admin, 'PATCH', `/api/v1/users/${this.userUuid}/roles`, roleUuids);
+        // the platform's gateway answers 502 now and then (seen in a three-run, 2026-12-02); replacing the roles is idempotent, so a gateway error is sent again
+        for (let attempt = 1; ; attempt++) {
+            const answer = await send(this.admin, 'PATCH', `/api/v1/users/${this.userUuid}/roles`, roleUuids);
+            if (answer.status >= 200 && answer.status < 300) break;
+            if (![502, 503, 504].includes(answer.status) || attempt === 3) throw new Error(`PATCH roles of the restricted account answered ${answer.status}: ${answer.text.slice(0, 300)}`);
+        }
         let last: Profile | undefined;
         await waitUntil(async () => {
             last = await readProfileOf(this.api);
