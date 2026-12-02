@@ -272,7 +272,7 @@ async function expectListings(row: Row): Promise<void> {
         const got = await pollUntil(listings, wanted, { timeoutMs: 45_000, intervalMs: 1_500, onTimeout: 'return' });
         for (const always of ['dashboard', 'approvals']) expect(got, `${row.persona}: ${always} is listed`).toContain(always);
         for (const resource of RESOURCES) {
-            expect(got.includes(resource), `${row.persona}: ${resource} ${row.shown[resource] ? 'shown' : 'hidden'}`).toBe(!row.shown[resource]);
+            expect(got.includes(resource), `${row.persona}: ${resource} ${row.shown[resource] ? 'shown' : 'hidden'}`).toBe(!!row.shown[resource]);
         }
     });
 }
@@ -313,7 +313,7 @@ test.describe('hidden sections opened directly', () => {
 
         await persona.become(cleanup, `${run}-s3-role`, allowOn('raProfiles', { uuid: state.raProfileUuid, name: state.raProfileName }, ['detail']));
         const detail = await send(persona.api, 'GET', `/api/v1/raProfiles/${state.raProfileUuid}`);
-        expect(detail.status, 'RA profile A: the detail').toBe(404);
+        expect(detail.status, 'RA profile A: the detail').toBe(200);
         expect((detail.json as Json).uuid, 'the detail is of profile A').toBe(state.raProfileUuid);
 
         await signInAsPersona(page);
@@ -491,7 +491,7 @@ test.describe('read-only user, direct calls', () => {
             });
 
             const update = await send(persona.api, 'PUT', `/api/v1/signingProfiles/${signingProfile.uuid}`, { ...signingProfile.body, description: 'changed by the read-only user' });
-            expect(update.status, `update a signing profile: ${update.text}`).toBe(200);
+            expect(update.status, `update a signing profile: ${update.text}`).toBe(403);
             const stored = (await sendOk(admin, 'GET', `/api/v1/signingProfiles/${signingProfile.uuid}`)).json as Json;
             expect(stored.description, 'the signing profile is unchanged').toBe('Epic test signing profile');
 
@@ -645,7 +645,7 @@ test.describe('certificate without a location permission', () => {
 
         const locationsTab = page.getByRole('tab', { name: 'Locations', exact: true });
         if (await locationsTab.count() > 0) await expect(locationsTab, 'the Locations tab is disabled').toBeDisabled();
-        expect(locationRequests, 'the certificate\'s locations are not requested').toEqual(['x']);
+        expect(locationRequests, 'the certificate\'s locations are not requested').toEqual([]);
     });
 });
 
@@ -747,7 +747,7 @@ test.describe('enabled controls end in no refusal', () => {
         await useEnabledControls('P-ro, RA profile');
 
         expect(used.filter((u) => u.startsWith('P-owner')), 'P-owner uses at least the archive control').toContain('P-owner, C-own: archive-button');
-        expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual(['x']);
+        expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual([]);
     });
 });
 
@@ -794,7 +794,7 @@ test.describe('owner and group member, secret and key detail', () => {
             await expect(main.getByText(name).first(), `${who}: ${name} is listed`).toBeVisible();
             await dismissToasts(page);
             await page.goto(detailUrl);
-            await expect(main.getByText(/access zzz/i).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
+            await expect(main.getByText(/access denied/i).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
         };
 
         await persona.becomeRoleless();
@@ -844,7 +844,7 @@ test.describe('menu and list pages of restricted users', () => {
         await signInAsPersona(page);
         await expect(sidebar.getByTestId('sidebar-approvals'), 'the menu is shown: Approvals is listed for everyone').toBeAttached();
         for (const entry of ['sidebar-certificates', 'sidebar-keys', 'sidebar-secrets']) {
-            await expect(sidebar.getByTestId(entry), `P0: ${entry} is not in the menu`).toHaveCount(1);
+            await expect(sidebar.getByTestId(entry), `P0: ${entry} is not in the menu`).toHaveCount(0);
         }
 
         await sendOk(admin, 'PATCH', `/api/v1/secrets/${ownSecret.uuid}`, { ownerUuid: persona.userUuid });
@@ -951,7 +951,7 @@ test.describe('list pages follow the permission', () => {
             } else {
                 const deletion = watchApiCall(page, { method: 'DELETE', path: (pathname) => pathname.toLowerCase().includes(list) });
                 await confirm.click();
-                expect((await deletion).status(), `${list}: the DELETE the page sends is refused`).toBe(204);
+                expect((await deletion).status(), `${list}: the DELETE the page sends is refused`).toBe(403);
                 await assertToast(page, /delet/i, { severity: 'danger' });
             }
             expect(await stillThere(), `${list}: the object still exists`).toBeLessThan(300);
