@@ -26,7 +26,7 @@ import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
 import { KeystoreLocation, createKeystoreEntity, createKeystoreLocation, L1_PATH, L2_PATH, locationsOf, pushCertificate, removeCertificate, removeFromLocations } from '../../../utils/keystoreEntity';
 import {
-    Persona, actionsByObject, createRaProfileOfSetup, createRole, restrictedCredentials, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys,
+    Persona, actionsByObject, createRaProfileOfSetup, createRole, restrictedCredentials, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, deleteSigningProfile,
 } from '../../../utils/epicVisibility';
 
 // the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
@@ -407,31 +407,43 @@ test.describe('read-only user, direct calls', () => {
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
         const raProfile = { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid };
         const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, raProfile, `${run}-s11.example.com`);
-        await persona.become(cleanup, `${run}-s11-role`, {
-            allowAllResources: false,
-            resources: [
-                { name: 'certificates', actions: ['list', 'detail'] },
-                { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
-                { name: 'authorities', actions: ['list', 'detail'] },
-            ],
-        });
+        const signingProfile = await createSigningProfile(admin, cleanup, `${run}-s11-sp`);
+        try {
+            await persona.become(cleanup, `${run}-s11-role`, {
+                allowAllResources: false,
+                resources: [
+                    { name: 'signingProfiles', actions: ['list', 'detail'] },
+                    { name: 'certificates', actions: ['list', 'detail'] },
+                    { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
+                    { name: 'authorities', actions: ['list', 'detail'] },
+                ],
+            });
 
-        const stateOf = async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).state;
-        expect(await stateOf(), 'the certificate is issued').toBe('issued');
-        const revoke = await send(
-            persona.api, 'POST',
-            `/api/v2/operations/authorities/${raProfile.authorityUuid}/raProfiles/${raProfile.raProfileUuid}/certificates/${certificateUuid}/revoke`,
-            { reason: 'unspecified', attributes: [] },
-        );
-        // the v2 client operations queue the action and check the certificate permission when it runs
-        expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(204);
-        const seen = new Set<string>();
-        const until = Date.now() + 30_000;
-        while (Date.now() < until) {
-            seen.add(String(await stateOf()));
-            await new Promise((resolve) => setTimeout(resolve, 3_000));
+            const update = await send(persona.api, 'PUT', `/api/v1/signingProfiles/${signingProfile.uuid}`, { ...signingProfile.body, description: 'changed by the read-only user' });
+            expect(update.status, `update a signing profile: ${update.text}`).toBe(403);
+            const stored = (await sendOk(admin, 'GET', `/api/v1/signingProfiles/${signingProfile.uuid}`)).json as Json;
+            expect(stored.description, 'the signing profile is unchanged').toBe('Epic test signing profile');
+
+            const stateOf = async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).state;
+            expect(await stateOf(), 'the certificate is issued').toBe('issued');
+            const revoke = await send(
+                persona.api, 'POST',
+                `/api/v2/operations/authorities/${raProfile.authorityUuid}/raProfiles/${raProfile.raProfileUuid}/certificates/${certificateUuid}/revoke`,
+                { reason: 'unspecified', attributes: [] },
+            );
+            // the v2 client operations queue the action and check the certificate permission when it runs
+            expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(204);
+            const seen = new Set<string>();
+            const until = Date.now() + 30_000;
+            while (Date.now() < until) {
+                seen.add(String(await stateOf()));
+                await new Promise((resolve) => setTimeout(resolve, 3_000));
+            }
+            expect([...seen], 'the certificate stays issued for 30 s: never revoked, never pending revoke').toEqual(['issued']);
+        } finally {
+            await persona.restore();
+            await deleteSigningProfile(admin, signingProfile.uuid);
         }
-        expect([...seen], 'the certificate stays issued for 30 s: never revoked, never pending revoke').toEqual(['issued']);
     });
 });
 

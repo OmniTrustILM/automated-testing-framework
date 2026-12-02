@@ -14,8 +14,10 @@ import { requiredCustomAttributes } from './regression/customAttributes';
 import { PermissionDocument, permissionBody } from './regression/rbac/authApi';
 import { Profile, parseProfile, restrictedIdentity } from './regression/rbac/identities';
 import { certificate, Identity } from './regression/inventory/importFixtures';
-import { newKeyMaterial } from './regression/pkiBuilders';
-import { Cleanup, Json, createSoftwareTokenProfile, send, sendOk, uploadAndFind, waitUntil } from './epicOwnership';
+import * as forge from 'node-forge';
+import { newKeyMaterial, newKeyPair, sha256Hex } from './regression/pkiBuilders';
+import { signingOperationAttributes } from './timestamping/provision/attributes';
+import { Cleanup, Json, createSoftwareTokenProfile, send, sendOk, upload, uploadAndFind, waitForCertificate, waitUntil } from './epicOwnership';
 import { SOFT_PROVIDER, schemaRequestAttribute } from './regression/protocols/protocolCa';
 import { ApiAnswer } from './regression/apiReads';
 import { createRaProfile, deleteRaProfile } from './raProfileUtils';
@@ -253,4 +255,58 @@ export async function createRaProfileOfSetup(
     });
     cleanup.add('raProfile', name, () => deleteRaProfile(admin, authority, profile.uuid));
     return { ...profile, authorityUuid: authority };
+}
+
+/** A certificate for the public key of a key on a token, signed by a throwaway issuer, with the signing key usage; so Core links it to that key. */
+function certificateForKey(spkiBase64: string, commonName: string): { pem: string; fingerprint: string } {
+    const cert = forge.pki.createCertificate();
+    cert.publicKey = forge.pki.publicKeyFromAsn1(forge.asn1.fromDer(Buffer.from(spkiBase64, 'base64').toString('binary')));
+    cert.serialNumber = `01${forge.util.bytesToHex(forge.random.getBytesSync(15))}`;
+    cert.validity.notBefore = new Date(Date.now() - 60_000);
+    cert.validity.notAfter = new Date(Date.now() + 30 * 86_400_000);
+    const subject = [{ name: 'commonName', value: commonName }];
+    cert.setSubject(subject);
+    cert.setIssuer(subject);
+    cert.setExtensions([{ name: 'keyUsage', digitalSignature: true, nonRepudiation: true, critical: true }]);
+    cert.sign(newKeyPair().privateKey, forge.md.sha256.create());
+    const pem = forge.pki.certificateToPem(cert);
+    return { pem, fingerprint: sha256Hex(Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), 'binary')) };
+}
+
+export interface SigningProfileRef { uuid: string; name: string; certificateUuid: string; body: Json }
+
+/**
+ * A raw-signing profile with a static key: a key pair on a software token of its own, a certificate for it (uploaded, linked to the key by its public key)
+ * and the profile on that certificate. The profile is not in the cleanup: the certificate cannot go while the profile uses it, so the test deletes it first (`deleteSigningProfile`).
+ */
+export async function createSigningProfile(admin: APIRequestContext, cleanup: Cleanup, name: string): Promise<SigningProfileRef> {
+    const key = await createKey(admin, cleanup, name);
+    const items = ((await sendOk(admin, 'GET', `/api/v1/keys/${key.uuid}`)).json as Json).items as Json[];
+    const publicItem = items.find((i) => String(i.type).toLowerCase().startsWith('public'));
+    if (!publicItem?.keyData) throw new Error(`The key ${name} has no public key data`);
+    const file = certificateForKey(String(publicItem.keyData), `${name}.example.com`);
+    cleanup.certificate(file.fingerprint);
+    cleanup.expectStored(file.fingerprint, true);
+    const uploaded = await upload(admin, file.pem);
+    if (uploaded.status >= 300) throw new Error(`Upload of the signing certificate answered ${uploaded.status}: ${uploaded.text}`);
+    const certificateUuid = await waitForCertificate(admin, file.fingerprint);
+    const linked = ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).key?.uuid;
+    if (linked !== key.uuid) throw new Error(`The certificate is linked to the key ${linked ?? '(none)'}, expected ${key.uuid}`);
+    const definitions = (await sendOk(admin, 'GET', `/api/v1/signingProfiles/certificates/${certificateUuid}/signatureAttributes`)).json as Json[];
+    const body: Json = {
+        name,
+        description: 'Epic test signing profile',
+        workflow: { type: 'raw_signing', requiredExtendedKeyUsageOids: [] },
+        signingScheme: {
+            signingScheme: 'managed', managedSigningType: 'static_key', certificateUuid,
+            signingOperationAttributes: signingOperationAttributes(definitions as any, 'PKCS1-v1_5', 'SHA-256'),
+        },
+        customAttributes: [],
+    };
+    const created = await sendOk(admin, 'POST', '/api/v1/signingProfiles', body);
+    return { uuid: String((created.json as Json).uuid), name, certificateUuid, body };
+}
+
+export async function deleteSigningProfile(admin: APIRequestContext, uuid: string): Promise<void> {
+    await sendOk(admin, 'DELETE', `/api/v1/signingProfiles/${uuid}`);
 }
