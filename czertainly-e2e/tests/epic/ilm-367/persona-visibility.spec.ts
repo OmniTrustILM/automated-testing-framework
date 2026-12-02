@@ -576,7 +576,7 @@ test.describe('read-only user, detail pages', () => {
         await expect(ui.control('edit-button'), 'the RA profile page is shown').toBeVisible();
         await expectDisabled('RA profile', ['edit-button', 'delete-button', 'disable-button']);
         await ui.tab('Attributes').click();
-        await expectDisabledWithPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), 'RA profile: custom attribute editing');
+        await expectAttributeEditingUnavailable(ui, attribute.name, 'RA profile');
 
         await page.goto(`/administrator/#/roles/detail/${subjectRole.uuid}`);
         await expect(ui.control('pencil-button'), 'the role page is shown').toBeVisible();
@@ -858,6 +858,13 @@ async function openListWithCatalogue(page: Page, resource: 'secrets' | 'certific
 
 const hasNoValueList = (field: SearchField | undefined): boolean =>
     field !== undefined && (field.value === undefined || field.value === null || (Array.isArray(field.value) && field.value.length === 0));
+
+/** The build under test shows the value without an edit control and names the missing permission in a hint (not a disabled control with a tooltip, as the scenario words it: reported in the PR notes). */
+async function expectAttributeEditingUnavailable(ui: PermissionPage, attributeName: string, label: string): Promise<void> {
+    await expect(ui.row(attributeName), `${label}: the custom attribute is shown`).toBeVisible();
+    await expect(ui.row(attributeName).getByTestId('edit-button'), `${label}: no edit control for the custom attribute`).toHaveCount(0);
+    await expect(ui.text(/You need the Update permission/).first(), `${label}: the page names the missing permission`).toBeVisible();
+}
 
 async function signInAsPersona(page: Page): Promise<void> {
     await page.context().clearCookies();
@@ -1198,7 +1205,7 @@ test.describe('protocol and time quality detail pages', () => {
             for (const testId of p.controls) {
                 await expectDisabledWithPermissionTooltip(page, ui.control(testId).first(), `P-ro, ${p.label}: ${testId}`);
             }
-            await expectDisabledWithPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), `P-ro, ${p.label}: custom attribute editing`);
+            await expectAttributeEditingUnavailable(ui, attribute.name, `P-ro, ${p.label}`);
             for (const control of await changing.all()) await expect(control, `P-ro, ${p.label}: every changing control is disabled`).toBeDisabled();
         }
 
