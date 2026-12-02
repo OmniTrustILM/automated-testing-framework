@@ -53,11 +53,20 @@ test.beforeAll(async () => {
     keys = newKeyMaterial();
 });
 
+// a signing profile holds its certificate: it goes before the cleanup removes the certificate
+let signingProfiles: string[] = [];
+const signingProfileOf = async (name: string) => {
+    const created = await createSigningProfile(admin, cleanup, name);
+    signingProfiles.push(created.uuid);
+    return created;
+};
+
 test.afterEach(async () => {
     test.setTimeout(test.info().timeout + 300_000);
     try {
         await persona.restore();
     } finally {
+        for (const uuid of signingProfiles.splice(0)) await deleteSigningProfile(admin, uuid).catch(() => undefined);
         await cleanup.run(admin);
         cleanup = new Cleanup();
     }
@@ -407,7 +416,7 @@ test.describe('read-only user, direct calls', () => {
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
         const raProfile = { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid };
         const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, raProfile, `${run}-s11.example.com`);
-        const signingProfile = await createSigningProfile(admin, cleanup, `${run}-s11-sp`);
+        const signingProfile = await signingProfileOf(`${run}-s11-sp`);
         try {
             await persona.become(cleanup, `${run}-s11-role`, {
                 allowAllResources: false,
@@ -442,7 +451,6 @@ test.describe('read-only user, direct calls', () => {
             expect([...seen], 'the certificate stays issued for 30 s: never revoked, never pending revoke').toEqual(['issued']);
         } finally {
             await persona.restore();
-            await deleteSigningProfile(admin, signingProfile.uuid);
         }
     });
 });
@@ -830,6 +838,7 @@ test.describe('list pages follow the permission', () => {
         const secret = await createSecret(admin, cleanup, vault, `${run}-s12-secret`);
         const profile = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s12-ra`);
         const certificate = await uploadCertificate(admin, cleanup, keys, `${run}-s12.example.com`);
+        const signingProfile = await signingProfileOf(`${run}-s12-sp`);
         await persona.become(cleanup, `${run}-s12-ro`, { allowAllResources: false, resources: READ_ONLY_LISTS });
         await signInAsPersona(page);
 
@@ -868,6 +877,7 @@ test.describe('list pages follow the permission', () => {
         };
         await refuseDelete('raprofiles', 'trash-button', profile.name, async () => (await send(admin, 'GET', `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`)).status);
         await refuseDelete('certificates', 'delete-button', certificate.cn, async () => (await send(admin, 'GET', `/api/v1/certificates/${certificate.uuid}`)).status);
+        await refuseDelete('signingprofiles', 'delete-button', signingProfile.name, async () => (await send(admin, 'GET', `/api/v1/signingProfiles/${signingProfile.uuid}`)).status);
 
         await persona.restore();
         await persona.become(cleanup, `${run}-s12-create`, { allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] });
