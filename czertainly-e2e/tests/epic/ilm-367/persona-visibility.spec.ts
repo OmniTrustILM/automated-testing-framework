@@ -455,6 +455,14 @@ test.describe('read-only user, direct calls', () => {
             );
             // the v2 client operations queue the action and check the certificate permission when it runs
             expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(204);
+            // positive control: the same operation by the administrator is carried out in the same window, so "issued" below means refused
+            const controlUuid = await issueThroughRaProfile(admin, admin, cleanup, raProfile, `${run}-s11-control.example.com`);
+            const controlRevoke = await send(
+                admin, 'POST',
+                `/api/v2/operations/authorities/${raProfile.authorityUuid}/raProfiles/${raProfile.raProfileUuid}/certificates/${controlUuid}/revoke`,
+                { reason: 'unspecified', attributes: [] },
+            );
+            expect(controlRevoke.status, `the administrator revokes a certificate: ${controlRevoke.text}`).toBe(204);
             const seen = new Set<string>();
             const until = Date.now() + 30_000;
             while (Date.now() < until) {
@@ -462,6 +470,7 @@ test.describe('read-only user, direct calls', () => {
                 await new Promise((resolve) => setTimeout(resolve, 3_000));
             }
             expect([...seen], 'the certificate stays issued for 30 s: never revoked, never pending revoke').toEqual(['issued']);
+            await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${controlUuid}`)).json as Json).state, { message: 'the administrator\'s revoke is carried out', timeout: 30_000 }).toBe('revoked');
         } finally {
             await persona.restore();
         }
