@@ -62,6 +62,11 @@ export class PermissionPage {
         return this.page.getByRole('tooltip');
     }
 
+    /** A table row of the page that holds `text`. */
+    row(text: string): Locator {
+        return this.main.locator('tr').filter({ hasText: text });
+    }
+
     /** The checkbox in the table row that holds `name`, in `scope` (the page by default). */
     rowCheckbox(name: string, scope: Locator = this.main): Locator {
         return scope.getByRole('row').filter({ hasText: name }).getByRole('checkbox');

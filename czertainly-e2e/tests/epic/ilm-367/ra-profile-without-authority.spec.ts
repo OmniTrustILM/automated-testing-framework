@@ -10,6 +10,7 @@ import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createCustomAttribute, send, sendOk } from '../../../utils/epicOwnership';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
+import { PermissionPage } from '../../../pages/PermissionPage';
 import { readSmokeState } from '../../../utils/smokeState';
 import { createAuthority, deleteAuthority } from '../../../utils/authorityUtils';
 import { createRaProfileOfSetup, actionsByObject, allowedActions } from '../../../utils/epicVisibility';
@@ -64,29 +65,29 @@ test.describe('RA profile without an authority', () => {
             await loginAsSmokeUser(page, env);
             const raProfilePage = new RaProfilePage(page);
             await raProfilePage.goToDetail('unknown', profile.uuid);
-            const main = raProfilePage.main;
-            await expect(main.getByTestId('edit-button').first(), 'Edit stays disabled: the page needs an authority to edit').toBeDisabled();
+            const ui = new PermissionPage(page);
+            await expect(ui.control('edit-button').first(), 'Edit stays disabled: the page needs an authority to edit').toBeDisabled();
 
-            await expect(main.getByTestId('enable-button').first(), 'Enable is enabled').toBeEnabled();
-            await main.getByTestId('enable-button').first().click();
+            await expect(raProfilePage.enableButton, 'Enable is enabled').toBeEnabled();
+            await raProfilePage.enableButton.click();
             await raProfilePage.assertStatus('Enabled');
             expect((await stored()).enabled, 'Enable changed the profile').toBe(true);
 
-            await expect(main.getByTestId('disable-button').first(), 'Disable is enabled').toBeEnabled();
-            await main.getByTestId('disable-button').first().click();
+            await expect(ui.control('disable-button').first(), 'Disable is enabled').toBeEnabled();
+            await ui.control('disable-button').first().click();
             await raProfilePage.assertStatus('Disabled');
             expect((await stored()).enabled, 'Disable changed the profile').toBe(false);
 
             await raProfilePage.tab('Attributes').click();
-            const attributeRow = main.locator('tr').filter({ hasText: attribute.name });
+            const attributeRow = ui.row(attribute.name);
             await expect(attributeRow.getByTestId('edit-button'), 'custom attribute editing is enabled').toBeEnabled();
             await attributeRow.getByTestId('edit-button').click();
-            const input = main.getByTestId(`text-input-${attribute.name}`);
+            const input = ui.control(`text-input-${attribute.name}`);
             await input.click();
             await input.fill(`${run}-after`);
-            await main.getByTestId('save-custom-value').click();
+            await ui.control('save-custom-value').click();
             await expect.poll(async () => customAttributeValue(await stored(), attribute.name), { message: 'the new attribute value is saved' }).toBe(`${run}-after`);
-            await expect(main, 'no action ended in an error').not.toContainText(/access denied|unexpected error/i);
+            await expect(ui.main, 'no action ended in an error').not.toContainText(/access denied|unexpected error/i);
         } finally {
             try {
                 await cleanup.run(admin);
