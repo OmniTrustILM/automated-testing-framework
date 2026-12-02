@@ -26,7 +26,7 @@ import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
 import { KeystoreLocation, createKeystoreEntity, createKeystoreLocation, L1_PATH, L2_PATH, locationsOf, pushCertificate, removeCertificate, removeFromLocations } from '../../../utils/keystoreEntity';
 import {
-    Persona, actionsByObject, createRaProfileOfSetup, createRole, restrictedCredentials, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, deleteSigningProfile,
+    Persona, actionsByObject, createRaProfileOfSetup, createRole, restrictedCredentials, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, deleteSigningProfile, createSigningRecord,
 } from '../../../utils/epicVisibility';
 
 // the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
@@ -55,6 +55,8 @@ test.beforeAll(async () => {
 
 // a signing profile holds its certificate: it goes before the cleanup removes the certificate
 let signingProfiles: string[] = [];
+// what blocks a signing profile's deletion (its signing records, the TSP profile that names it)
+let releases: Array<() => Promise<void>> = [];
 const signingProfileOf = async (name: string) => {
     const created = await createSigningProfile(admin, cleanup, name);
     signingProfiles.push(created.uuid);
@@ -67,6 +69,9 @@ test.afterEach(async () => {
     try {
         await persona.restore();
     } finally {
+        for (const release of releases.splice(0)) {
+            await release().catch((error) => notRemoved.push(`signing profile release: ${(error as Error).message}`));
+        }
         for (const uuid of signingProfiles.splice(0)) {
             // a profile that stays holds its certificate (the cleanup could not remove it): sent again, and the test fails when it still stays
             for (let attempt = 1; attempt <= 3; attempt++) {
@@ -1214,6 +1219,41 @@ test.describe('protocol and time quality detail pages', () => {
         await expect(enable, 'administrator: Enable is enabled for a disabled account').toBeEnabled();
         await enable.locator('xpath=..').hover();
         await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'administrator: Enable has no permission tooltip').toHaveCount(0);
+    });
+
+    test('S25: signing record detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(420_000);
+        const name = `${run}-s25-sr`;
+        const record = await createSigningRecord(admin, grant, cleanup, name);
+        releases.push(record.releaseSigningProfile);
+        signingProfiles.push(record.signingProfileUuid);
+        await persona.become(cleanup, `${run}-s25-sr-role`, {
+            allowAllResources: false,
+            resources: [{ name: 'signingRecords', actions: ['list', 'detail'] }, { name: 'signingProfiles', actions: ['list', 'detail'] }],
+        });
+
+        const main = page.locator('main');
+        const trash = main.getByTestId('trash-button');
+        const open = async () => {
+            await page.goto(`/administrator/#/signingrecords/detail/${record.uuid}`);
+            await expect(trash, 'the signing record page is shown').toBeVisible();
+            await expect(main.locator('tr[data-id="signingProfile"]'), 'the record is shown to the user, with its signing profile').toContainText(name);
+        };
+
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        await open();
+        await expect(trash, 'P-ro, signing record: Delete is disabled').toBeDisabled();
+        await trash.locator('xpath=..').hover();
+        await expect(page.getByRole('tooltip'), 'P-ro, signing record: Delete names the missing permission').toContainText(/permission/i);
+
+        await page.context().clearCookies();
+        await loginAsSmokeUser(page, env);
+        await open();
+        await expect(trash, 'administrator, signing record: Delete is enabled').toBeEnabled();
+        await trash.locator('xpath=..').hover();
+        await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'administrator, signing record: no permission tooltip').toHaveCount(0);
     });
 
     test('S25: discovery detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {

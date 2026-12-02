@@ -414,3 +414,78 @@ export async function createSigningProfile(admin: APIRequestContext, cleanup: Cl
 export async function deleteSigningProfile(admin: APIRequestContext, uuid: string): Promise<void> {
     await sendOk(admin, 'DELETE', `/api/v1/signingProfiles/${uuid}`);
 }
+
+export interface SigningRecordRef { uuid: string; name: string; signingProfileUuid: string; releaseSigningProfile: () => Promise<void> }
+
+/** The DER of a timestamp request for the SHA-256 of `content`, with certReq, as `openssl ts -query` writes it (the pod may have no openssl). */
+function timestampQuery(content: string): Buffer {
+    const { asn1 } = forge;
+    const sequence = (children: forge.asn1.Asn1[]) => asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, children);
+    const hash = forge.md.sha256.create().update(content).digest().getBytes();
+    const request = sequence([
+        asn1.create(asn1.Class.UNIVERSAL, asn1.Type.INTEGER, false, asn1.integerToDer(1).getBytes()),
+        sequence([
+            sequence([
+                asn1.create(asn1.Class.UNIVERSAL, asn1.Type.OID, false, asn1.oidToDer('2.16.840.1.101.3.4.2.1').getBytes()),
+                asn1.create(asn1.Class.UNIVERSAL, asn1.Type.NULL, false, ''),
+            ]),
+            asn1.create(asn1.Class.UNIVERSAL, asn1.Type.OCTETSTRING, false, hash),
+        ]),
+        asn1.create(asn1.Class.UNIVERSAL, asn1.Type.BOOLEAN, false, String.fromCharCode(0xff)),
+    ]);
+    return Buffer.from(asn1.toDer(request).getBytes(), 'binary');
+}
+
+/**
+ * A signing record made the way a client makes it: a timestamp request to a TSP profile whose default signing profile is a new one, with
+ * a Basic credential of a new user (no password of its own, an own all-resources role). The record's signing profile is the profile of
+ * `createSigningProfile`. The signing profile is deleted by the caller (it holds its certificate), after `releaseSigningProfile` removed the
+ * records and the TSP profile that block its deletion; the cleanup removes the user, role and vault profile.
+ * `grant` is the unauthenticated context of the test: the TSP endpoint takes the credential in the request.
+ */
+export async function createSigningRecord(admin: APIRequestContext, grant: APIRequestContext, cleanup: Cleanup, name: string): Promise<SigningRecordRef> {
+    const signing = await createSigningProfile(admin, cleanup, name);
+    const vault = await createVaultProfile(admin, cleanup, `${name}-vault`);
+    const username = `${name}-tsp`;
+    const user = await sendOk(admin, 'POST', '/api/v1/users', {
+        username, firstName: 'QA', lastName: 'Timestamp', email: `${username}@example.test`, enabled: true,
+        description: 'Epic test mapped user of a TSP Basic credential', groupUuids: [],
+        customAttributes: await requiredCustomAttributes(admin, 'users', username),
+    });
+    const userUuid = String((user.json as Json).uuid);
+    cleanup.add('user', username, () => sendOk(admin, 'DELETE', `/api/v1/users/${userUuid}`));
+    const role = await createRole(admin, cleanup, `${name}-tsp-role`, { allowAllResources: true, resources: [] });
+    await sendOk(admin, 'PATCH', `/api/v1/users/${userUuid}/roles`, [role.uuid]);
+
+    const methods = ['clientCertificate', 'basicPassword'];
+    const tsp = await sendOk(admin, 'POST', '/api/v1/tspProfiles', { name, vaultProfileUuid: vault.profileUuid, allowedAuthenticationMethods: methods, customAttributes: [] });
+    const tspUuid = String((tsp.json as Json).uuid);
+    await sendOk(admin, 'PATCH', `/api/v1/tspProfiles/${tspUuid}/enable`);
+    await sendOk(admin, 'PATCH', `/api/v1/signingProfiles/${signing.uuid}/enable`).catch(() => undefined);
+    await sendOk(admin, 'PUT', `/api/v1/tspProfiles/${tspUuid}`, {
+        name, defaultSigningProfileUuid: signing.uuid, vaultProfileUuid: vault.profileUuid, allowedAuthenticationMethods: methods, customAttributes: [],
+    });
+    await sendOk(admin, 'PATCH', `/api/v1/signingProfiles/${signing.uuid}/protocols/tsp/activate/${tspUuid}`);
+    const password = `Ts${forge.util.bytesToHex(forge.random.getBytesSync(12))}`;
+    await sendOk(admin, 'POST', `/api/v1/tspProfiles/${tspUuid}/basicCredentials`, { username, password, mappedUserUuid: userUuid });
+
+    const records = async (): Promise<Json[]> => {
+        const answer = await sendOk(admin, 'POST', `/api/v1/signingProfiles/${signing.uuid}/signingRecords`, { itemsPerPage: 100, pageNumber: 1, filters: [] });
+        return ((answer.json as Json).items ?? []) as Json[];
+    };
+    const releaseSigningProfile = async (): Promise<void> => {
+        const uuids = (await records()).map((r) => String(r.uuid));
+        if (uuids.length) await sendOk(admin, 'DELETE', '/api/v1/signingRecords', uuids);
+        await sendOk(admin, 'PATCH', `/api/v1/signingProfiles/${signing.uuid}/protocols/tsp/deactivate`);
+        await sendOk(admin, 'DELETE', `/api/v1/tspProfiles/${tspUuid}`);
+    };
+    const answer = await grant.fetch(`/api/v1/protocols/tsp/signingProfiles/${name}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/timestamp-query', Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` },
+        data: timestampQuery(`epic-367 ${name}`),
+    });
+    if (answer.status() !== 200) throw new Error(`The timestamp request answered ${answer.status()}: ${(await answer.text()).slice(0, 300)}`);
+    await waitUntil(async () => (await records()).length > 0, `a signing record of ${name}`, 60_000);
+    const record = (await records())[0];
+    return { uuid: String(record.uuid), name: String(record.name ?? ''), signingProfileUuid: signing.uuid, releaseSigningProfile };
+}
