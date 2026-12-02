@@ -45,13 +45,17 @@ test.describe('administrator, detail pages', () => {
         const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s19.example.com`);
         const role = await createRole(admin, cleanup, `${run}-s19-subject`, { allowAllResources: false, resources: [] });
 
+        const resources = (await sendOk(admin, 'GET', '/api/v1/auth/resources')).json as Array<{ name: string; actions: unknown[] }>;
         const reported = actionsByObject(await allowedActions(admin, 'certificates', [certificateUuid]))[certificateUuid];
-        expect(reported, 'the certificate is reported to the administrator').toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'archive']));
         const profileActions = actionsByObject(await allowedActions(admin, 'raProfiles', [state.raProfileUuid]))[state.raProfileUuid];
-        expect(profileActions, 'the RA profile is reported to the administrator').toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'enable']));
+        const grantable = async (resource: string) => ((resources.find((r) => r.name === resource)?.actions ?? []) as Array<{ name: string }>).map((a) => a.name);
+        // list and create belong to the resource, not to one object
+        for (const [label, resource, answer] of [['certificate', 'certificates', reported], ['RA profile', 'raProfiles', profileActions]] as const) {
+            const objectActions = (await grantable(resource)).filter((a) => !['list', 'create'].includes(a));
+            expect(objectActions, `${label}: the platform lists its grantable actions`).toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
+            expect(answer, `${label}: every grantable action of the object is reported`).toEqual(expect.arrayContaining(objectActions));
+        }
 
-        const resources = (await sendOk(admin, 'GET', '/api/v1/auth/resources')).json as Array<{ name: string; actions: string[] }>;
-        console.log(`PROBE S19 certificate ${JSON.stringify(reported)} raProfile ${JSON.stringify(profileActions)} grantable ${JSON.stringify(resources.filter((r) => ['certificates', 'raProfiles', 'roles', 'settings'].includes(r.name)))}`);
         await loginAsSmokeUser(page, env);
         const main = page.locator('main');
         const expectEnabled = async (label: string, testIds: string[]) => {

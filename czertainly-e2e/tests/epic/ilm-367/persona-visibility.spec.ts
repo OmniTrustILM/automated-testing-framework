@@ -599,9 +599,8 @@ test.describe('owner, detail page', () => {
         await persona.becomeRoleless();
 
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificateUuid]))[certificateUuid];
-        console.log(`PROBE S15 reported ${JSON.stringify(reported)}`);
         expect(reported, 'C-own is reported to its owner').toBeDefined();
-        expect(reported, 'the owner may archive and update').toEqual(expect.arrayContaining(['archive', 'update']));
+        expect([...reported].sort(), 'the owner keeps exactly detail, update, archive and comment').toEqual(['archive', 'comment', 'detail', 'update']);
         expect(reported, 'the owner may not delete').not.toContain('delete');
 
         const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
