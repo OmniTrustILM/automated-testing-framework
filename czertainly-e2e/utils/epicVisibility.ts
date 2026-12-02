@@ -257,23 +257,39 @@ export async function createRaProfileOfSetup(
     return { ...profile, authorityUuid: authority };
 }
 
-/** A certificate for the public key of a key on a token, signed by a throwaway issuer, with the signing key usage; so Core links it to that key. */
-function certificateForKey(spkiBase64: string, commonName: string): { pem: string; fingerprint: string } {
+const derFingerprint = (cert: forge.pki.Certificate): string => sha256Hex(Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), 'binary'));
+
+/** A self-signed CA certificate of a throwaway key: the root the signing certificate chains to. */
+function rootCertificate(commonName: string): { cert: forge.pki.Certificate; privateKey: forge.pki.rsa.PrivateKey } {
+    const keys = newKeyPair();
     const cert = forge.pki.createCertificate();
-    cert.publicKey = forge.pki.publicKeyFromAsn1(forge.asn1.fromDer(Buffer.from(spkiBase64, 'base64').toString('binary')));
+    cert.publicKey = keys.publicKey;
     cert.serialNumber = `01${forge.util.bytesToHex(forge.random.getBytesSync(15))}`;
     cert.validity.notBefore = new Date(Date.now() - 60_000);
     cert.validity.notAfter = new Date(Date.now() + 30 * 86_400_000);
     const subject = [{ name: 'commonName', value: commonName }];
     cert.setSubject(subject);
     cert.setIssuer(subject);
+    cert.setExtensions([{ name: 'basicConstraints', cA: true, critical: true }, { name: 'keyUsage', keyCertSign: true, cRLSign: true, critical: true }]);
+    cert.sign(keys.privateKey, forge.md.sha256.create());
+    return { cert, privateKey: keys.privateKey };
+}
+
+/** A certificate for the public key of a key on a token, issued by the root, with the signing key usage and the time-stamping extended key usage; so Core links it to that key. */
+function certificateForKey(spkiBase64: string, commonName: string, root: { cert: forge.pki.Certificate; privateKey: forge.pki.rsa.PrivateKey }): forge.pki.Certificate {
+    const cert = forge.pki.createCertificate();
+    cert.publicKey = forge.pki.publicKeyFromAsn1(forge.asn1.fromDer(Buffer.from(spkiBase64, 'base64').toString('binary')));
+    cert.serialNumber = `01${forge.util.bytesToHex(forge.random.getBytesSync(15))}`;
+    cert.validity.notBefore = new Date(Date.now() - 60_000);
+    cert.validity.notAfter = new Date(Date.now() + 29 * 86_400_000);
+    cert.setSubject([{ name: 'commonName', value: commonName }]);
+    cert.setIssuer(root.cert.subject.attributes);
     cert.setExtensions([
         { name: 'keyUsage', digitalSignature: true, nonRepudiation: true, critical: true },
         { name: 'extKeyUsage', timeStamping: true, critical: true },
     ]);
-    cert.sign(newKeyPair().privateKey, forge.md.sha256.create());
-    const pem = forge.pki.certificateToPem(cert);
-    return { pem, fingerprint: sha256Hex(Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), 'binary')) };
+    cert.sign(root.privateKey, forge.md.sha256.create());
+    return cert;
 }
 
 export interface SigningProfileRef { uuid: string; name: string; certificateUuid: string; body: Json }
@@ -287,12 +303,23 @@ export async function createSigningProfile(admin: APIRequestContext, cleanup: Cl
     const items = ((await sendOk(admin, 'GET', `/api/v1/keys/${key.uuid}`)).json as Json).items as Json[];
     const publicItem = items.find((i) => String(i.type).toLowerCase().startsWith('public'));
     if (!publicItem?.keyData) throw new Error(`The key ${name} has no public key data`);
-    const file = certificateForKey(String(publicItem.keyData), `${name}.example.com`);
-    cleanup.certificate(file.fingerprint);
-    cleanup.expectStored(file.fingerprint, true);
-    const uploaded = await upload(admin, file.pem);
-    if (uploaded.status >= 300) throw new Error(`Upload of the signing certificate answered ${uploaded.status}: ${uploaded.text}`);
-    const certificateUuid = await waitForCertificate(admin, file.fingerprint);
+    const root = rootCertificate(`${name}-root`);
+    const leaf = certificateForKey(String(publicItem.keyData), `${name}.example.com`, root);
+    const [leafFingerprint, rootFingerprint] = [derFingerprint(leaf), derFingerprint(root.cert)];
+    // the signing certificate goes first when the cleanup removes them
+    for (const fingerprint of [leafFingerprint, rootFingerprint]) {
+        cleanup.certificate(fingerprint);
+        cleanup.expectStored(fingerprint, true);
+    }
+    const uploadPem = async (cert: forge.pki.Certificate): Promise<void> => {
+        const uploaded = await upload(admin, forge.pki.certificateToPem(cert));
+        if (uploaded.status >= 300) throw new Error(`Upload of a signing certificate answered ${uploaded.status}: ${uploaded.text}`);
+    };
+    await uploadPem(root.cert);
+    const rootUuid = await waitForCertificate(admin, rootFingerprint);
+    await sendOk(admin, 'PATCH', `/api/v1/certificates/${rootUuid}`, { trustedCa: true });
+    await uploadPem(leaf);
+    const certificateUuid = await waitForCertificate(admin, leafFingerprint);
     const linked = ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).key?.uuid;
     if (linked !== key.uuid) throw new Error(`The certificate is linked to the key ${linked ?? '(none)'}, expected ${key.uuid}`);
     const detail = async (): Promise<Json> => (await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json;
