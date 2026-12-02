@@ -678,7 +678,7 @@ test.describe('owner, detail page', () => {
 
 test.describe('enabled controls end in no refusal', () => {
     test('S14: no offered single-object action ends in Access denied', { tag: ['@epic-367'] }, async ({ page }) => {
-        test.setTimeout(420_000);
+        test.setTimeout(600_000);
         const state = readSmokeState();
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
         const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s14.example.com`);
@@ -748,7 +748,28 @@ test.describe('enabled controls end in no refusal', () => {
         await expect(ui.control('edit-button'), 'the RA profile page is shown to P-ro').toBeVisible();
         await useEnabledControls('P-ro, RA profile');
 
+        // P-ro has no enabled changing control (S13); a user with update grants has some, and each of them must end in no refusal
+        const secondCertificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s14b.example.com`);
+        await persona.restore();
+        await persona.become(cleanup, `${run}-s14-update-role`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'certificates', actions: ['list', 'detail', 'update'] },
+                { name: 'raProfiles', actions: ['list', 'detail', 'members', 'update'] },
+                { name: 'authorities', actions: ['list', 'detail'] },
+            ],
+        });
+        await signInAsPersona(page);
+        await page.goto(`/administrator/#/certificates/detail/${secondCertificateUuid}`);
+        await expect(ui.control('refresh-icon').first(), 'the certificate page is shown to P-update').toBeVisible();
+        await useEnabledControls('P-update, certificate');
+        await page.goto(`/administrator/#/raprofiles/detail/${ownRaProfile.authorityUuid}/${ownRaProfile.uuid}`);
+        await expect(ui.control('edit-button'), 'the RA profile page is shown to P-update').toBeVisible();
+        await useEnabledControls('P-update, RA profile');
+
         expect(used.filter((u) => u.startsWith('P-owner')), 'P-owner uses at least the archive control').toContain('P-owner, C-own: archive-button');
+        expect(used.filter((u) => u.startsWith('P-update')), 'P-update uses at least one enabled control').not.toEqual([]);
+        expect(used.filter((u) => u.startsWith('P-ro')), 'P-ro has no enabled changing control').toEqual([]);
         expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual([]);
     });
 });
