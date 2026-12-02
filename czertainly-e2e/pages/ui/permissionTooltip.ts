@@ -4,8 +4,8 @@
 import { expect, Locator, Page } from '@playwright/test';
 
 const NEEDS_PERMISSION = /you need the .+ permission/i;
-const SAME_PLACE_X = 24;
-const SAME_PLACE_Y = 100;
+const SAME_PLACE_X = 80;
+const SAME_PLACE_Y = 150;
 
 /** The tooltip stays on the page after the mouse left, so a tooltip counts as the control's own only when it sits at the control. */
 async function sitsAt(wrapper: Locator, tooltip: Locator): Promise<boolean> {
