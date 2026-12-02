@@ -84,7 +84,7 @@ test.describe('administrator, detail pages', () => {
 
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(ui.control('trash-button'), 'the certificate page is shown').toBeVisible();
-        await expectEnabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'gavel-button', 'archive-button']);
+        await expectEnabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'minus-square-button', 'gavel-button', 'archive-button']);
 
         await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
         await expect(ui.control('edit-button'), 'the RA profile page is shown').toBeVisible();
