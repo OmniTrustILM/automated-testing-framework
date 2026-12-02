@@ -436,7 +436,7 @@ test.describe('allowed-actions of an RA profile match the endpoints', () => {
                 for (const call of bareCalls) {
                     const result = await send(row.api, call.method, call.path, call.body);
                     if (bareReported.includes(call.action)) expect(result.status, `${row.label}, certificate without an RA profile: ${call.action} is reported and accepted`).toBeLessThan(300);
-                    else expect(result.status, `${row.label}, certificate without an RA profile: ${call.action} is not reported and refused`).toBe(200);
+                    else expect(result.status, `${row.label}, certificate without an RA profile: ${call.action} is not reported and refused`).toBe(403);
                     if (call.method === 'DELETE' && result.status < 300) cleanup.forget('certificate', bare.identity.fingerprint);
                 }
             }
