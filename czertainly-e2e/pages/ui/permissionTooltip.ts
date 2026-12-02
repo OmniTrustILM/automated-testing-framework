@@ -4,16 +4,13 @@
 import { expect, Locator, Page } from '@playwright/test';
 
 const NEEDS_PERMISSION = /you need the .+ permission/i;
-const SAME_PLACE_X = 80;
-const SAME_PLACE_Y = 150;
-
-/** The tooltip stays on the page after the mouse left, so a tooltip counts as the control's own only when it sits at the control. */
-async function sitsAt(wrapper: Locator, tooltip: Locator): Promise<boolean> {
-    if (!(await tooltip.count())) return false;
-    const [control, shown] = [await wrapper.boundingBox(), await tooltip.last().boundingBox()];
-    if (!control || !shown) return false;
-    return Math.abs(shown.x + shown.width / 2 - (control.x + control.width / 2)) < SAME_PLACE_X
-        && Math.abs(shown.y + shown.height / 2 - (control.y + control.height / 2)) < SAME_PLACE_Y;
+/** The tooltip stays on the page after the mouse left, so the control's own is the one its trigger (the button or its wrapper) points to while open. */
+async function describedText(control: Locator, wrapper: Locator): Promise<string> {
+    for (const trigger of [control, wrapper]) {
+        const id = await trigger.getAttribute('aria-describedby');
+        if (id) return (await trigger.page().locator(`[id="${id}"]`).first().textContent()) ?? '';
+    }
+    return '';
 }
 
 /** The wrapper gets the hover: a disabled button gets none itself. */
@@ -21,8 +18,7 @@ export async function expectDisabledWithPermissionTooltip(page: Page, control: L
     await expect(control, `${label} is disabled`).toBeDisabled();
     const wrapper = control.locator('xpath=..');
     await wrapper.hover();
-    const tooltip = page.getByRole('tooltip').filter({ hasText: NEEDS_PERMISSION });
-    await expect.poll(() => sitsAt(wrapper, tooltip), { message: `${label} names the missing permission in a tooltip at the control` }).toBe(true);
+    await expect.poll(() => describedText(control, wrapper), { message: `${label} names the missing permission in its own tooltip` }).toMatch(NEEDS_PERMISSION);
 }
 
 export async function expectEnabledWithoutPermissionTooltip(page: Page, control: Locator, label: string): Promise<void> {
