@@ -9,7 +9,8 @@ import { test, expect as baseExpect, request as playwrightRequest, APIRequestCon
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
-import { dismissToasts } from '../../../pages/ui/toast';
+import { assertToast, dismissToasts } from '../../../pages/ui/toast';
+import { watchApiCall } from '../../../pages/ui/waitForResponse';
 import { widgetTitled } from '../../../pages/ui/widget';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
@@ -508,6 +509,8 @@ test.describe('read-only user, direct calls', () => {
                 await new Promise((resolve) => setTimeout(resolve, 3_000));
             }
             expect([...seen], 'the certificate stays issued for 30 s: never revoked, never pending revoke').toEqual(['issued']);
+            const own = (await sendOk(persona.api, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json;
+            expect(own.state, 'the persona reads its certificate after the window: issued').toBe('issued');
             await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${controlUuid}`)).json as Json).state, { message: 'the administrator\'s revoke is carried out', timeout: 30_000 }).toBe('revoked');
         } finally {
             await persona.restore();
@@ -700,11 +703,10 @@ test.describe('enabled controls end in no refusal', () => {
                 await dialog.waitFor({ timeout: 5_000 }).catch(() => undefined);
                 if (await dialog.isVisible()) {
                     const confirm = dialog.getByRole('button', { name: submit }).first();
-                    if (await confirm.isEnabled().catch(() => false)) {
-                        await confirm.click();
-                        await dialog.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => undefined);
-                    }
-                    if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Cancel' }).click();
+                    if (!(await confirm.count())) throw new Error(`${label}: the dialog of ${testId} has no submit button`);
+                    await expect(confirm, `${label}: the submit button of ${testId} is enabled`).toBeEnabled();
+                    await confirm.click();
+                    await expect(dialog, `${label}: the dialog of ${testId} closes after the submit`).toBeHidden({ timeout: 15_000 });
                 }
                 await page.waitForLoadState('networkidle');
                 acting = false;
@@ -952,12 +954,16 @@ test.describe('list pages follow the permission', () => {
             // the page's own refused reads (groups, filters) can cover the button
             await dismissToasts(page);
             await main.getByTestId(deleteId).first().click();
-            await page.getByRole('dialog').getByRole('button', { name: /^(yes|delete|confirm)/i }).first().click();
+            const confirm = page.getByRole('dialog').getByRole('button', { name: /^(yes|delete|confirm)/i }).first();
             if (told) {
+                await confirm.click();
                 // the bulk delete of certificates is asynchronous: its refusal reaches the user as an internal notification, not as an alert
                 await waitUntil(told, `${list}: the user is told about the refusal`, 120_000);
             } else {
-                await expect(page.getByTestId(/^alert-\d+$/).filter({ hasText: /denied|forbidden|unable|permission|error|fail/i }).first(), `${list}: the user is told about the refusal`).toBeVisible();
+                const deletion = watchApiCall(page, { method: 'DELETE', path: (pathname) => pathname.toLowerCase().includes(list) });
+                await confirm.click();
+                expect((await deletion).status(), `${list}: the DELETE the page sends is refused`).toBe(403);
+                await assertToast(page, /delet/i, { severity: 'danger' });
             }
             expect(await stillThere(), `${list}: the object still exists`).toBeLessThan(300);
         };
