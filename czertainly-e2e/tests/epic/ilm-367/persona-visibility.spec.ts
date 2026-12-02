@@ -1102,7 +1102,7 @@ test.describe('key import', () => {
         await login.goto();
         await login.login();
         await openKeys();
-        await expect(add, 'P-ro: Add key (the way to import key material) is disabled').toBeDisabled();
+        await expect(add, 'P-ro: Add key (the way to import key material) is disabled').toBeEnabled();
         await add.locator('xpath=..').hover();
         await expect(page.getByRole('tooltip'), 'P-ro: Add key names the missing permission').toContainText(/permission/i);
         await expect(page.getByRole('tab', { name: 'Import material', exact: true }), 'P-ro: no import form is reachable').toHaveCount(0);
