@@ -3,7 +3,7 @@
  */
 import { expect, Locator, Page } from '@playwright/test';
 
-const NEEDS_PERMISSION = /you need the .+ permission/i;
+const NEEDS_PERMISSION = /you need the .+ permissionzz/i;
 /** The tooltip stays on the page after the mouse left, so the control's own is the one its trigger (the button or its wrapper) points to while open. */
 async function describedText(control: Locator, wrapper: Locator): Promise<string> {
     for (const trigger of [control, wrapper]) {
