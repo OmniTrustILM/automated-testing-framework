@@ -7,6 +7,9 @@
  */
 
 import { APIRequestContext } from '@playwright/test';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { TestEnv } from './env';
 import { openAuthenticatedApiContext } from './auth/apiContext';
 import { RENEW_MARGIN_MS, renewingContext } from './auth/renewingContext';
@@ -77,7 +80,14 @@ function reflects(profile: Profile, roleUuids: string[], doc: PermissionDocument
     });
 }
 
-/** The restricted account, whose roles a test replaces with its persona's and puts back afterwards. */
+const RESTORE_ATTEMPTS = 3;
+
+/**
+ * The restricted account, whose roles a test replaces with its persona's and puts back afterwards.
+ * The account's own roles are written to a file before the first change and the file is removed only when the restore is confirmed (the profile
+ * reflects the roles again): a restore that failed is retried, then fails the test, and `open` of the next test or worker restores from the file
+ * first, so a half-restored account is never read as the next baseline.
+ */
 export class Persona {
     private original: string[] | undefined;
     readonly api: APIRequestContext;
@@ -86,17 +96,32 @@ export class Persona {
         this.api = api;
     }
 
+    private get pendingFile(): string {
+        return path.join(os.tmpdir(), `epic-persona-original-${this.userUuid}.json`);
+    }
+
     /** The account's ILM user: the one that exists, or a new enabled one that `dispose` removes (the regression suite removes its own the same way). */
     static async open(admin: APIRequestContext, grant: APIRequestContext, env: TestEnv): Promise<Persona> {
         const { username } = restrictedCredentials();
         const existing = ((await sendOk(admin, 'GET', '/api/v1/users')).json as Json[]).find((u) => String(u.username).toLowerCase() === username.toLowerCase());
-        if (existing) return new Persona(admin, String(existing.uuid), restrictedApi(grant, env), false);
+        if (existing) {
+            const persona = new Persona(admin, String(existing.uuid), restrictedApi(grant, env), false);
+            await persona.finishUnconfirmedRestore();
+            return persona;
+        }
         const created = await sendOk(admin, 'POST', '/api/v1/users', {
             username, firstName: 'QA', lastName: 'Persona', email: `${username}@example.test`, enabled: true,
             description: 'Epic test account of the personas', groupUuids: [],
             customAttributes: await requiredCustomAttributes(admin, 'users', username),
         });
         return new Persona(admin, String((created.json as Json).uuid), restrictedApi(grant, env), true);
+    }
+
+    /** A restore of an earlier test or worker that could not be confirmed: its file holds the account's own roles, which are put back before anything reads the account as a baseline. */
+    private async finishUnconfirmedRestore(): Promise<void> {
+        if (!fs.existsSync(this.pendingFile)) return;
+        this.original = JSON.parse(fs.readFileSync(this.pendingFile, 'utf8')) as string[];
+        await this.restore();
     }
 
     /** Removes the user `open` made; roles are put back first. */
@@ -109,39 +134,55 @@ export class Persona {
         }
     }
 
-    private async setRoles(roleUuids: string[], doc?: PermissionDocument): Promise<Profile> {
+    private async setRoles(roleUuids: string[], doc?: PermissionDocument, timeoutMs = 60_000): Promise<Profile> {
         await sendOk(this.admin, 'PATCH', `/api/v1/users/${this.userUuid}/roles`, roleUuids);
         let last: Profile | undefined;
         await waitUntil(async () => {
             last = await readProfileOf(this.api);
             return reflects(last, roleUuids, doc);
-        }, `the profile of the restricted account reflects its roles ${roleUuids.join(', ') || '(none)'}`, 60_000);
+        }, `the profile of the restricted account reflects its roles ${roleUuids.join(', ') || '(none)'}`, timeoutMs);
         return last as Profile;
+    }
+
+    /** The account's own roles, read once before the first change and kept until `restore` has confirmed them again. */
+    private async remember(): Promise<void> {
+        if (this.original !== undefined) return;
+        this.original = ((await sendOk(this.admin, 'GET', `/api/v1/users/${this.userUuid}/roles`)).json as Json[]).map((r) => String(r.uuid));
+        fs.writeFileSync(this.pendingFile, JSON.stringify(this.original));
     }
 
     /** Makes the role of the document the account's only role and waits until its profile reflects it; returns that profile. */
     async become(cleanup: Cleanup, name: string, doc: PermissionDocument): Promise<Profile> {
-        if (this.original === undefined) {
-            this.original = ((await sendOk(this.admin, 'GET', `/api/v1/users/${this.userUuid}/roles`)).json as Json[]).map((r) => String(r.uuid));
-        }
+        await this.remember();
         const role = await createRole(this.admin, cleanup, name, doc);
         return this.setRoles([role.uuid], doc);
     }
 
     /** No role at all, as a user whose only access is what objects give it; waits until the profile shows no role. */
     async becomeRoleless(): Promise<Profile> {
-        if (this.original === undefined) {
-            this.original = ((await sendOk(this.admin, 'GET', `/api/v1/users/${this.userUuid}/roles`)).json as Json[]).map((r) => String(r.uuid));
-        }
+        await this.remember();
         return this.setRoles([]);
     }
 
-    /** The account's own roles again; call before the cleanup deletes the test's roles. */
+    /**
+     * The account's own roles again; call before the cleanup deletes the test's roles. Tried up to three times; when the profile still does not
+     * show them, this throws (the test fails) and the roles stay remembered for the next `open`.
+     */
     async restore(): Promise<void> {
         if (this.original === undefined) return;
         const roles = this.original;
-        this.original = undefined;
-        await this.setRoles(roles);
+        const errors: string[] = [];
+        for (let attempt = 1; attempt <= RESTORE_ATTEMPTS; attempt++) {
+            try {
+                await this.setRoles(roles, undefined, 45_000);
+                this.original = undefined;
+                fs.rmSync(this.pendingFile, { force: true });
+                return;
+            } catch (error) {
+                errors.push(`attempt ${attempt}: ${(error as Error).message}`);
+            }
+        }
+        throw new Error(`The restricted account's own roles [${roles.join(', ') || 'none'}] could not be restored, so the account is not a baseline for any other test: ${errors.join('; ')}`);
     }
 }
 
