@@ -63,13 +63,26 @@ const signingProfileOf = async (name: string) => {
 
 test.afterEach(async () => {
     test.setTimeout(test.info().timeout + 300_000);
+    const notRemoved: string[] = [];
     try {
         await persona.restore();
     } finally {
-        for (const uuid of signingProfiles.splice(0)) await deleteSigningProfile(admin, uuid).catch(() => undefined);
+        for (const uuid of signingProfiles.splice(0)) {
+            // a profile that stays holds its certificate (the cleanup could not remove it): sent again, and the test fails when it still stays
+            for (let attempt = 1; attempt <= 3; attempt++) {
+                try {
+                    await deleteSigningProfile(admin, uuid);
+                    break;
+                } catch (error) {
+                    if ((error as Error).message.includes('answered 404')) break;
+                    if (attempt === 3) notRemoved.push(`${uuid}: ${(error as Error).message}`);
+                }
+            }
+        }
         await cleanup.run(admin);
         cleanup = new Cleanup();
     }
+    if (notRemoved.length) throw new Error(`Signing profiles could not be removed: ${notRemoved.join('; ')}`);
 });
 
 test.afterAll(async () => {
