@@ -71,7 +71,7 @@ test.describe('RA profile without an authority', () => {
             await expect(raProfilePage.enableButton, 'Enable is enabled').toBeEnabled();
             await raProfilePage.enableButton.click();
             await raProfilePage.assertStatus('Enabled');
-            expect((await stored()).enabled, 'Enable changed the profile').toBe(false);
+            expect((await stored()).enabled, 'Enable changed the profile').toBe(true);
 
             await expect(ui.control('disable-button').first(), 'Disable is enabled').toBeEnabled();
             await ui.control('disable-button').first().click();
