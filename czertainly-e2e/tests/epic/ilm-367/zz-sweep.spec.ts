@@ -21,7 +21,7 @@ test('sweep: certificates with the prefix e367- are removed', { tag: ['@epic-367
             if (!rows.length) return;
             for (const row of rows) {
                 const answer = await send(admin, 'DELETE', `/api/v1/certificates/${row.uuid}`);
-                console.log(`delete ${row.commonName}: ${answer.status}`);
+                console.log(`delete ${row.commonName}: ${answer.status} ${answer.status >= 300 ? answer.text.slice(0, 400) : ''}`);
             }
         }
         const left = (await sendOk(admin, 'POST', '/api/v1/certificates', {
