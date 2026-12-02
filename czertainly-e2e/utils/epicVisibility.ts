@@ -12,7 +12,7 @@ import { openAuthenticatedApiContext } from './auth/apiContext';
 import { RENEW_MARGIN_MS, renewingContext } from './auth/renewingContext';
 import { requiredCustomAttributes } from './regression/customAttributes';
 import { PermissionDocument, permissionBody } from './regression/rbac/authApi';
-import { Profile, parseProfile, restrictedIdentity } from './regression/rbac/identities';
+import { Profile, parseProfile } from './regression/rbac/identities';
 import { certificate, Identity } from './regression/inventory/importFixtures';
 import * as forge from 'node-forge';
 import { newKeyMaterial, newKeyPair, sha256Hex } from './regression/pkiBuilders';
@@ -26,11 +26,20 @@ import { readSmokeState } from './smokeState';
 export type Keys = ReturnType<typeof newKeyMaterial>;
 export { newKeyMaterial };
 
-/** The restricted account of the tier (REG_RESTRICTED_USERNAME / _PASSWORD); the test fails with the missing variable named. */
-export function restrictedCredentials(): { username: string; password: string } {
-    const credentials = restrictedIdentity();
-    if (!credentials) throw new Error('REG_RESTRICTED_USERNAME and REG_RESTRICTED_PASSWORD are required: the account the personas of this Epic are assigned to');
-    return credentials;
+/**
+ * The Epic's own restricted account (EPIC_USER_R_USERNAME / _PASSWORD); the test fails with the missing variable named.
+ * Not the nightly regression's REG_RESTRICTED_* account: the nightly uses that one only when its own run created the ILM user, and every
+ * sign-in here created it again, so the next nightly skipped 27 tests (2026-12-01).
+ */
+export function restrictedCredentials(env: NodeJS.ProcessEnv = process.env): { username: string; password: string } {
+    const username = env.EPIC_USER_R_USERNAME?.trim() ?? '';
+    const password = env.EPIC_USER_R_PASSWORD ?? '';
+    const missing = [!username && 'EPIC_USER_R_USERNAME', !password && 'EPIC_USER_R_PASSWORD'].filter(Boolean).join(' and ');
+    if (missing) throw new Error(`${missing} ${missing.includes(' and ') ? 'are' : 'is'} required: the account the personas of this Epic are assigned to`);
+    if (username.toLowerCase() === (env.REG_RESTRICTED_USERNAME ?? '').trim().toLowerCase()) {
+        throw new Error('EPIC_USER_R_USERNAME is the nightly regression\'s REG_RESTRICTED_USERNAME: the personas need an account of their own');
+    }
+    return { username, password };
 }
 
 /** An API context that acts as the restricted account and renews its token; `grant` must stay open while it is used. */
