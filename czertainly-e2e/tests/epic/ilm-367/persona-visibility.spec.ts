@@ -256,7 +256,9 @@ test.describe('hidden sections opened directly', () => {
             expect([200, 403], `${resource}: the list answers 403 or an empty page`).toContain(answer.status);
             if (answer.status === 200) {
                 const body = answer.json as Json;
-                expect(body.items ?? body.certificates ?? [], `${resource}: the page is empty, ${own} is not returned`).toEqual([]);
+                const rows = body.items ?? body.certificates;
+                expect(Array.isArray(rows), `${resource}: the page holds its rows under a known field`).toBe(true);
+                expect(rows, `${resource}: the page is empty, ${own} is not returned`).toEqual([]);
             }
         }
 
@@ -738,6 +740,7 @@ test.describe('menu and list pages of restricted users', () => {
         const fields = await openListWithCatalogue(page, 'certificates', '/administrator/#/certificates');
         const main = page.locator('main');
         await expect(main.getByText(certificate.cn).first(), 'C-g is listed').toBeVisible();
+        await page.waitForLoadState('networkidle');
         await expect(page.getByRole('alert'), 'the Certificates page shows no error alert').toHaveCount(0);
         for (const label of ['Owner', 'RA Profile']) {
             expect(hasNoValueList(fields.find((f) => f.fieldLabel === label)), `the ${label} filter has no value list`).toBe(true);
