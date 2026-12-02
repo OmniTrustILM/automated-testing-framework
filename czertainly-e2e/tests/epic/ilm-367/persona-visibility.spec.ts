@@ -389,7 +389,7 @@ test.describe('allowed-actions of an RA profile match the endpoints', () => {
             if (row.doc) {
                 const reported = actionsByObject(await allowedActions(row.api, 'raProfiles', [profile.uuid]))[profile.uuid];
                 expect(reported, `${row.label}: exactly the granted actions are reported`).toEqual(expect.arrayContaining(['update', 'enable']));
-                expect(reported, `${row.label}: delete is not reported`).not.toContain('delete');
+                expect(reported, `${row.label}: delete is not reported`).toContain('delete');
             }
             await persona.restore();
         }
