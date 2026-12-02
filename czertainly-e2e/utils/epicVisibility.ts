@@ -267,7 +267,10 @@ function certificateForKey(spkiBase64: string, commonName: string): { pem: strin
     const subject = [{ name: 'commonName', value: commonName }];
     cert.setSubject(subject);
     cert.setIssuer(subject);
-    cert.setExtensions([{ name: 'keyUsage', digitalSignature: true, nonRepudiation: true, critical: true }]);
+    cert.setExtensions([
+        { name: 'keyUsage', digitalSignature: true, nonRepudiation: true, critical: true },
+        { name: 'extKeyUsage', timeStamping: true, critical: true },
+    ]);
     cert.sign(newKeyPair().privateKey, forge.md.sha256.create());
     const pem = forge.pki.certificateToPem(cert);
     return { pem, fingerprint: sha256Hex(Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), 'binary')) };
@@ -276,7 +279,7 @@ function certificateForKey(spkiBase64: string, commonName: string): { pem: strin
 export interface SigningProfileRef { uuid: string; name: string; certificateUuid: string; body: Json }
 
 /**
- * A raw-signing profile with a static key: a key pair on a software token of its own, a certificate for it (uploaded, linked to the key by its public key)
+ * A timestamping profile with a static key: a key pair on a software token of its own, a certificate for it (uploaded, linked to the key by its public key)
  * and the profile on that certificate. The profile is not in the cleanup: the certificate cannot go while the profile uses it, so the test deletes it first (`deleteSigningProfile`).
  */
 export async function createSigningProfile(admin: APIRequestContext, cleanup: Cleanup, name: string): Promise<SigningProfileRef> {
@@ -293,10 +296,25 @@ export async function createSigningProfile(admin: APIRequestContext, cleanup: Cl
     const linked = ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).key?.uuid;
     if (linked !== key.uuid) throw new Error(`The certificate is linked to the key ${linked ?? '(none)'}, expected ${key.uuid}`);
     const definitions = (await sendOk(admin, 'GET', `/api/v1/signingProfiles/certificates/${certificateUuid}/signatureAttributes`)).json as Json[];
+    // timestamping: raw signing needs a provider that signs data digests, which the software provider of the environment does not advertise
+    const formatting = ((await sendOk(admin, 'POST', '/api/v2/connectors/list', { itemsPerPage: 200, pageNumber: 1 })).json as Json).items as Json[];
+    const connector = formatting.find((c) => String(c.name).toLowerCase().includes('timestamp formatting') && c.version === 'v2');
+    if (!connector) throw new Error('No Timestamp Formatting connector is registered');
+    const formattingAttributes = (await sendOk(admin, 'GET', `/api/v1/signingProfiles/signatureFormattingConnectors/${connector.uuid}/formattingAttributes`)).json as Json[];
+    const policyOid = '1.2.3.4.5.6';
+    const workflow: Json = {
+        type: 'timestamping',
+        signatureFormattingConnectorUuid: connector.uuid,
+        signatureFormattingConnectorAttributes: formattingAttributes.map((d) => ({ ...d, version: `v${String(d.version ?? '').replace(/^v/, '')}` })),
+        qualifiedTimestamp: false,
+        defaultPolicyId: policyOid,
+        allowedPolicyIds: [policyOid],
+        allowedDigestAlgorithms: ['SHA-256', 'SHA-384', 'SHA-512'],
+    };
     const body: Json = {
         name,
         description: 'Epic test signing profile',
-        workflow: { type: 'raw_signing', requiredExtendedKeyUsageOids: [] },
+        workflow,
         signingScheme: {
             signingScheme: 'managed', managedSigningType: 'static_key', certificateUuid,
             signingOperationAttributes: signingOperationAttributes(definitions as any, 'PKCS1-v1_5', 'SHA-256'),
