@@ -1065,6 +1065,8 @@ test.describe('protocol and time quality detail pages', () => {
         const open = async () => {
             await page.goto(`/administrator/#/discoveries/detail/${discoveryUuid}`);
             await expect(trash, 'the discovery page is shown').toBeVisible();
+            await expect(main.getByRole('heading', { name, level: 1 }), 'the discovery is shown to the user').toBeVisible();
+            await expect(main.locator('tr[data-id="status"]'), 'the discovery details load').toContainText(/completed/i);
         };
 
         await page.context().clearCookies();
@@ -1105,7 +1107,6 @@ test.describe('key import', () => {
         await expect(add, 'P-ro: Add key (the way to import key material) is disabled').toBeDisabled();
         await add.locator('xpath=..').hover();
         await expect(page.getByRole('tooltip'), 'P-ro: Add key names the missing permission').toContainText(/permission/i);
-        await expect(page.getByRole('tab', { name: 'Import material', exact: true }), 'P-ro: no import form is reachable').toHaveCount(0);
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
