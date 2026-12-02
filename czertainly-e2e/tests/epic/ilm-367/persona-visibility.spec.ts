@@ -1082,6 +1082,7 @@ test.describe('protocol and time quality detail pages', () => {
     test('S25: ACME account detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
         test.setTimeout(420_000);
         const ra = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s25-acme-ra`);
+        await sendOk(admin, 'PATCH', `/api/v1/authorities/${ra.authorityUuid}/raProfiles/${ra.uuid}/enable`);
         const acmeName = `${run}-s25-acme`;
         const acmeProfile = await createAcmeProfile(admin, { name: acmeName, authorityUuid: ra.authorityUuid, raProfileUuid: ra.uuid });
         cleanup.add('acmeProfile', acmeName, () => deleteAcmeProfile(admin, { uuid: acmeProfile.uuid, authorityUuid: ra.authorityUuid, raProfileUuid: ra.uuid }));
