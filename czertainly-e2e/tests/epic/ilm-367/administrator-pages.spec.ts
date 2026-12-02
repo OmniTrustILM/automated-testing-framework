@@ -10,6 +10,7 @@ import { uniqueName } from '../../../utils/names';
 import { Cleanup, adminApi, issueThroughRaProfile, sendOk } from '../../../utils/epicOwnership';
 import { readSmokeState } from '../../../utils/smokeState';
 import { actionsByObject, allowedActions, createRole, createSecret, createSigningProfile, createVaultProfile } from '../../../utils/epicVisibility';
+import { PermissionPage } from '../../../pages/PermissionPage';
 import { expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 
@@ -65,36 +66,36 @@ test.describe('administrator, detail pages', () => {
         }
 
         await loginAsSmokeUser(page, env);
-        const main = page.locator('main');
+        const ui = new PermissionPage(page);
         const expectEnabled = async (label: string, testIds: string[]) => {
-            for (const testId of testIds) await expectEnabledWithoutPermissionTooltip(page, main.getByTestId(testId).first(), `${label}: ${testId}`);
+            for (const testId of testIds) await expectEnabledWithoutPermissionTooltip(page, ui.control(testId).first(), `${label}: ${testId}`);
         };
 
         // the S12 lists: Add is enabled
         for (const [list, add] of [['certificates', 'add-certificate-button'], ['raprofiles', 'plus-button'], ['signingprofiles', 'create-button'], ['secrets', 'plus-button']]) {
             await page.goto(`/administrator/#/${list}`);
-            await expect(main.getByTestId(add).first(), `${list}: the page is shown`).toBeVisible();
+            await expect(ui.control(add).first(), `${list}: the page is shown`).toBeVisible();
             await expectEnabled(`${list} list`, [add]);
         }
 
         await page.goto(`/administrator/#/signingprofiles/detail/${signingProfile.uuid}`);
-        await expect(main.getByTestId('edit-button'), 'the signing profile page is shown').toBeVisible();
+        await expect(ui.control('edit-button'), 'the signing profile page is shown').toBeVisible();
         await expectEnabled('signing profile', ['edit-button', 'delete-button']);
 
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
-        await expect(main.getByTestId('trash-button'), 'the certificate page is shown').toBeVisible();
+        await expect(ui.control('trash-button'), 'the certificate page is shown').toBeVisible();
         await expectEnabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'gavel-button', 'archive-button']);
 
         await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
-        await expect(main.getByTestId('edit-button'), 'the RA profile page is shown').toBeVisible();
+        await expect(ui.control('edit-button'), 'the RA profile page is shown').toBeVisible();
         await expectEnabled('RA profile', ['edit-button', 'delete-button', 'disable-button']);
 
         await page.goto(`/administrator/#/roles/detail/${role.uuid}`);
-        await expect(main.getByTestId('pencil-button'), 'the role page is shown').toBeVisible();
+        await expect(ui.control('pencil-button'), 'the role page is shown').toBeVisible();
         await expectEnabled('role', ['pencil-button', 'trash-button', 'user-cog-button', 'lock-button']);
 
         await page.goto('/administrator/#/settings');
-        await expect(main.getByTestId('pencil-button'), 'the settings page is shown').toBeVisible();
+        await expect(ui.control('pencil-button'), 'the settings page is shown').toBeVisible();
         await expectEnabled('settings', ['pencil-button']);
     });
 });
