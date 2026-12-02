@@ -1079,7 +1079,7 @@ test.describe('protocol and time quality detail pages', () => {
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
         await open();
-        await expect(trash, 'administrator, discovery: Delete is enabled').toBeDisabled();
+        await expect(trash, 'administrator, discovery: Delete is enabled').toBeEnabled();
         await trash.locator('xpath=..').hover();
         await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'administrator, discovery: no permission tooltip').toHaveCount(0);
     });
