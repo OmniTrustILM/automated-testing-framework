@@ -305,7 +305,7 @@ test.describe('menu listings', () => {
     });
 });
 
-interface Call { action: string; method: 'GET' | 'PATCH' | 'DELETE'; path: string; body?: unknown }
+interface Call { action: string; method: 'GET' | 'PUT' | 'PATCH' | 'DELETE'; path: string; body?: unknown }
 
 /** The reported actions must be accepted, every other grantable action refused; the deleting call goes last. */
 async function expectReportedAccepted(api: APIRequestContext, label: string, resource: string, uuid: string, calls: Call[], onDeleted: () => void): Promise<void> {
@@ -354,6 +354,43 @@ test.describe('allowed-actions match the endpoints', () => {
                 { action: 'enable', method: 'PATCH', path: `/api/v1/secrets/${secret.uuid}/enable` },
                 { action: 'delete', method: 'DELETE', path: `/api/v1/secrets/${secret.uuid}?deleteInVaults=true` },
             ], () => cleanup.forget('secret', secret.name));
+            await persona.restore();
+        }
+    });
+});
+
+test.describe('allowed-actions of an RA profile match the endpoints', () => {
+    test('S10: RA profile A: a grant on that object reports update and enable, the administrator every action', { tag: REGRESSION }, async () => {
+        test.setTimeout(420_000);
+        const rows: Array<{ label: string; api: APIRequestContext; doc?: Parameters<Persona['become']>[2] }> = [
+            { label: 'P-objgrant', api: persona.api, doc: {
+                allowAllResources: false,
+                resources: [{ name: 'raProfiles', actions: ['list', 'detail'], objects: [] }, { name: 'authorities', actions: ['detail'] }],
+            } },
+            { label: 'administrator', api: admin },
+        ];
+        for (const [index, row] of rows.entries()) {
+            const profile = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s10-ra-${index}`);
+            if (row.doc) {
+                const doc = { ...row.doc, resources: (row.doc.resources ?? []).map((r) => r.name === 'raProfiles'
+                    ? { ...r, objects: [{ uuid: profile.uuid, name: profile.name, allow: ['update', 'enable'], deny: [] }] } : r) };
+                await persona.become(cleanup, `${run}-s10-ra-role-${index}`, doc);
+            }
+            const path = `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`;
+            const detail = (await sendOk(admin, 'GET', path)).json as Json;
+            const editBody = { description: `${run} s10`, attributes: (detail.attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })) };
+            await expectReportedAccepted(row.api, `${row.label}, RA profile`, 'raProfiles', profile.uuid, [
+                { action: 'detail', method: 'GET', path },
+                { action: 'update', method: 'PUT', path, body: editBody },
+                { action: 'enable', method: 'PATCH', path: `${path}/disable` },
+                { action: 'enable', method: 'PATCH', path: `${path}/enable` },
+                { action: 'delete', method: 'DELETE', path },
+            ], () => cleanup.forget('raProfile', profile.name));
+            if (row.doc) {
+                const reported = actionsByObject(await allowedActions(row.api, 'raProfiles', [profile.uuid]))[profile.uuid];
+                expect(reported, `${row.label}: exactly the granted actions are reported`).toEqual(expect.arrayContaining(['update', 'enable']));
+                expect(reported, `${row.label}: delete is not reported`).not.toContain('delete');
+            }
             await persona.restore();
         }
     });
