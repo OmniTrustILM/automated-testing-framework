@@ -1116,7 +1116,7 @@ test.describe('protocol and time quality detail pages', () => {
             for (const testId of testIds) {
                 const control = main.getByTestId(testId).first();
                 await expect(control, `P-ro: ${testId} is disabled`).toBeDisabled();
-                await page.mouse.move(0, 0);
+                await page.locator('body').hover({ position: { x: 2, y: 2 } });
                 await expect(page.getByRole('tooltip'), `${testId}: no tooltip before the hover`).toHaveCount(0);
                 await control.locator('xpath=..').hover();
                 await expect(page.getByRole('tooltip'), `P-ro: ${testId} names the missing permission`).toContainText(/permission/i);
