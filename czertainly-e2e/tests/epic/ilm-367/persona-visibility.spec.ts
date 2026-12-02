@@ -600,7 +600,7 @@ test.describe('owner, detail page', () => {
 
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificateUuid]))[certificateUuid];
         expect(reported, 'C-own is reported to its owner').toBeDefined();
-        expect([...reported].sort(), 'the owner keeps exactly detail, update, archive and comment').toEqual(['archive', 'comment', 'delete', 'detail', 'update']);
+        expect([...reported].sort(), 'the owner keeps exactly detail, update, archive and comment').toEqual(['archive', 'comment', 'detail', 'update']);
         expect(reported, 'the owner may not delete').not.toContain('delete');
 
         const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
@@ -674,7 +674,7 @@ test.describe('enabled controls end in no refusal', () => {
         await expect(main.getByTestId('archive-button'), 'the certificate page is shown to its owner').toBeEnabled();
         await useEnabledControls('P-owner, C-own');
 
-        await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).archived, 'C-own is archived').toBe(false);
+        await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).archived, 'C-own is archived').toBe(true);
         await expect(page.getByText(/access denied/i), 'P-owner: archiving ends in no Access denied').toHaveCount(0);
 
         await persona.restore();
@@ -914,7 +914,7 @@ test.describe('list pages follow the permission', () => {
         await refuseDelete('raprofiles', 'trash-button', profile.name, async () => (await send(admin, 'GET', `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`)).status);
         await refuseDelete('certificates', 'delete-button', certificate.cn, async () => (await send(admin, 'GET', `/api/v1/certificates/${certificate.uuid}`)).status, async () => {
             const items = ((await sendOk(persona.api, 'GET', '/api/v1/notifications?itemsPerPage=100&pageNumber=1')).json as Json).items as Json[];
-            return items.some((n) => JSON.stringify(n).includes(`Unable to delete certificateX ${certificate.uuid}`));
+            return items.some((n) => JSON.stringify(n).includes(`Unable to delete certificate ${certificate.uuid}`));
         });
         await refuseDelete('signingprofiles', 'delete-button', signingProfile.name, async () => (await send(admin, 'GET', `/api/v1/signingProfiles/${signingProfile.uuid}`)).status);
 

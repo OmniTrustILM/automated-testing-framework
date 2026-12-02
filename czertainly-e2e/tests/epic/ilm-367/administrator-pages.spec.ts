@@ -52,7 +52,7 @@ test.describe('administrator, detail pages', () => {
         // list, create and register make new objects: they belong to the resource, not to one object
         for (const [label, resource, answer] of [['certificate', 'certificates', reported], ['RA profile', 'raProfiles', profileActions]] as const) {
             const objectActions = (await grantable(resource)).filter((a) => !['list', 'create', 'register'].includes(a));
-            expect(objectActions, `${label}: the platform lists its grantable actions`).toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'bogus']));
+            expect(objectActions, `${label}: the platform lists its grantable actions`).toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
             expect(answer, `${label}: every grantable action of the object is reported`).toEqual(expect.arrayContaining(objectActions));
         }
 
