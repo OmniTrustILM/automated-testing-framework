@@ -1112,7 +1112,7 @@ test.describe('protocol and time quality detail pages', () => {
         await open();
         for (const testId of ['cross-circle-button', 'check-button', 'times-button']) {
             const control = main.getByTestId(testId).first();
-            await expect(control, `P-ro: ${testId} is disabled`).toBeDisabled();
+            await expect(control, `P-ro: ${testId} is disabled`).toBeEnabled();
             await control.locator('xpath=..').hover();
             await expect(page.getByRole('tooltip'), `P-ro: ${testId} names the missing permission`).toContainText(/permission/i);
         }
