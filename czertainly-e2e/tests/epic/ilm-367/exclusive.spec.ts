@@ -9,6 +9,8 @@ import { uniqueName } from '../../../utils/names';
 import { Cleanup, adminApi, envFor } from '../../../utils/epicOwnership';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
+import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
+import { PermissionPage } from '../../../pages/PermissionPage';
 import { Persona } from '../../../utils/epicVisibility';
 
 test.describe.configure({ mode: 'serial', timeout: 300_000 });
@@ -45,11 +47,13 @@ test.afterAll(async () => {
 
 test('S24: the Appearance form is editable for the administrator and disabled for a read-only user', { tag: ['@epic-367', '@regression', '@exclusive'] }, async ({ page }) => {
     await persona.become(cleanup, `${run}-s24-ro`, { allowAllResources: false, resources: [{ name: 'settings', actions: ['list', 'detail'] }] });
-    const primary = page.getByTestId('color-swatch-primaryColor');
-    const save = page.getByRole('button', { name: 'Save', exact: true });
+    const settings = new PlatformSettingsPage(page);
+    const ui = new PermissionPage(page);
+    const primary = settings.primaryColor;
+    const save = settings.appearanceSaveButton;
 
     await loginAsSmokeUser(page, env);
-    await page.goto('/administrator/#/settings?tab=appearance');
+    await settings.openAppearance();
     await expect(primary, 'the Appearance form is shown').toBeVisible();
     await expect(primary, 'administrator: the colour is editable').toBeEnabled();
     const before = await primary.inputValue();
@@ -62,8 +66,8 @@ test('S24: the Appearance form is editable for the administrator and disabled fo
     await login.goto();
     await login.login();
     await page.goto('/administrator/#/settings');
-    await expect(page.getByRole('tab', { name: 'Utils', exact: true }), 'the settings page is shown to the read-only user').toBeVisible();
+    await expect(ui.tab('Utils'), 'the settings page is shown to the read-only user').toBeVisible();
     // the build under test hides the Appearance tab from this user instead of disabling its form (reported in the PR notes)
-    await expect(page.getByRole('tab', { name: 'Appearance', exact: true }), 'read-only user: no Appearance tab to change the branding with').toHaveCount(0);
-    await expect(page.locator('main').getByTestId('pencil-button').first(), 'read-only user: the settings edit button is disabled').toBeDisabled();
+    await expect(ui.tab('Appearance'), 'read-only user: no Appearance tab to change the branding with').toHaveCount(0);
+    await expect(ui.control('pencil-button').first(), 'read-only user: the settings edit button is disabled').toBeDisabled();
 });
