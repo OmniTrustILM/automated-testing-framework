@@ -6,7 +6,7 @@
 import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Locator, Page } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, createGroup, envFor, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
+import { Cleanup, Json, adminApi, createCustomAttribute, createGroup, envFor, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
 import { assertToast, dismissToasts } from '../../../pages/ui/toast';
 import { watchApiCall } from '../../../pages/ui/waitForResponse';
 import { expectDisabledWithPermissionTooltip, expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
@@ -27,6 +27,7 @@ import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
 import { readProfile } from '../../../utils/regression/rbac/identities';
 import { newKeyMaterial } from '../../../utils/regression/pkiBuilders';
 import { pollUntil } from '../../../utils/regression/wait';
+import { customAttributeRequest } from '../../../utils/regression/customAttributes';
 import { readSmokeState } from '../../../utils/smokeState';
 import { KeystoreLocation, createKeystoreEntity, createKeystoreLocation, L1_PATH, L2_PATH, locationsOf, pushCertificate, removeCertificate, removeFromLocations } from '../../../utils/keystoreEntity';
 import {
@@ -536,6 +537,15 @@ test.describe('read-only user, detail pages', () => {
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
         const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s13.example.com`);
         const subjectRole = await createRole(admin, cleanup, `${run}-s13-subject`, { allowAllResources: false, resources: [] });
+        const ownRaProfile = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s13-ra`);
+        const attribute = await createCustomAttribute(admin, cleanup, `${run}-s13-note`, ['raProfiles']);
+        const profilePath = `/api/v1/authorities/${ownRaProfile.authorityUuid}/raProfiles/${ownRaProfile.uuid}`;
+        const profileDetail = (await sendOk(admin, 'GET', profilePath)).json as Json;
+        await sendOk(admin, 'PUT', profilePath, {
+            description: profileDetail.description ?? '',
+            attributes: (profileDetail.attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })),
+            customAttributes: [customAttributeRequest(attribute, `${run}-value`)],
+        });
         const signingProfile = await signingProfileOf(`${run}-s13-sp`);
         await persona.become(cleanup, `${run}-s13-role`, {
             allowAllResources: false,
@@ -561,9 +571,11 @@ test.describe('read-only user, detail pages', () => {
         await expect(ui.control('refresh-icon').first(), 'the certificate page is shown').toBeVisible();
         await expectDisabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'gavel-button']);
 
-        await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
+        await page.goto(`/administrator/#/raprofiles/detail/${ownRaProfile.authorityUuid}/${ownRaProfile.uuid}`);
         await expect(ui.control('edit-button'), 'the RA profile page is shown').toBeVisible();
         await expectDisabled('RA profile', ['edit-button', 'delete-button', 'disable-button']);
+        await ui.tab('Attributes').click();
+        await expectDisabledWithPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), 'RA profile: custom attribute editing');
 
         await page.goto(`/administrator/#/roles/detail/${subjectRole.uuid}`);
         await expect(ui.control('pencil-button'), 'the role page is shown').toBeVisible();
