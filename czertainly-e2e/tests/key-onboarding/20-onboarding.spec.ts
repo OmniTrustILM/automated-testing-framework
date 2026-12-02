@@ -32,17 +32,17 @@ test.describe.serial('Onboarding key pairs from a token', devTests(), () => {
         [requestAttribute(costCenter, [{ data: COST_CENTER.value }])],
       )
     ).results;
-    for (const result of results) {
-      if (result.outcome === 'onboarded') {
-        const key = onboardedKey(result);
-        recordCreated('keys', key, {
-          spec: ledgerSpec(testInfo),
-          note: 'onboarded token key',
-          parents: { token: provisioned.token.uuid, tokenProfile: provisioned.tokenProfile.uuid },
-        });
-        // The signing rows name the private item: the guard lets them through only for an item with its own line.
-        recordOwnKeyItems(await admin.get<KeyDetail>(`/v1/keys/${key.uuid}`), ledgerSpec(testInfo), 'item of an onboarded token key');
-      }
+    const onboarded = results.filter((result) => result.outcome === 'onboarded').map(onboardedKey);
+    for (const key of onboarded) {
+      recordCreated('keys', key, {
+        spec: ledgerSpec(testInfo),
+        note: 'onboarded token key',
+        parents: { token: provisioned.token.uuid, tokenProfile: provisioned.tokenProfile.uuid },
+      });
+    }
+    for (const key of onboarded) {
+      // The signing rows name the private item: the guard lets them through only for an item with its own line.
+      recordOwnKeyItems(await admin.get<KeyDetail>(`/v1/keys/${key.uuid}`), ledgerSpec(testInfo), 'item of an onboarded token key');
     }
 
     expect(results.map((result) => result.outcome)).toEqual(['onboarded', 'onboarded', 'onboarded']);

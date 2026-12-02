@@ -9,7 +9,7 @@ test.describe('Listing the key pairs on a token', devTests(), () => {
     expect(profiles.map((profile) => profile.uuid)).toContain(provisioned.tokenProfile.uuid);
   });
 
-  test('lists each planted key pair with whether it can be onboarded', devTests(), async ({ admin, provisioned }) => {
+  test('lists each planted key with whether it can be onboarded', devTests(), async ({ admin, provisioned }) => {
     const keys = await admin.allTokenKeys(provisioned.token.uuid, provisioned.tokenProfile.uuid);
 
     expect(plantedKeyByStorageName(keys, provisioned.planted.rsa)).toMatchObject({
