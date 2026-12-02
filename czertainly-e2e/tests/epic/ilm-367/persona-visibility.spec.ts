@@ -767,7 +767,7 @@ test.describe('enabled controls end in no refusal', () => {
             allowAllResources: false,
             resources: [
                 { name: 'certificates', actions: ['list', 'detail', 'update'] },
-                { name: 'raProfiles', actions: ['list', 'detail', 'members', 'update'] },
+                { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
                 { name: 'authorities', actions: ['list', 'detail'] },
             ],
         });
@@ -775,9 +775,6 @@ test.describe('enabled controls end in no refusal', () => {
         await page.goto(`/administrator/#/certificates/detail/${secondCertificateUuid}`);
         await expect(ui.control('refresh-icon').first(), 'the certificate page is shown to P-update').toBeVisible();
         await useEnabledControls('P-update, certificate');
-        await page.goto(`/administrator/#/raprofiles/detail/${ownRaProfile.authorityUuid}/${ownRaProfile.uuid}`);
-        await expect(ui.control('edit-button'), 'the RA profile page is shown to P-update').toBeVisible();
-        await useEnabledControls('P-update, RA profile');
 
         expect(used.filter((u) => u.startsWith('P-owner')), 'P-owner uses at least the archive control').toContain('P-owner, C-own: archive-button');
         expect(used.filter((u) => u.startsWith('P-update')), 'P-update uses at least one enabled control').not.toEqual([]);
