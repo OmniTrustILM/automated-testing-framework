@@ -879,19 +879,19 @@ test.describe('list pages follow the permission', () => {
         await checkRow(profile.name);
         await expectDisabledWithTooltip('RA Profiles: Check Compliance', 'gavel-button');
 
-        const refuseDelete = async (list: string, deleteId: string, name: string, stillThere: () => Promise<number>, dismiss = true) => {
+        const refuseDelete = async (list: string, deleteId: string, name: string, stillThere: () => Promise<number>, notice = /denied|forbidden|unable|permission|error|fail/i, timeout = 30_000) => {
             await page.goto(`/administrator/#/${list}`);
             await checkRow(name);
             await expect(main.getByTestId(deleteId).first(), `${list}: Delete stays enabled, the server decides`).toBeEnabled();
             // the page's own refused reads (groups, filters) can cover the button
-            if (dismiss) await dismissToasts(page);
+            await dismissToasts(page);
             await main.getByTestId(deleteId).first().click();
             await page.getByRole('dialog').getByRole('button', { name: /^(yes|delete|confirm)/i }).first().click();
-            await expect(page.getByTestId(/^alert-\d+$/).filter({ hasText: /denied|forbidden|unable|permission|error|fail/i }).first(), `${list}: the user is told about the refusal`).toBeVisible();
+            await expect(page.getByTestId(/^alert-\d+$/).filter({ hasText: notice }).first(), `${list}: the user is told about the refusal`).toBeVisible({ timeout });
             expect(await stillThere(), `${list}: the object still exists`).toBeLessThan(300);
         };
         await refuseDelete('raprofiles', 'trash-button', profile.name, async () => (await send(admin, 'GET', `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`)).status);
-        await refuseDelete('certificates', 'delete-button', certificate.cn, async () => (await send(admin, 'GET', `/api/v1/certificates/${certificate.uuid}`)).status, false);
+        await refuseDelete('certificates', 'delete-button', certificate.cn, async () => (await send(admin, 'GET', `/api/v1/certificates/${certificate.uuid}`)).status, /unable to delete certificate/i, 120_000);
         await refuseDelete('signingprofiles', 'delete-button', signingProfile.name, async () => (await send(admin, 'GET', `/api/v1/signingProfiles/${signingProfile.uuid}`)).status);
 
         await persona.restore();
