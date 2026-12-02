@@ -16,6 +16,9 @@ import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { randomUUID } from 'node:crypto';
 import { getCertificateKeyUuid } from '../../../utils/keyUtils';
+import { DiscoveryPage } from '../../../pages/DiscoveryPage';
+import { deleteCertificate } from '../../../utils/certificateUtils';
+import { deleteDiscovery, listNewlyDiscoveredInventoryUuids, waitForDiscoveryCompletion } from '../../../utils/discoveryUtils';
 import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
 import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
@@ -1035,5 +1038,49 @@ test.describe('protocol and time quality detail pages', () => {
                 await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), `administrator, ${p.label}: ${testId} has no permission tooltip`).toHaveCount(0);
             }
         }
+    });
+
+    test('S25: discovery detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(420_000);
+        const { discoveryProviderName, discoveryTarget } = env.smoke;
+        if (!discoveryProviderName || !discoveryTarget) throw new Error('The discovery provider and target of the smoke environment are not configured');
+        const name = `${run}-s25-discovery`;
+        await loginAsSmokeUser(page, env);
+        const discoveries = new DiscoveryPage(page);
+        await discoveries.goToPage();
+        const discoveryUuid = await discoveries.createDiscovery(name, discoveryProviderName, 'IP-Hostname', discoveryTarget);
+        cleanup.add('discovery', name, async () => {
+            const certificates = await listNewlyDiscoveredInventoryUuids(admin, discoveryUuid);
+            for (const uuid of certificates) await deleteCertificate(admin, uuid);
+            await deleteDiscovery(admin, discoveryUuid);
+        });
+        await waitForDiscoveryCompletion(admin, discoveryUuid, 120_000);
+        await persona.become(cleanup, `${run}-s25-discovery-role`, {
+            allowAllResources: false,
+            resources: [{ name: 'discoveries', actions: ['list', 'detail'] }],
+        });
+
+        const main = page.locator('main');
+        const trash = main.getByTestId('trash-button');
+        const open = async () => {
+            await page.goto(`/administrator/#/discoveries/detail/${discoveryUuid}`);
+            await expect(trash, 'the discovery page is shown').toBeVisible();
+        };
+
+        await page.context().clearCookies();
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        await open();
+        await expect(trash, 'P-ro, discovery: Delete is disabled').toBeDisabled();
+        await trash.locator('xpath=..').hover();
+        await expect(page.getByRole('tooltip'), 'P-ro, discovery: Delete names the missing permission').toContainText(/permission/i);
+
+        await page.context().clearCookies();
+        await loginAsSmokeUser(page, env);
+        await open();
+        await expect(trash, 'administrator, discovery: Delete is enabled').toBeEnabled();
+        await trash.locator('xpath=..').hover();
+        await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'administrator, discovery: no permission tooltip').toHaveCount(0);
     });
 });
