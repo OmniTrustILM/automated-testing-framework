@@ -38,7 +38,10 @@ test.describe('RA profile without an authority', () => {
             const attribute = await createCustomAttribute(admin, cleanup, `${run}-note`, ['raProfiles']);
             const profile = await createRaProfileOfSetup(admin, cleanup, env, `${run}-profile`, authority.uuid);
             cleanup.add('raProfile without authority', profile.name, async () => {
-                await send(admin, 'DELETE', `/api/v1/raProfiles/${profile.uuid}`);
+                const answer = await send(admin, 'DELETE', `/api/v1/raProfiles/${profile.uuid}`);
+                if ((answer.status < 200 || answer.status >= 300) && answer.status !== 404) {
+                    throw new Error(`DELETE of the RA profile answered ${answer.status}: ${answer.text.slice(0, 300)}`);
+                }
             });
 
             const detail = (await sendOk(admin, 'GET', `/api/v1/authorities/${authority.uuid}/raProfiles/${profile.uuid}`)).json as Json;
@@ -48,6 +51,7 @@ test.describe('RA profile without an authority', () => {
                 customAttributes: [customAttributeRequest(attribute, `${run}-before`)],
             });
             await sendOk(admin, 'DELETE', '/api/v1/authorities/force', [authority.uuid]);
+            cleanup.forget('authority', authority.name);
 
             const stored = async () => (await sendOk(admin, 'GET', `/api/v1/raProfiles/${profile.uuid}`)).json as Json;
             expect((await stored()).authorityInstanceUuid ?? null, 'the profile has no authority').toBeNull();

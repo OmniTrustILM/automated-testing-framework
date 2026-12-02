@@ -408,7 +408,15 @@ export async function createSigningProfile(admin: APIRequestContext, cleanup: Cl
         customAttributes: [],
     };
     const created = await sendOk(admin, 'POST', '/api/v1/signingProfiles', body);
-    return { uuid: String((created.json as Json).uuid), name, certificateUuid, body };
+    const uuid = String((created.json as Json).uuid);
+    cleanup.addBeforeCertificates('signing profile', name, () => removeUnlessGone(admin, `/api/v1/signingProfiles/${uuid}`));
+    return { uuid, name, certificateUuid, body };
+}
+
+/** DELETE that also accepts an object that is already gone. */
+async function removeUnlessGone(admin: APIRequestContext, path: string): Promise<void> {
+    const answer = await send(admin, 'DELETE', path);
+    if (answer.status >= 300 && answer.status !== 404) throw new Error(`DELETE ${path} answered ${answer.status}: ${answer.text.slice(0, 300)}`);
 }
 
 export async function deleteSigningProfile(admin: APIRequestContext, uuid: string): Promise<void> {
@@ -460,8 +468,15 @@ export async function createSigningRecord(admin: APIRequestContext, grant: APIRe
     const methods = ['clientCertificate', 'basicPassword'];
     const tsp = await sendOk(admin, 'POST', '/api/v1/tspProfiles', { name, vaultProfileUuid: vault.profileUuid, allowedAuthenticationMethods: methods, customAttributes: [] });
     const tspUuid = String((tsp.json as Json).uuid);
+    // the TSP profile names the signing profile, so it goes first; the records of the profile block both
+    cleanup.addBeforeCertificates('TSP profile', name, async () => {
+        await send(admin, 'PATCH', `/api/v1/signingProfiles/${signing.uuid}/protocols/tsp/deactivate`);
+        const uuids = ((await send(admin, 'POST', `/api/v1/signingProfiles/${signing.uuid}/signingRecords`, { itemsPerPage: 100, pageNumber: 1, filters: [] })).json as Json | undefined)?.items as Json[] | undefined;
+        if (uuids?.length) await send(admin, 'DELETE', '/api/v1/signingRecords', uuids.map((r) => String(r.uuid)));
+        await removeUnlessGone(admin, `/api/v1/tspProfiles/${tspUuid}`);
+    });
     await sendOk(admin, 'PATCH', `/api/v1/tspProfiles/${tspUuid}/enable`);
-    await sendOk(admin, 'PATCH', `/api/v1/signingProfiles/${signing.uuid}/enable`).catch(() => undefined);
+    await sendOk(admin, 'PATCH', `/api/v1/signingProfiles/${signing.uuid}/enable`);
     await sendOk(admin, 'PUT', `/api/v1/tspProfiles/${tspUuid}`, {
         name, defaultSigningProfileUuid: signing.uuid, vaultProfileUuid: vault.profileUuid, allowedAuthenticationMethods: methods, customAttributes: [],
     });

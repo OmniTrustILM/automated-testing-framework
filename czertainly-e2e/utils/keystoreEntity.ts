@@ -1,6 +1,6 @@
 /**
  * keystoreEntity — an entity of the Keystore Entity Provider with PKCS12 locations, and pushing certificates into them.
- * WHY: the permission tests of Epic ilm#367 (S23, S31) need real locations a certificate can be pushed to and removed from.
+ * WHY: the location permission tests of Epic ilm#367 need real locations a certificate can be pushed to and removed from.
  * HOW: the host and the logins come from the environment (`keystoreEntityEnv`); the entity gets a Basic credential made for the test. The attribute
  * schemas are read from the platform and filled by attribute name; a required attribute no rule fills fails the test with the names, never a guessed value.
  */

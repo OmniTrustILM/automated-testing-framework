@@ -316,6 +316,7 @@ async function inventoryRowAfterGatewayErrors(admin: APIRequestContext, fingerpr
 /** Everything a test creates, removed in dependency order by `run` (also after a failed test). */
 export class Cleanup {
     private readonly steps: CleanupStep[] = [];
+    private readonly early: CleanupStep[] = [];
     /** Fingerprint → true while a request that stores the certificate is in flight or was accepted. */
     private readonly certificates = new Map<string, boolean>();
     private readonly keys = new Set<string>();
@@ -327,10 +328,19 @@ export class Cleanup {
         return step;
     }
 
+    /** Like `add`, for an object that holds a certificate: removed before the certificates. */
+    addBeforeCertificates(resource: string, ref: string, remove: () => Promise<unknown>): CleanupStep {
+        const step: CleanupStep = { describe: { resource, name: ref }, remove };
+        this.early.unshift(step);
+        return step;
+    }
+
     /** An object the test deleted itself: its cleanup step (and its certificate entry) is dropped; a certificate's key is kept for removal. */
     forget(resource: string, name: string): void {
-        const left = this.steps.filter((step) => !(step.describe.resource === resource && step.describe.name === name));
-        this.steps.splice(0, this.steps.length, ...left);
+        for (const list of [this.steps, this.early]) {
+            const left = list.filter((step) => !(step.describe.resource === resource && step.describe.name === name));
+            list.splice(0, list.length, ...left);
+        }
         this.certificates.delete(name);
     }
 
@@ -351,6 +361,7 @@ export class Cleanup {
 
     /** Removes the certificates (archived ones too), then the keys they left, then the registered objects, last created first. */
     async run(admin: APIRequestContext): Promise<void> {
+        for (const step of this.early.splice(0)) step.cleaned = await attemptCleanup(step.describe, step.remove);
         const leftKeys = new Set<string>();
         const certificates = [...this.certificates];
         this.certificates.clear();

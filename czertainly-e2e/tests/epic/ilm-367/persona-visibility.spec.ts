@@ -14,6 +14,7 @@ import { widgetTitled } from '../../../pages/ui/widget';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
+import { Navigation } from '../../../pages/Navigation';
 import { createAcmeProfile, deleteAcmeProfile } from '../../../utils/acmeProfileUtils';
 import { AcmeClient } from '../../../utils/regression/protocols/acmeClient';
 import { randomUUID } from 'node:crypto';
@@ -275,13 +276,23 @@ const allowOn = (resource: string, object: { uuid: string; name: string }, allow
 });
 
 test.describe('hidden sections opened directly', () => {
-    test('S3: a hidden section returns no data and a detail grant opens the object', { tag: REGRESSION }, async () => {
+    test('S3: a hidden section returns no data and a detail grant opens the object', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(420_000);
         const state = readSmokeState();
         if (!state) throw new Error('The RA profile of the global setup is missing (.smoke-state.json)');
         const certificate = await uploadCertificate(admin, cleanup, keys, `${run}-s3-c.example.com`);
         const vault = await createVaultProfile(admin, cleanup, `${run}-s3-vp`);
         const secret = await createSecret(admin, cleanup, vault, `${run}-s3-secret`);
         await persona.becomeRoleless();
+
+        await signInAsPersona(page);
+        const main = page.locator('main');
+        for (const [path, name] of [['secrets', secret.name], ['certificates', certificate.cn]]) {
+            await page.goto(`/administrator/#/${path}`);
+            await expect(new Navigation(page).entry('sidebar-approvals'), `P0, ${path}: the page is loaded (the menu is shown)`).toBeAttached();
+            await page.waitForLoadState('networkidle');
+            await expect(main.getByText(name), `P0: ${name} is not shown on the ${path} page`).toHaveCount(0);
+        }
 
         for (const [resource, own] of [['secrets', secret.uuid], ['certificates', certificate.uuid]] as const) {
             const answer = await send(persona.api, 'POST', `/api/v1/${resource}`, { itemsPerPage: 100, pageNumber: 1, filters: [] });
@@ -298,6 +309,10 @@ test.describe('hidden sections opened directly', () => {
         const detail = await send(persona.api, 'GET', `/api/v1/raProfiles/${state.raProfileUuid}`);
         expect(detail.status, 'RA profile A: the detail').toBe(200);
         expect((detail.json as Json).uuid, 'the detail is of profile A').toBe(state.raProfileUuid);
+
+        await signInAsPersona(page);
+        await new RaProfilePage(page).goToDetail(state.authorityUuid, state.raProfileUuid);
+        await expect(main.getByText(state.raProfileName).first(), 'P-objdetail: the page of RA profile A shows its name').toBeVisible();
     });
 });
 
@@ -777,8 +792,9 @@ test.describe('owner and group member, secret and key detail', () => {
         const expectListedButDenied = async (listUrl: string, detailUrl: string, name: string, who: string) => {
             await page.goto(listUrl);
             await expect(main.getByText(name).first(), `${who}: ${name} is listed`).toBeVisible();
+            await dismissToasts(page);
             await page.goto(detailUrl);
-            await expect(page.getByText(/access denied/i).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
+            await expect(main.getByText(/access denied/i).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
         };
         const signIn = async () => {
             await page.context().clearCookies();
@@ -824,8 +840,6 @@ async function signInAsPersona(page: Page): Promise<void> {
 
 test.describe('menu and list pages of restricted users', () => {
     test('S2: the menu hides the sections the user cannot open', { tag: REGRESSION }, async ({ page }) => {
-        // bug draft: The Secrets page shows 403 error alerts to a user who owns a secret
-        test.fail();
         test.setTimeout(420_000);
         const vault = await createVaultProfile(admin, cleanup, `${run}-s2-vp`);
         const ownSecret = await createSecret(admin, cleanup, vault, `${run}-s2-own`);
@@ -850,9 +864,13 @@ test.describe('menu and list pages of restricted users', () => {
         const main = page.locator('main');
         await expect(main.getByText(ownSecret.name).first(), 'the list holds S-own').toBeVisible();
         await expect(main.getByText(foreignSecret.name), 'the list does not hold the secret of another user').toHaveCount(0);
-        await page.waitForLoadState('networkidle');
-        expect(await page.getByRole('alert').allTextContents(), 'the Secrets page shows no error alert').toEqual([]);
         expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
+        await page.waitForLoadState('networkidle');
+        const alerts = await page.getByRole('alert').allTextContents();
+        // bug draft: The Secrets page shows 403 error alerts to a user who owns a secret
+        expect(alerts.length > 0 && alerts.every((a) => /403|forbidden|access denied/i.test(a)), `the known symptom is gone, remove test.fail: alerts were ${JSON.stringify(alerts)}`).toBe(true);
+        test.fail(true, 'The Secrets page shows 403 error alerts to a user who owns a secret');
+        expect(alerts, 'the Secrets page shows no error alert').toEqual([]);
     });
 
     test('S17: group access to a certificate keeps list and detail', { tag: REGRESSION }, async ({ page }) => {
