@@ -627,27 +627,42 @@ test.describe('enabled controls end in no refusal', () => {
         const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s14.example.com`);
         await sendOk(admin, 'PATCH', `/api/v1/certificates/${certificateUuid}`, { ownerUuid: persona.userUuid, groupUuids: [] });
 
+        const ownRaProfile = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s14-ra`);
         const refusals: string[] = [];
         let acting = false;
         page.on('response', (response) => {
             if (acting && response.status() === 403 && response.request().method() !== 'GET') refusals.push(`${response.request().method()} ${response.url()}`);
         });
         const main = page.locator('main');
-        const changing = main.getByTestId(/^(edit|pencil|trash|delete|archive|retweet|rekey|gavel|check|times|disable|enable|user-cog|lock)-button$/);
+        // deleting comes last: the page goes with the object
+        const changingIds = ['edit', 'pencil', 'archive', 'retweet', 'rekey', 'gavel', 'check', 'times', 'disable', 'enable', 'user-cog', 'lock', 'trash', 'delete'].map((id) => `${id}-button`);
+        const submit = /^(yes|confirm|save|update|ok|delete|archive|enable|disable)\b/i;
+        const used: string[] = [];
 
+        // every enabled changing control of a test-owned object is used to the end: its dialog is submitted as it stands (valid input)
         const useEnabledControls = async (label: string) => {
             const denied = page.getByText(/access denied/i);
-            for (const control of await changing.all()) {
-                if (!(await control.isEnabled())) continue;
+            for (const testId of changingIds) {
+                const control = main.getByTestId(testId).first();
+                if (!(await control.count()) || !(await control.isEnabled())) continue;
                 await dismissToasts(page);
                 const before = await denied.count();
                 acting = true;
                 await control.click();
                 const dialog = page.getByRole('dialog');
                 await dialog.waitFor({ timeout: 5_000 }).catch(() => undefined);
+                if (await dialog.isVisible()) {
+                    const confirm = dialog.getByRole('button', { name: submit }).first();
+                    if (await confirm.isEnabled().catch(() => false)) {
+                        await confirm.click();
+                        await dialog.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => undefined);
+                    }
+                    if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Cancel' }).click();
+                }
+                await page.waitForLoadState('networkidle');
                 acting = false;
-                await expect(denied, `${label}: ${await control.getAttribute('data-testid')} shows no new Access denied`).toHaveCount(before);
-                if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Cancel' }).click();
+                used.push(`${label}: ${testId}`);
+                await expect(denied, `${label}: ${testId} shows no new Access denied`).toHaveCount(before);
             }
         };
 
@@ -675,10 +690,11 @@ test.describe('enabled controls end in no refusal', () => {
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(main.getByTestId('refresh-icon').first(), 'the certificate page is shown to P-ro').toBeVisible();
         await useEnabledControls('P-ro, certificate');
-        await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
+        await page.goto(`/administrator/#/raprofiles/detail/${ownRaProfile.authorityUuid}/${ownRaProfile.uuid}`);
         await expect(main.getByTestId('edit-button'), 'the RA profile page is shown to P-ro').toBeVisible();
         await useEnabledControls('P-ro, RA profile');
 
+        expect(used.filter((u) => u.startsWith('P-owner')), 'P-owner uses at least the archive control').toContain('P-owner, C-own: archive-button');
         expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual([]);
     });
 });
