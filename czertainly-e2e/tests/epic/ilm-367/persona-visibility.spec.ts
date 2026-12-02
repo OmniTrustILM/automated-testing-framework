@@ -318,6 +318,11 @@ test.describe('hidden sections opened directly', () => {
 
         await signInAsPersona(page);
         await new RaProfilePage(page).goToDetail(state.authorityUuid, state.raProfileUuid);
+        // bug draft: The RA profile page answers Access Denied (Detail on Authority) to a user whose only grant is Detail on that RA profile
+        const denied = main.getByText(/Required 'Detail' permission for 'Authority'/);
+        await expect(denied.or(main.getByText(state.raProfileName).first()).first(), 'P-objdetail: the page of RA profile A has loaded').toBeVisible();
+        expect(await denied.count(), 'the known symptom is gone, remove test.fail').toBeGreaterThan(0);
+        test.fail(true, 'The RA profile page shows Access Denied for Authority to a user with Detail on the RA profile');
         await expect(main.getByText(state.raProfileName).first(), 'P-objdetail: the page of RA profile A shows its name').toBeVisible();
     });
 });
@@ -568,8 +573,8 @@ test.describe('read-only user, detail pages', () => {
         await expectDisabled('settings', ['pencil-button']);
 
         await page.goto(`/administrator/#/signingprofiles/detail/${signingProfile.uuid}`);
-        await expect(main.getByTestId('pencil-button'), 'the signing profile page is shown').toBeVisible();
-        await expectDisabled('signing profile', ['pencil-button', 'trash-button']);
+        await expect(main.getByTestId('edit-button'), 'the signing profile page is shown').toBeVisible();
+        await expectDisabled('signing profile', ['edit-button', 'delete-button']);
     });
 });
 

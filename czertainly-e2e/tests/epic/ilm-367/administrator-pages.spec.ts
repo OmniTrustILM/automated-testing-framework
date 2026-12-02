@@ -78,8 +78,8 @@ test.describe('administrator, detail pages', () => {
         }
 
         await page.goto(`/administrator/#/signingprofiles/detail/${signingProfile.uuid}`);
-        await expect(main.getByTestId('pencil-button'), 'the signing profile page is shown').toBeVisible();
-        await expectEnabled('signing profile', ['pencil-button', 'trash-button']);
+        await expect(main.getByTestId('edit-button'), 'the signing profile page is shown').toBeVisible();
+        await expectEnabled('signing profile', ['edit-button', 'delete-button']);
 
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(main.getByTestId('trash-button'), 'the certificate page is shown').toBeVisible();

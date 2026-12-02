@@ -366,6 +366,11 @@ export async function createSigningProfile(admin: APIRequestContext, cleanup: Cl
     await uploadPem(root.cert);
     const rootUuid = await waitForCertificate(admin, rootFingerprint);
     await sendOk(admin, 'PATCH', `/api/v1/certificates/${rootUuid}`, { trustedCa: true });
+    // a trusted certificate cannot be deleted; this runs after the profile and TSP steps (registered later, so removed first) and before the certificates
+    cleanup.addBeforeCertificates('trusted root', name, async () => {
+        const answer = await send(admin, 'PATCH', `/api/v1/certificates/${rootUuid}`, { trustedCa: false });
+        if (answer.status >= 300 && answer.status !== 404) throw new Error(`Removing the trust of ${name}-root answered ${answer.status}: ${answer.text.slice(0, 300)}`);
+    });
     await uploadPem(leaf);
     const certificateUuid = await waitForCertificate(admin, leafFingerprint);
     const linked = ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).key?.uuid;

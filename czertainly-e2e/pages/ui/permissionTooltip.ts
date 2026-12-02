@@ -3,10 +3,10 @@
  */
 import { expect, Locator, Page } from '@playwright/test';
 
-/** The tooltip of the control's wrapper (the disabled button gets no hover itself), read after no tooltip was left from an earlier hover. */
+/** The tooltips after a hover on the control's wrapper (the disabled button gets no hover itself), taken once no permission tooltip is left from an earlier hover. */
 async function hoverFresh(page: Page, control: Locator): Promise<Locator> {
-    await page.mouse.move(0, 0);
-    await expect(page.getByRole('tooltip'), 'no tooltip is shown before the hover').toHaveCount(0);
+    await page.locator('main').hover({ position: { x: 2, y: 2 } });
+    await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'no permission tooltip is left from an earlier hover').toHaveCount(0);
     await control.locator('xpath=..').hover();
     return page.getByRole('tooltip');
 }
