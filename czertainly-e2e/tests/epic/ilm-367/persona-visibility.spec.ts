@@ -918,6 +918,11 @@ test.describe('menu and list pages of restricted users', () => {
         for (const label of ['Owner', 'RA Profile']) {
             expect(hasNoValueList(fields.find((f) => f.fieldLabel === label)), `the ${label} filter has no value list`).toBe(true);
         }
+        const filteredBy = async (value: string) => ((await sendOk(persona.api, 'POST', '/api/v1/certificates', {
+            itemsPerPage: 100, pageNumber: 1, filters: [{ fieldSource: 'property', fieldIdentifier: 'COMMON_NAME', condition: 'EQUALS', value }],
+        })).json as Json).certificates.map((c: Json) => c.uuid);
+        expect(await filteredBy(certificate.cn), 'a typed common name filters the list to C-g').toEqual([certificate.uuid]);
+        expect(await filteredBy(`${certificate.cn}.none`), 'a typed value that matches nothing leaves the list empty').toEqual([]);
 
         await page.goto(`/administrator/#/certificates/detail/${certificate.uuid}`);
         await expect(ui.tab('Details'), 'C-g\'s detail opens').toBeVisible();
