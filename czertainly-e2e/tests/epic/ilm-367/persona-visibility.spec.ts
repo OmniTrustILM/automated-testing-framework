@@ -1233,10 +1233,10 @@ test.describe('protocol and time quality detail pages', () => {
         });
 
         const main = page.locator('main');
-        const trash = main.getByTestId('trash-button');
+        const remove = main.getByTestId('delete-button');
         const open = async () => {
             await page.goto(`/administrator/#/signingrecords/detail/${record.uuid}`);
-            await expect(trash, 'the signing record page is shown').toBeVisible();
+            await expect(remove, 'the signing record page is shown').toBeVisible();
             await expect(main.locator('tr[data-id="signingProfile"]'), 'the record is shown to the user, with its signing profile').toContainText(name);
         };
 
@@ -1244,15 +1244,15 @@ test.describe('protocol and time quality detail pages', () => {
         await login.goto();
         await login.login();
         await open();
-        await expect(trash, 'P-ro, signing record: Delete is disabled').toBeDisabled();
-        await trash.locator('xpath=..').hover();
+        await expect(remove, 'P-ro, signing record: Delete is disabled').toBeDisabled();
+        await remove.locator('xpath=..').hover();
         await expect(page.getByRole('tooltip'), 'P-ro, signing record: Delete names the missing permission').toContainText(/permission/i);
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
         await open();
-        await expect(trash, 'administrator, signing record: Delete is enabled').toBeEnabled();
-        await trash.locator('xpath=..').hover();
+        await expect(remove, 'administrator, signing record: Delete is enabled').toBeEnabled();
+        await remove.locator('xpath=..').hover();
         await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'administrator, signing record: no permission tooltip').toHaveCount(0);
     });
 
