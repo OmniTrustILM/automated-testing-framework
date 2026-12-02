@@ -11,6 +11,11 @@ test('sweep: certificates with the prefix e367- are removed', { tag: ['@epic-367
     const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
     const admin = adminApi(grant, loadEnv());
     try {
+        const profiles = ((await sendOk(admin, 'POST', '/api/v1/signingProfiles/list', { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json).items as Json[];
+        for (const profile of profiles.filter((p) => String(p.name).startsWith('e367-'))) {
+            const answer = await send(admin, 'DELETE', `/api/v1/signingProfiles/${profile.uuid}`);
+            console.log(`delete signing profile ${profile.name}: ${answer.status} ${answer.status >= 300 ? answer.text.slice(0, 300) : ''}`);
+        }
         for (let round = 1; round <= 3; round++) {
             const body = (await sendOk(admin, 'POST', '/api/v1/certificates', {
                 itemsPerPage: 100, pageNumber: 1, includeArchived: true,
