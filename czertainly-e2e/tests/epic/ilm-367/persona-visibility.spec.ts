@@ -555,6 +555,7 @@ test.describe('read-only user, detail pages', () => {
                 { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
                 { name: 'authorities', actions: ['list', 'detail'] },
                 { name: 'roles', actions: ['list', 'detail'] },
+                { name: 'attributes', actions: ['members'] },
                 { name: 'settings', actions: ['list', 'detail'] },
             ],
         });
@@ -766,7 +767,7 @@ test.describe('enabled controls end in no refusal', () => {
         await persona.become(cleanup, `${run}-s14-update-role`, {
             allowAllResources: false,
             resources: [
-                { name: 'certificates', actions: ['list', 'detail', 'update'] },
+                { name: 'certificates', actions: ['list', 'detail', 'update', 'archive'] },
                 { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
                 { name: 'authorities', actions: ['list', 'detail'] },
             ],
@@ -1176,6 +1177,7 @@ test.describe('protocol and time quality detail pages', () => {
                 { name: 'estProfiles', actions: ['list', 'detail'] },
                 { name: 'timeQualityConfigurations', actions: ['list', 'detail'] },
                 { name: 'signingProfiles', actions: ['list'] },
+                { name: 'attributes', actions: ['members'] },
             ],
         });
 
