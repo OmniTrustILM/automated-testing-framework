@@ -381,6 +381,13 @@ test.describe('allowed-actions of an RA profile match the endpoints', () => {
             const path = `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`;
             const detail = (await sendOk(admin, 'GET', path)).json as Json;
             const editBody = { description: `${run} s10`, attributes: (detail.attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })) };
+            const reported = actionsByObject(await allowedActions(row.api, 'raProfiles', [profile.uuid]))[profile.uuid];
+            if (row.doc) {
+                expect(reported, `${row.label}: update and enable are reported`).toEqual(expect.arrayContaining(['update', 'enable']));
+                expect(reported, `${row.label}: delete is not reported`).not.toContain('delete');
+            } else {
+                expect(reported, `${row.label}: every action of the profile is reported`).toEqual(expect.arrayContaining(['detail', 'update', 'enable', 'delete']));
+            }
             await expectReportedAccepted(row.api, `${row.label}, RA profile`, 'raProfiles', profile.uuid, [
                 { action: 'detail', method: 'GET', path },
                 { action: 'update', method: 'PUT', path, body: editBody },
@@ -388,11 +395,6 @@ test.describe('allowed-actions of an RA profile match the endpoints', () => {
                 { action: 'enable', method: 'PATCH', path: `${path}/enable` },
                 { action: 'delete', method: 'DELETE', path },
             ], () => cleanup.forget('raProfile', profile.name));
-            if (row.doc) {
-                const reported = actionsByObject(await allowedActions(row.api, 'raProfiles', [profile.uuid]))[profile.uuid];
-                expect(reported, `${row.label}: exactly the granted actions are reported`).toEqual(expect.arrayContaining(['update', 'enable']));
-                expect(reported, `${row.label}: delete is not reported`).not.toContain('delete');
-            }
             await persona.restore();
         }
     });
@@ -1110,12 +1112,22 @@ test.describe('protocol and time quality detail pages', () => {
         await login.goto();
         await login.login();
         await open();
-        for (const testId of ['cross-circle-button', 'check-button', 'times-button']) {
-            const control = main.getByTestId(testId).first();
-            await expect(control, `P-ro: ${testId} is disabled`).toBeDisabled();
-            await control.locator('xpath=..').hover();
-            await expect(page.getByRole('tooltip'), `P-ro: ${testId} names the missing permission`).toContainText(/permission/i);
-        }
+        const expectDeniedFor = async (testIds: string[]) => {
+            for (const testId of testIds) {
+                const control = main.getByTestId(testId).first();
+                await expect(control, `P-ro: ${testId} is disabled`).toBeDisabled();
+                await page.mouse.move(0, 0);
+                await expect(page.getByRole('tooltip'), `${testId}: no tooltip before the hover`).toHaveCount(0);
+                await control.locator('xpath=..').hover();
+                await expect(page.getByRole('tooltip'), `P-ro: ${testId} names the missing permission`).toContainText(/permission/i);
+            }
+        };
+        await expectDeniedFor(['cross-circle-button', 'times-button']);
+        await sendOk(admin, 'PATCH', `${accountPath}/disable`);
+        await page.reload();
+        await expect(main.getByTestId('cross-circle-button'), 'the page is shown again').toBeVisible();
+        await expectDeniedFor(['check-button']);
+        await sendOk(admin, 'PATCH', `${accountPath}/enable`);
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
