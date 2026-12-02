@@ -65,7 +65,7 @@ test.describe('administrator, detail pages', () => {
                 await control.locator('xpath=..').hover();
                 // the control's own tooltip (its title) must have rendered before "no permission tooltip" means anything
                 await expect(page.getByRole('tooltip').first(), `${label}: ${testId} shows its title on hover`).toBeVisible();
-                await expect(page.getByRole('tooltip').filter({ hasText: /./ }), `${label}: ${testId} shows no permission tooltip`).toHaveCount(0);
+                await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), `${label}: ${testId} shows no permission tooltip`).toHaveCount(0);
             }
         };
 
