@@ -301,6 +301,18 @@ export interface CleanupStep {
     blockedBy?: string;
 }
 
+/** The platform's gateway answers 502 for a while now and then (seen 2026-12-02, twice in a cleanup): the search is sent again before the cleanup reports a leftover. */
+async function inventoryRowAfterGatewayErrors(admin: APIRequestContext, fingerprint: string) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await inventoryRow(admin, fingerprint, { includeArchived: true });
+        } catch (error) {
+            if (attempt === 5 || !String(error).includes('answered 502')) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 5_000));
+        }
+    }
+}
+
 /** Everything a test creates, removed in dependency order by `run` (also after a failed test). */
 export class Cleanup {
     private readonly steps: CleanupStep[] = [];
@@ -352,7 +364,7 @@ export class Cleanup {
                 continue;
             }
             await attemptCleanup(describe, async () => {
-                const row = await inventoryRow(admin, fingerprint, { includeArchived: true });
+                const row = await inventoryRowAfterGatewayErrors(admin, fingerprint);
                 if (!row) return;
                 const keyUuid = await getCertificateKeyUuid(admin, row.uuid);
                 if (keyUuid) leftKeys.add(keyUuid);
