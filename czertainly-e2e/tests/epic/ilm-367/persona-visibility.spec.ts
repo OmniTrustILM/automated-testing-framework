@@ -1161,14 +1161,15 @@ test.describe('locations tab of a certificate', () => {
 test.describe('protocol and time quality detail pages', () => {
     test('S25: EST profile and time quality configuration pages follow the permission', { tag: REGRESSION }, async ({ page }) => {
         test.setTimeout(420_000);
+        const attribute = await createCustomAttribute(admin, cleanup, `${run}-s25-note`, ['estProfiles', 'timeQualityConfigurations']);
         const est = await sendOk(admin, 'POST', '/api/v1/estProfiles', {
-            name: `${run}-s25-est`, authenticationPolicy: 'certificateRegistration', customAttributes: [],
+            name: `${run}-s25-est`, authenticationPolicy: 'certificateRegistration', customAttributes: [customAttributeRequest(attribute, `${run}-value`)],
         });
         const estUuid = (est.json as Json).uuid as string;
         cleanup.add('estProfile', `${run}-s25-est`, () => sendOk(admin, 'DELETE', `/api/v1/estProfiles/${estUuid}`));
         const quality = await sendOk(admin, 'POST', '/api/v1/timeQualityConfigurations', {
             name: `${run}-s25-tq`, accuracy: 'PT1S', ntpServers: ['ntp.example.test'], ntpCheckInterval: 'PT0.5S', ntpCheckTimeout: 'PT0.3S',
-            ntpSamplesPerServer: 3, ntpServersMinReachable: 1, maxClockDrift: 'PT0.8S', leapSecondGuard: true, customAttributes: [],
+            ntpSamplesPerServer: 3, ntpServersMinReachable: 1, maxClockDrift: 'PT0.8S', leapSecondGuard: true, customAttributes: [customAttributeRequest(attribute, `${run}-value`)],
         });
         const qualityUuid = (quality.json as Json).uuid as string;
         cleanup.add('timeQualityConfiguration', `${run}-s25-tq`, () => sendOk(admin, 'DELETE', `/api/v1/timeQualityConfigurations/${qualityUuid}`));
@@ -1198,6 +1199,7 @@ test.describe('protocol and time quality detail pages', () => {
             for (const testId of p.controls) {
                 await expectDisabledWithPermissionTooltip(page, ui.control(testId).first(), `P-ro, ${p.label}: ${testId}`);
             }
+            await expectDisabledWithPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), `P-ro, ${p.label}: custom attribute editing`);
             for (const control of await changing.all()) await expect(control, `P-ro, ${p.label}: every changing control is disabled`).toBeDisabled();
         }
 
@@ -1208,6 +1210,7 @@ test.describe('protocol and time quality detail pages', () => {
             for (const testId of p.controls) {
                 await expectEnabledWithoutPermissionTooltip(page, ui.control(testId).first(), `administrator, ${p.label}: ${testId}`);
             }
+            await expectEnabledWithoutPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), `administrator, ${p.label}: custom attribute editing`);
         }
     });
 
