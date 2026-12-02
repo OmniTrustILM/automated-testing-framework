@@ -49,9 +49,9 @@ test.describe('administrator, detail pages', () => {
         const reported = actionsByObject(await allowedActions(admin, 'certificates', [certificateUuid]))[certificateUuid];
         const profileActions = actionsByObject(await allowedActions(admin, 'raProfiles', [state.raProfileUuid]))[state.raProfileUuid];
         const grantable = async (resource: string) => ((resources.find((r) => r.name === resource)?.actions ?? []) as Array<{ name: string }>).map((a) => a.name);
-        // list and create belong to the resource, not to one object
+        // list, create and register make new objects: they belong to the resource, not to one object
         for (const [label, resource, answer] of [['certificate', 'certificates', reported], ['RA profile', 'raProfiles', profileActions]] as const) {
-            const objectActions = (await grantable(resource)).filter((a) => !['list', 'create'].includes(a));
+            const objectActions = (await grantable(resource)).filter((a) => !['list', 'create', 'register'].includes(a));
             expect(objectActions, `${label}: the platform lists its grantable actions`).toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
             expect(answer, `${label}: every grantable action of the object is reported`).toEqual(expect.arrayContaining(objectActions));
         }
