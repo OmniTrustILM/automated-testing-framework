@@ -7,7 +7,7 @@
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, adminApi, issueThroughRaProfile } from '../../../utils/epicOwnership';
+import { Cleanup, adminApi, issueThroughRaProfile, sendOk } from '../../../utils/epicOwnership';
 import { readSmokeState } from '../../../utils/smokeState';
 import { actionsByObject, allowedActions, createRole } from '../../../utils/epicVisibility';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
@@ -50,6 +50,8 @@ test.describe('administrator, detail pages', () => {
         const profileActions = actionsByObject(await allowedActions(admin, 'raProfiles', [state.raProfileUuid]))[state.raProfileUuid];
         expect(profileActions, 'the RA profile is reported to the administrator').toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'enable']));
 
+        const resources = (await sendOk(admin, 'GET', '/api/v1/auth/resources')).json as Array<{ name: string; actions: string[] }>;
+        console.log(`PROBE S19 certificate ${JSON.stringify(reported)} raProfile ${JSON.stringify(profileActions)} grantable ${JSON.stringify(resources.filter((r) => ['certificates', 'raProfiles', 'roles', 'settings'].includes(r.name)))}`);
         await loginAsSmokeUser(page, env);
         const main = page.locator('main');
         const expectEnabled = async (label: string, testIds: string[]) => {

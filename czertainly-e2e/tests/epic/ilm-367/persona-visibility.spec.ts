@@ -599,6 +599,7 @@ test.describe('owner, detail page', () => {
         await persona.becomeRoleless();
 
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificateUuid]))[certificateUuid];
+        console.log(`PROBE S15 reported ${JSON.stringify(reported)}`);
         expect(reported, 'C-own is reported to its owner').toBeDefined();
         expect(reported, 'the owner may archive and update').toEqual(expect.arrayContaining(['archive', 'update']));
         expect(reported, 'the owner may not delete').not.toContain('delete');
@@ -879,7 +880,7 @@ test.describe('list pages follow the permission', () => {
         await checkRow(profile.name);
         await expectDisabledWithTooltip('RA Profiles: Check Compliance', 'gavel-button');
 
-        const refuseDelete = async (list: string, deleteId: string, name: string, stillThere: () => Promise<number>, notice = /denied|forbidden|unable|permission|error|fail/i, timeout = 30_000) => {
+        const refuseDelete = async (list: string, deleteId: string, name: string, stillThere: () => Promise<number>, told?: () => Promise<boolean>) => {
             await page.goto(`/administrator/#/${list}`);
             await checkRow(name);
             await expect(main.getByTestId(deleteId).first(), `${list}: Delete stays enabled, the server decides`).toBeEnabled();
@@ -887,11 +888,19 @@ test.describe('list pages follow the permission', () => {
             await dismissToasts(page);
             await main.getByTestId(deleteId).first().click();
             await page.getByRole('dialog').getByRole('button', { name: /^(yes|delete|confirm)/i }).first().click();
-            await expect(page.getByTestId(/^alert-\d+$/).filter({ hasText: notice }).first(), `${list}: the user is told about the refusal`).toBeVisible({ timeout });
+            if (told) {
+                // the bulk delete of certificates is asynchronous: its refusal reaches the user as an internal notification, not as an alert
+                await waitUntil(told, `${list}: the user is told about the refusal`, 120_000);
+            } else {
+                await expect(page.getByTestId(/^alert-\d+$/).filter({ hasText: /denied|forbidden|unable|permission|error|fail/i }).first(), `${list}: the user is told about the refusal`).toBeVisible();
+            }
             expect(await stillThere(), `${list}: the object still exists`).toBeLessThan(300);
         };
         await refuseDelete('raprofiles', 'trash-button', profile.name, async () => (await send(admin, 'GET', `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`)).status);
-        await refuseDelete('certificates', 'delete-button', certificate.cn, async () => (await send(admin, 'GET', `/api/v1/certificates/${certificate.uuid}`)).status, /unable to delete certificate/i, 120_000);
+        await refuseDelete('certificates', 'delete-button', certificate.cn, async () => (await send(admin, 'GET', `/api/v1/certificates/${certificate.uuid}`)).status, async () => {
+            const items = ((await sendOk(persona.api, 'GET', '/api/v1/notifications?itemsPerPage=100&pageNumber=1')).json as Json).items as Json[];
+            return items.some((n) => JSON.stringify(n).includes(`Unable to delete certificate ${certificate.uuid}`));
+        });
         await refuseDelete('signingprofiles', 'delete-button', signingProfile.name, async () => (await send(admin, 'GET', `/api/v1/signingProfiles/${signingProfile.uuid}`)).status);
 
         await persona.restore();
