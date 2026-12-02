@@ -14,6 +14,8 @@ import { widgetTitled } from '../../../pages/ui/widget';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
+import { createAcmeProfile, deleteAcmeProfile } from '../../../utils/acmeProfileUtils';
+import { AcmeClient } from '../../../utils/regression/protocols/acmeClient';
 import { randomUUID } from 'node:crypto';
 import { getCertificateKeyUuid } from '../../../utils/keyUtils';
 import { DiscoveryPage } from '../../../pages/DiscoveryPage';
@@ -1075,6 +1077,60 @@ test.describe('protocol and time quality detail pages', () => {
                 await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), `administrator, ${p.label}: ${testId} has no permission tooltip`).toHaveCount(0);
             }
         }
+    });
+
+    test('S25: ACME account detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(420_000);
+        const ra = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s25-acme-ra`);
+        const acmeName = `${run}-s25-acme`;
+        const acmeProfile = await createAcmeProfile(admin, { name: acmeName, authorityUuid: ra.authorityUuid, raProfileUuid: ra.uuid });
+        cleanup.add('acmeProfile', acmeName, () => deleteAcmeProfile(admin, { uuid: acmeProfile.uuid, authorityUuid: ra.authorityUuid, raProfileUuid: ra.uuid }));
+        const client = new AcmeClient(acmeProfile.directoryUrl);
+        await client.init();
+        const registered = await client.newAccount(`${run}@example.test`);
+        expect(registered.location, 'the ACME account is registered').toBeTruthy();
+        const accountId = registered.location!.split('/').pop();
+        const accounts = (await sendOk(admin, 'GET', '/api/v1/acmeAccounts')).json as Json[];
+        const account = accounts.find((a) => String(a.accountId) === accountId && a.acmeProfileUuid === acmeProfile.uuid);
+        expect(account, 'the account is listed').toBeDefined();
+        const accountPath = `/api/v1/acmeProfiles/${acmeProfile.uuid}/acmeAccounts/${account!.uuid}`;
+        await persona.become(cleanup, `${run}-s25-acme-role`, {
+            allowAllResources: false,
+            resources: [{ name: 'acmeAccounts', actions: ['list', 'detail'] }, { name: 'acmeProfiles', actions: ['detail'] }],
+        });
+
+        const main = page.locator('main');
+        const url = `/administrator/#/acmeaccounts/detail/${acmeProfile.uuid}/${account!.uuid}`;
+        const open = async () => {
+            await page.goto(url);
+            await expect(main.getByTestId('cross-circle-button'), 'the page is shown').toBeVisible();
+        };
+        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+        await login.goto();
+        await login.login();
+        await open();
+        for (const testId of ['cross-circle-button', 'check-button', 'times-button']) {
+            const control = main.getByTestId(testId).first();
+            await expect(control, `P-ro: ${testId} is disabled`).toBeDisabled();
+            await control.locator('xpath=..').hover();
+            await expect(page.getByRole('tooltip'), `P-ro: ${testId} names the missing permission`).toContainText(/permission/i);
+        }
+
+        await page.context().clearCookies();
+        await loginAsSmokeUser(page, env);
+        await open();
+        for (const testId of ['cross-circle-button', 'times-button']) {
+            const control = main.getByTestId(testId).first();
+            await expect(control, `administrator: ${testId} is enabled`).toBeEnabled();
+            await control.locator('xpath=..').hover();
+            await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), `administrator: ${testId} has no permission tooltip`).toHaveCount(0);
+        }
+        await sendOk(admin, 'PATCH', `${accountPath}/disable`);
+        await open();
+        const enable = main.getByTestId('check-button').first();
+        await expect(enable, 'administrator: Enable is enabled for a disabled account').toBeEnabled();
+        await enable.locator('xpath=..').hover();
+        await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), 'administrator: Enable has no permission tooltip').toHaveCount(0);
     });
 
     test('S25: discovery detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
