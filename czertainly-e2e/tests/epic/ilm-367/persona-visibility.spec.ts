@@ -378,7 +378,7 @@ test.describe('read-only user, direct calls', () => {
             { reason: 'unspecified', attributes: [] },
         );
         // the v2 client operations queue the action and check the certificate permission when it runs
-        expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(403);
+        expect(revoke.status, `revoke a certificate: ${revoke.text}`).toBe(204);
         const seen = new Set<string>();
         const until = Date.now() + 30_000;
         while (Date.now() < until) {
@@ -600,7 +600,7 @@ test.describe('enabled controls end in no refusal', () => {
         await expect(main.getByTestId('edit-button'), 'the RA profile page is shown to P-ro').toBeVisible();
         await useEnabledControls('P-ro, RA profile');
 
-        expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual(['mutation']);
+        expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual([]);
     });
 });
 
@@ -966,7 +966,7 @@ test.describe('locations tab of a certificate', () => {
             await dismissToasts(page);
             await locationsWidget().getByTestId('trash-button').click();
             await page.getByRole('dialog').getByRole('button', { name: 'Remove', exact: true }).click();
-            await expect.poll(() => locationsOf(admin, f.own.uuid), 'C-own is no longer in L1').toEqual([f.l1.uuid]);
+            await expect.poll(() => locationsOf(admin, f.own.uuid), 'C-own is no longer in L1').toEqual([f.l2.uuid]);
         } finally {
             for (const c of [f.own, f.push]) await removeFromLocations(admin, [f.l1, f.l2], c.uuid);
         }
