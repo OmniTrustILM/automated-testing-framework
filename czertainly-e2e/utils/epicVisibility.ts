@@ -295,6 +295,9 @@ export async function createSigningProfile(admin: APIRequestContext, cleanup: Cl
     const certificateUuid = await waitForCertificate(admin, file.fingerprint);
     const linked = ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).key?.uuid;
     if (linked !== key.uuid) throw new Error(`The certificate is linked to the key ${linked ?? '(none)'}, expected ${key.uuid}`);
+    const detail = async (): Promise<Json> => (await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json;
+    await waitUntil(async () => ['valid', 'expiring'].includes(String((await detail()).validationStatus).toLowerCase()), `the signing certificate ${name} is valid`, 90_000)
+        .catch(async (e) => { const d = await detail(); throw new Error(`${e.message}: state ${d.state}, validation ${d.validationStatus}, subject type ${d.subjectType}, key ${JSON.stringify(d.key)}`); });
     const definitions = (await sendOk(admin, 'GET', `/api/v1/signingProfiles/certificates/${certificateUuid}/signatureAttributes`)).json as Json[];
     // timestamping: raw signing needs a provider that signs data digests, which the software provider of the environment does not advertise
     const formatting = ((await sendOk(admin, 'POST', '/api/v2/connectors/list', { itemsPerPage: 200, pageNumber: 1 })).json as Json).items as Json[];
