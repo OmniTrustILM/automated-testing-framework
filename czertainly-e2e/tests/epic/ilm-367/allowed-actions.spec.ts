@@ -10,7 +10,8 @@ import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, adminApi } from '../../../utils/epicOwnership';
 import { readSmokeState } from '../../../utils/smokeState';
-import { actionsByObject, allowedActions, createSecret, createVaultProfile, newKeyMaterial, uploadCertificate } from '../../../utils/epicVisibility';
+import { actionsByObject, allowedActions, createSecret, createVaultProfile, uploadCertificate } from '../../../utils/epicVisibility';
+import { newKeyMaterial } from '../../../utils/regression/pkiBuilders';
 
 const REGRESSION = ['@epic-367', '@regression'];
 

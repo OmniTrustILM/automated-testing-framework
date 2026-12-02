@@ -17,14 +17,13 @@ import { newKeyMaterial, sha256Fingerprint } from './regression/pkiBuilders';
 import { TIMESTAMP_REQUEST } from './epicDelegation';
 import { waitForSecretState } from './regression/platform/secretsAndVaults';
 import { signingOperationAttributes } from './timestamping/provision/attributes';
-import { Cleanup, Json, accountCredentials, apiAs, createSoftwareTokenProfile, send, sendOk, upload, uploadAndFind, waitForCertificate, waitUntil } from './epicOwnership';
+import { Cleanup, Json, accountCredentials, apiAs, createSoftwareTokenProfile, createTeamUser, send, sendOk, upload, uploadAndFind, waitForCertificate, waitUntil } from './epicOwnership';
 import { SOFT_PROVIDER, schemaRequestAttribute } from './regression/protocols/protocolCa';
 import { ApiAnswer } from './regression/apiReads';
 import { createRaProfile, deleteRaProfile } from './raProfileUtils';
 import { readSmokeState } from './smokeState';
 
 export type Keys = ReturnType<typeof newKeyMaterial>;
-export { newKeyMaterial };
 
 /** The personas re-role the account P, so it must be nobody else's: not the nightly regression's restricted account, the Epic accounts U, V, R or the smoke user. */
 export function checkPersonaAccount(env: TestEnv, vars: NodeJS.ProcessEnv = process.env): string {
@@ -39,7 +38,7 @@ export function checkPersonaAccount(env: TestEnv, vars: NodeJS.ProcessEnv = proc
     return username;
 }
 
-export interface Named { uuid: string; name: string }
+interface Named { uuid: string; name: string }
 
 export async function createRole(admin: APIRequestContext, cleanup: Cleanup, name: string, doc: PermissionDocument): Promise<Named> {
     const created = await sendOk(admin, 'POST', '/api/v1/roles', {
@@ -222,7 +221,7 @@ export async function listedCertificates(api: APIRequestContext, itemsPerPage = 
     return { uuids: pages.flat(), totalItems, pages };
 }
 
-export interface VaultProfileRef { vaultUuid: string; profileUuid: string; name: string }
+interface VaultProfileRef { vaultUuid: string; profileUuid: string; name: string }
 
 /** An enabled vault profile in the platform's existing vault instance (a vault needs the provider's own connection attributes, which a test does not own); removed by the cleanup. */
 export async function createVaultProfile(admin: APIRequestContext, cleanup: Cleanup, name: string): Promise<VaultProfileRef> {
@@ -257,15 +256,31 @@ export async function createSecret(
     return { uuid, name };
 }
 
-/** The uuids a list endpoint shows the account (`POST` with a page of 1,000); certificates answer `certificates`, keys `cryptographicKeys`, secrets `items`. */
-export async function listedUuids(api: APIRequestContext, resource: 'certificates' | 'secrets' | 'keys'): Promise<string[]> {
+/** The uuids a list endpoint shows the account (`POST` with a page of 1,000); keys answer `cryptographicKeys`, secrets `items`. */
+export async function listedUuids(api: APIRequestContext, resource: 'secrets' | 'keys'): Promise<string[]> {
     const body = (await sendOk(api, 'POST', `/api/v1/${resource}`, { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json;
     // the key list has a row for each key item (private and public key), the key's own uuid is the wrapper's
-    return ((body.items ?? body.certificates ?? body.cryptographicKeys ?? []) as Json[]).map((r) => String(r.keyWrapperUuid ?? r.uuid));
+    return ((body.items ?? body.cryptographicKeys ?? []) as Json[]).map((r) => String(r.keyWrapperUuid ?? r.uuid));
+}
+
+/** The certificates, keys and secrets the user owns, read through the lists of `api` (the administrator's), over all pages. */
+export async function ownedObjects(api: APIRequestContext, userUuid: string): Promise<Array<{ resource: string; name: string; uuid: string }>> {
+    const owned: Array<{ resource: string; name: string; uuid: string }> = [];
+    for (const resource of ['certificates', 'keys', 'secrets'] as const) {
+        for (let pageNumber = 1; pageNumber <= 500; pageNumber++) {
+            const body = (await sendOk(api, 'POST', `/api/v1/${resource}`, { itemsPerPage: 1000, pageNumber, filters: [] })).json as Json;
+            const rows = (body.items ?? body.certificates ?? body.cryptographicKeys ?? []) as Json[];
+            for (const row of rows) {
+                if ((row.ownerUuid ?? row.owner?.uuid) === userUuid) owned.push({ resource, name: String(row.name ?? row.commonName), uuid: String(row.keyWrapperUuid ?? row.uuid) });
+            }
+            if (pageNumber >= Number(body.totalPages ?? 1) || rows.length === 0) break;
+        }
+    }
+    return owned;
 }
 
 /** An RSA key pair on a software token of its own (removed with it by the cleanup), in the groups given. */
-export async function createKey(admin: APIRequestContext, cleanup: Cleanup, name: string, opts: { groups?: string[] } = {}): Promise<{ uuid: string; name: string; tokenProfileUuid: string }> {
+export async function createKey(admin: APIRequestContext, cleanup: Cleanup, name: string, opts: { groups?: string[] } = {}): Promise<Named> {
     const tokenProfileUuid = await createSoftwareTokenProfile(admin, cleanup, `${name}-token`);
     const profile = ((await sendOk(admin, 'GET', '/api/v1/tokenProfiles?enabled=true')).json as Json[]).find((p) => p.uuid === tokenProfileUuid);
     if (!profile) throw new Error(`The token profile ${tokenProfileUuid} is not listed`);
@@ -290,7 +305,7 @@ export async function createKey(admin: APIRequestContext, cleanup: Cleanup, name
     const stored = (await sendOk(admin, 'GET', `/api/v1/keys/${uuid}`)).json as Json;
     const storedGroups = ((stored.groups ?? []) as Json[]).map((g) => String(g.uuid)).sort();
     if (JSON.stringify(storedGroups) !== JSON.stringify([...(opts.groups ?? [])].sort())) throw new Error(`The key ${name} has groups [${storedGroups}] after it was created, expected [${opts.groups ?? []}]`);
-    return { uuid, name, tokenProfileUuid };
+    return { uuid, name };
 }
 
 /** An RA profile under the given authority (the global setup's when none is given), created disabled as the platform makes it and removed by the cleanup. */
@@ -325,7 +340,7 @@ function certificateForKey(spkiBase64: string, commonName: string, root: Identit
     return cert;
 }
 
-export interface SigningProfileRef { uuid: string; name: string; certificateUuid: string; body: Json }
+interface SigningProfileRef { uuid: string; name: string; body: Json }
 
 /**
  * A timestamping profile with a static key: a key pair on a software token of its own, a certificate for it (uploaded, linked to the key by its public key)
@@ -387,7 +402,7 @@ export async function createSigningProfile(admin: APIRequestContext, cleanup: Cl
     const created = await sendOk(admin, 'POST', '/api/v1/signingProfiles', body);
     const uuid = String((created.json as Json).uuid);
     cleanup.addBeforeCertificates('signing profile', name, () => removeUnlessGone(admin, `/api/v1/signingProfiles/${uuid}`));
-    return { uuid, name, certificateUuid, body };
+    return { uuid, name, body };
 }
 
 /** DELETE that also accepts an object that is already gone. */
@@ -400,7 +415,7 @@ export async function deleteSigningProfile(admin: APIRequestContext, uuid: strin
     await sendOk(admin, 'DELETE', `/api/v1/signingProfiles/${uuid}`);
 }
 
-export interface SigningRecordRef { uuid: string; name: string; signingProfileUuid: string; releaseSigningProfile: () => Promise<void> }
+interface SigningRecordRef { uuid: string; signingProfileUuid: string; releaseSigningProfile: () => Promise<void> }
 
 /**
  * A signing record made the way a client makes it: a timestamp request to a TSP profile whose default signing profile is a new one, with
@@ -413,13 +428,8 @@ export async function createSigningRecord(admin: APIRequestContext, grant: APIRe
     const signing = await createSigningProfile(admin, cleanup, name);
     const vault = await createVaultProfile(admin, cleanup, `${name}-vault`);
     const username = `${name}-tsp`;
-    const user = await sendOk(admin, 'POST', '/api/v1/users', {
-        username, firstName: 'QA', lastName: 'Timestamp', email: `${username}@example.test`, enabled: true,
-        description: 'Epic test mapped user of a TSP Basic credential', groupUuids: [],
-        customAttributes: await requiredCustomAttributes(admin, 'users', username),
-    });
-    const userUuid = String((user.json as Json).uuid);
-    cleanup.add('user', username, () => sendOk(admin, 'DELETE', `/api/v1/users/${userUuid}`));
+    const { uuid: userUuid } = await createTeamUser(admin, cleanup, username);
+    await sendOk(admin, 'PATCH', `/api/v1/users/${userUuid}/enable`);
     const role = await createRole(admin, cleanup, `${name}-tsp-role`, { allowAllResources: true, resources: [] });
     await sendOk(admin, 'PATCH', `/api/v1/users/${userUuid}/roles`, [role.uuid]);
 
@@ -460,5 +470,5 @@ export async function createSigningRecord(admin: APIRequestContext, grant: APIRe
     if (answer.status() !== 200) throw new Error(`The timestamp request answered ${answer.status()}: ${(await answer.text()).slice(0, 300)}`);
     await waitUntil(async () => (await records()).length > 0, `a signing record of ${name}`, 60_000);
     const record = (await records())[0];
-    return { uuid: String(record.uuid), name: String(record.name ?? ''), signingProfileUuid: signing.uuid, releaseSigningProfile };
+    return { uuid: String(record.uuid), signingProfileUuid: signing.uuid, releaseSigningProfile };
 }

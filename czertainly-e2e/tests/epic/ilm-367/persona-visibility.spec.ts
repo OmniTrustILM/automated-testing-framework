@@ -24,11 +24,12 @@ import { deleteCertificate } from '../../../utils/certificateUtils';
 import { deleteDiscovery, listNewlyDiscoveredInventoryUuids, waitForDiscoveryCompletion } from '../../../utils/discoveryUtils';
 import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
 import { readProfile } from '../../../utils/regression/rbac/identities';
+import { newKeyMaterial } from '../../../utils/regression/pkiBuilders';
 import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
 import { KeystoreLocation, createKeystoreEntity, createKeystoreLocation, L1_PATH, L2_PATH, locationsOf, pushCertificate, removeCertificate, removeFromLocations } from '../../../utils/keystoreEntity';
 import {
-    Persona, actionsByObject, createRaProfileOfSetup, createRole, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, deleteSigningProfile, createSigningRecord,
+    Persona, actionsByObject, createRaProfileOfSetup, createRole, ownedObjects, allowedActions, createSecret, createVaultProfile, listedCertificates, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, deleteSigningProfile, createSigningRecord,
 } from '../../../utils/epicVisibility';
 
 // the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
@@ -251,15 +252,19 @@ interface Row {
     persona: string;
     shown: { certificates: boolean; keys: boolean; secrets: boolean; raProfiles?: boolean };
     doc?: PermissionDocument;
+    /** The only objects the account may own in this row: the row's own secret S-own. */
+    owns?: string[];
 }
 
 const shown = (certificates: boolean, keys: boolean, secrets: boolean) => ({ certificates, keys, secrets });
 
 const RESOURCES = ['certificates', 'keys', 'secrets', 'raProfiles'] as const;
 
-/** The account takes the row's persona (no role when it has no document) and its profile must list exactly the sections of the row. */
+/** The account owns nothing it should not (read as the administrator), takes the row's persona (no role without a document) and its profile lists exactly the sections of the row. */
 async function expectListings(row: Row): Promise<void> {
     await test.step(row.persona, async () => {
+        const leftovers = (await ownedObjects(admin, persona.userUuid)).filter((o) => !(row.owns ?? []).includes(o.name));
+        expect(leftovers.map((o) => `${o.resource} ${o.name} (${o.uuid})`), `${row.persona}: the account owns no other certificate, key or secret`).toEqual([]);
         if (row.doc) await persona.become(cleanup, `${run}-s1-${row.persona.toLowerCase()}`, row.doc);
         else await persona.becomeRoleless();
         const listings = async () => (await readProfile(persona.api)).allowedListings;
@@ -337,7 +342,7 @@ test.describe('menu listings', () => {
         });
         // the account owns S-own only from here on, so the rows before are users without any object
         await createSecret(admin, cleanup, vault, `${run}-s1-own`, { ownerUuid: persona.userUuid });
-        await expectListings({ persona: 'P-owner', shown: shown(false, false, true) });
+        await expectListings({ persona: 'P-owner', shown: shown(false, false, true), owns: [`${run}-s1-own`] });
     });
 
     test('S1: allowedListings with an object-level list grant or detail grant on an RA profile', { tag: REGRESSION }, async () => {
@@ -626,9 +631,12 @@ test.describe('certificate without a location permission', () => {
         });
 
         await signInAsPersona(page);
+        const detailLoaded = watchApiCall(page, { method: 'GET', path: `/api/v1/certificates/${certificateUuid}` });
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
+        expect((await detailLoaded).status(), 'the certificate detail of this page load is answered').toBe(200);
         await expect(page.getByRole('tab', { name: 'Details', exact: true }), 'the certificate page is shown').toBeVisible();
         await expect(page.getByRole('tab', { name: 'History', exact: true }), 'the other tabs are shown').toBeVisible();
+        await page.waitForLoadState('networkidle');
 
         const locationsTab = page.getByRole('tab', { name: 'Locations', exact: true });
         if (await locationsTab.count() > 0) await expect(locationsTab, 'the Locations tab is disabled').toBeDisabled();
@@ -791,7 +799,7 @@ test.describe('owner and group member, secret and key detail', () => {
         await persona.restore();
         await persona.become(cleanup, `${run}-s18-role`, {
             allowAllResources: false,
-            resources: [{ name: 'groups', actions: [], objects: [groupSecret, groupKey].map((g) => ({ uuid: g.uuid, name: g.name, allow: ['members'], deny: [] })) }],
+            resources: [groupAllow(groupSecret, groupKey)],
         });
         await signInAsPersona(page);
         await expectListedButDenied('/administrator/#/secrets', `/administrator/#/secrets/detail/${groupedSecret.uuid}`, groupedSecret.name, 'the group member');
