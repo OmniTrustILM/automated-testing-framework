@@ -27,18 +27,19 @@ export type Keys = ReturnType<typeof newKeyMaterial>;
 export { newKeyMaterial };
 
 /**
- * The Epic's own restricted account (EPIC_USER_R_USERNAME / _PASSWORD); the test fails with the missing variable named.
- * Not the nightly regression's REG_RESTRICTED_* account: the nightly uses that one only when its own run created the ILM user, and every
- * sign-in here created it again, so the next nightly skipped 27 tests (2026-12-01).
+ * The personas' own account (EPIC_USER_P_USERNAME / _PASSWORD); the test fails with the missing variable named.
+ * The personas re-role it, so it must be shared with nobody: not the nightly regression's REG_RESTRICTED_* account (the nightly uses it only
+ * when its own run created the ILM user, and every sign-in here created it again: 27 tests skipped, 2026-12-01), and not the Epic accounts
+ * U, V and R, whose roles the ilm#364 tests rely on.
  */
 export function restrictedCredentials(env: NodeJS.ProcessEnv = process.env): { username: string; password: string } {
-    const username = env.EPIC_USER_R_USERNAME?.trim() ?? '';
-    const password = env.EPIC_USER_R_PASSWORD ?? '';
-    const missing = [!username && 'EPIC_USER_R_USERNAME', !password && 'EPIC_USER_R_PASSWORD'].filter(Boolean).join(' and ');
+    const username = env.EPIC_USER_P_USERNAME?.trim() ?? '';
+    const password = env.EPIC_USER_P_PASSWORD ?? '';
+    const missing = [!username && 'EPIC_USER_P_USERNAME', !password && 'EPIC_USER_P_PASSWORD'].filter(Boolean).join(' and ');
     if (missing) throw new Error(`${missing} ${missing.includes(' and ') ? 'are' : 'is'} required: the account the personas of this Epic are assigned to`);
-    if (username.toLowerCase() === (env.REG_RESTRICTED_USERNAME ?? '').trim().toLowerCase()) {
-        throw new Error('EPIC_USER_R_USERNAME is the nightly regression\'s REG_RESTRICTED_USERNAME: the personas need an account of their own');
-    }
+    const taken = ['REG_RESTRICTED_USERNAME', 'EPIC_USER_U_USERNAME', 'EPIC_USER_V_USERNAME', 'EPIC_USER_R_USERNAME', 'SMOKE_USERNAME']
+        .find((name) => (env[name] ?? '').trim().toLowerCase() === username.toLowerCase());
+    if (taken) throw new Error(`EPIC_USER_P_USERNAME is also ${taken}: the personas re-role their account, so it must be theirs alone`);
     return { username, password };
 }
 
