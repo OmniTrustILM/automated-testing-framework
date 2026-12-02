@@ -1,9 +1,6 @@
 /**
- * epicVisibility — helpers of the Epic ilm#367 tests: the personas (a role with the permissions of one scenario, assigned to the
- * dedicated restricted account), certificates with owner and groups, the allowed-actions request.
- * WHY: every scenario needs another set of grants on the same account; the role is made, assigned and waited for here, and the account's own
- * roles are put back after each test, before the test's roles are deleted.
- * HOW: the restricted account's context renews its token like the Epic accounts' ones; every object goes into the test's Cleanup.
+ * epicVisibility — helpers of the Epic ilm#367 tests: personas (a role with one scenario's grants on the account P), objects with owner and groups, signing profiles.
+ * Every object goes into the test's Cleanup; the account's own roles are put back after each test.
  */
 
 import { APIRequestContext } from '@playwright/test';
@@ -11,16 +8,16 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { TestEnv } from './env';
-import { openAuthenticatedApiContext } from './auth/apiContext';
-import { RENEW_MARGIN_MS, renewingContext } from './auth/renewingContext';
 import { requiredCustomAttributes } from './regression/customAttributes';
-import { PermissionDocument, permissionBody } from './regression/rbac/authApi';
-import { Profile, parseProfile } from './regression/rbac/identities';
+import { PermissionDocument, permissionBody, userRoleUuids } from './regression/rbac/authApi';
+import { Profile, readProfile } from './regression/rbac/identities';
 import { certificate, Identity } from './regression/inventory/importFixtures';
 import * as forge from 'node-forge';
-import { newKeyMaterial, newKeyPair, sha256Hex } from './regression/pkiBuilders';
+import { newKeyMaterial, sha256Fingerprint } from './regression/pkiBuilders';
+import { TIMESTAMP_REQUEST } from './epicDelegation';
+import { waitForSecretState } from './regression/platform/secretsAndVaults';
 import { signingOperationAttributes } from './timestamping/provision/attributes';
-import { Cleanup, Json, createSoftwareTokenProfile, send, sendOk, upload, uploadAndFind, waitForCertificate, waitUntil } from './epicOwnership';
+import { Cleanup, Json, accountCredentials, apiAs, createSoftwareTokenProfile, send, sendOk, upload, uploadAndFind, waitForCertificate, waitUntil } from './epicOwnership';
 import { SOFT_PROVIDER, schemaRequestAttribute } from './regression/protocols/protocolCa';
 import { ApiAnswer } from './regression/apiReads';
 import { createRaProfile, deleteRaProfile } from './raProfileUtils';
@@ -29,31 +26,17 @@ import { readSmokeState } from './smokeState';
 export type Keys = ReturnType<typeof newKeyMaterial>;
 export { newKeyMaterial };
 
-/**
- * The personas' own account (EPIC_USER_P_USERNAME / _PASSWORD); the test fails with the missing variable named.
- * The personas re-role it, so it must be shared with nobody: not the nightly regression's REG_RESTRICTED_* account (the nightly uses it only
- * when its own run created the ILM user, and every sign-in here created it again: 27 tests skipped, 2026-12-01), and not the Epic accounts
- * U, V and R, whose roles the ilm#364 tests rely on.
- */
-export function restrictedCredentials(env: NodeJS.ProcessEnv = process.env): { username: string; password: string } {
-    const username = env.EPIC_USER_P_USERNAME?.trim() ?? '';
-    const password = env.EPIC_USER_P_PASSWORD ?? '';
-    const missing = [!username && 'EPIC_USER_P_USERNAME', !password && 'EPIC_USER_P_PASSWORD'].filter(Boolean).join(' and ');
-    if (missing) throw new Error(`${missing} ${missing.includes(' and ') ? 'are' : 'is'} required: the account the personas of this Epic are assigned to`);
-    const taken = ['REG_RESTRICTED_USERNAME', 'EPIC_USER_U_USERNAME', 'EPIC_USER_V_USERNAME', 'EPIC_USER_R_USERNAME', 'SMOKE_USERNAME']
-        .find((name) => (env[name] ?? '').trim().toLowerCase() === username.toLowerCase());
-    if (taken) throw new Error(`EPIC_USER_P_USERNAME is also ${taken}: the personas re-role their account, so it must be theirs alone`);
-    return { username, password };
-}
-
-/** An API context that acts as the restricted account and renews its token; `grant` must stay open while it is used. */
-export function restrictedApi(grant: APIRequestContext, env: TestEnv): APIRequestContext {
-    const credentials = restrictedCredentials();
-    return renewingContext(() => openAuthenticatedApiContext(grant, { ...env, ...credentials }, { minLifetimeMs: RENEW_MARGIN_MS }));
-}
-
-export async function readProfileOf(api: APIRequestContext): Promise<Profile> {
-    return parseProfile((await sendOk(api, 'GET', '/api/v1/auth/profile')).json);
+/** The personas re-role the account P, so it must be nobody else's: not the nightly regression's restricted account, the Epic accounts U, V, R or the smoke user. */
+export function checkPersonaAccount(env: TestEnv, vars: NodeJS.ProcessEnv = process.env): string {
+    const { username } = accountCredentials(env, 'P');
+    const others: Array<[string, string | undefined]> = [
+        ['REG_RESTRICTED_USERNAME', vars.REG_RESTRICTED_USERNAME],
+        ...(['U', 'V', 'R'] as const).map((a): [string, string | undefined] => [`EPIC_USER_${a}_USERNAME`, env.epicUsers?.[a]?.username]),
+        ['SMOKE_USERNAME', env.username],
+    ];
+    const taken = others.find(([, other]) => (other ?? '').trim().toLowerCase() === username.trim().toLowerCase());
+    if (taken) throw new Error(`EPIC_USER_P_USERNAME is also ${taken[0]}: the personas re-role their account, so it must be theirs alone`);
+    return username;
 }
 
 export interface Named { uuid: string; name: string }
@@ -82,6 +65,15 @@ function reflects(profile: Profile, roleUuids: string[], doc: PermissionDocument
 
 const RESTORE_ATTEMPTS = 3;
 
+function isAlive(pid: number): boolean {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'EPERM';
+    }
+}
+
 /**
  * The restricted account, whose roles a test replaces with its persona's and puts back afterwards.
  * The account's own roles are written to a file before the first change and the file is removed only when the restore is confirmed (the profile
@@ -92,7 +84,7 @@ export class Persona {
     private original: string[] | undefined;
     readonly api: APIRequestContext;
 
-    private constructor(private readonly admin: APIRequestContext, readonly userUuid: string, api: APIRequestContext, private readonly created: boolean) {
+    private constructor(private readonly admin: APIRequestContext, readonly userUuid: string, api: APIRequestContext) {
         this.api = api;
     }
 
@@ -100,12 +92,12 @@ export class Persona {
         return path.join(os.tmpdir(), `epic-persona-original-${this.userUuid}.json`);
     }
 
-    /** The account's ILM user: the one that exists, or a new enabled one that `dispose` removes (the regression suite removes its own the same way). */
+    /** The account's ILM user: the one that exists, or a new enabled one that stays (the sign-in of the account needs it). */
     static async open(admin: APIRequestContext, grant: APIRequestContext, env: TestEnv): Promise<Persona> {
-        const { username } = restrictedCredentials();
+        const username = checkPersonaAccount(env);
         const existing = ((await sendOk(admin, 'GET', '/api/v1/users')).json as Json[]).find((u) => String(u.username).toLowerCase() === username.toLowerCase());
         if (existing) {
-            const persona = new Persona(admin, String(existing.uuid), restrictedApi(grant, env), false);
+            const persona = new Persona(admin, String(existing.uuid), apiAs(grant, env, 'P'));
             await persona.finishUnconfirmedRestore();
             return persona;
         }
@@ -114,23 +106,29 @@ export class Persona {
             description: 'Epic test account of the personas', groupUuids: [],
             customAttributes: await requiredCustomAttributes(admin, 'users', username),
         });
-        return new Persona(admin, String((created.json as Json).uuid), restrictedApi(grant, env), true);
+        return new Persona(admin, String((created.json as Json).uuid), apiAs(grant, env, 'P'));
     }
 
-    /** A restore of an earlier test or worker that could not be confirmed: its file holds the account's own roles, which are put back before anything reads the account as a baseline. */
+    /**
+     * A restore of an earlier test or worker that could not be confirmed: its file holds the account's own roles, which are put back before anything
+     * reads the account as a baseline. A file of a process that is still alive means two workers use the account: the test fails instead.
+     */
     private async finishUnconfirmedRestore(): Promise<void> {
         if (!fs.existsSync(this.pendingFile)) return;
-        this.original = JSON.parse(fs.readFileSync(this.pendingFile, 'utf8')) as string[];
+        const pending = JSON.parse(fs.readFileSync(this.pendingFile, 'utf8')) as { pid: number; roles: string[] };
+        if (pending.pid !== process.pid && isAlive(pending.pid)) {
+            throw new Error(`The personas' account is in use by the running process ${pending.pid}: files that use Persona run with one worker`);
+        }
+        this.original = pending.roles;
         await this.restore();
     }
 
-    /** Removes the user `open` made; roles are put back first. */
+    /** Puts the account's roles back; the account and its ILM user stay. */
     async dispose(): Promise<void> {
         try {
             await this.restore();
         } finally {
             await this.api.dispose();
-            if (this.created) await sendOk(this.admin, 'DELETE', `/api/v1/users/${this.userUuid}`);
         }
     }
 
@@ -143,7 +141,7 @@ export class Persona {
         }
         let last: Profile | undefined;
         await waitUntil(async () => {
-            last = await readProfileOf(this.api);
+            last = await readProfile(this.api);
             return reflects(last, roleUuids, doc);
         }, `the profile of the restricted account reflects its roles ${roleUuids.join(', ') || '(none)'}`, timeoutMs);
         return last as Profile;
@@ -152,8 +150,8 @@ export class Persona {
     /** The account's own roles, read once before the first change and kept until `restore` has confirmed them again. */
     private async remember(): Promise<void> {
         if (this.original !== undefined) return;
-        this.original = ((await sendOk(this.admin, 'GET', `/api/v1/users/${this.userUuid}/roles`)).json as Json[]).map((r) => String(r.uuid));
-        fs.writeFileSync(this.pendingFile, JSON.stringify(this.original));
+        this.original = await userRoleUuids(this.admin, this.userUuid);
+        fs.writeFileSync(this.pendingFile, JSON.stringify({ pid: process.pid, roles: this.original }));
     }
 
     /** Makes the role of the document the account's only role and waits until its profile reflects it; returns that profile. */
@@ -247,12 +245,9 @@ export async function createSecret(
     });
     const uuid = String((created.json as Json).uuid);
     cleanup.add('secret', name, () => sendOk(admin, 'DELETE', `/api/v1/secrets/${uuid}?deleteInVaults=true`));
-    await waitUntil(async () => {
-        const detail = (await sendOk(admin, 'GET', `/api/v1/secrets/${uuid}`)).json as Json;
-        if (String(detail.state).toLowerCase() === 'failed') throw new Error(`The secret ${name} is failed`);
-        if (String(detail.state).toLowerCase() === 'active' && detail.enabled !== true) await sendOk(admin, 'PATCH', `/api/v1/secrets/${uuid}/enable`);
-        return String(detail.state).toLowerCase() === 'active' && detail.enabled === true;
-    }, `the secret ${name} is active and enabled`, 60_000);
+    await waitForSecretState(admin, uuid, 'active');
+    await sendOk(admin, 'PATCH', `/api/v1/secrets/${uuid}/enable`);
+    await waitUntil(async () => ((await sendOk(admin, 'GET', `/api/v1/secrets/${uuid}`)).json as Json).enabled === true, `the secret ${name} is enabled`, 60_000);
     // Core returns before it reads the owner when the groups sent equal the stored ones, so groups are sent only when there are some
     await sendOk(admin, 'PATCH', `/api/v1/secrets/${uuid}`, { ownerUuid: opts.ownerUuid ?? '', ...(opts.groups?.length ? { groupUuids: opts.groups } : {}) });
     const stored = (await sendOk(admin, 'GET', `/api/v1/secrets/${uuid}`)).json as Json;
@@ -313,26 +308,8 @@ export async function createRaProfileOfSetup(
     return { ...profile, authorityUuid: authority };
 }
 
-const derFingerprint = (cert: forge.pki.Certificate): string => sha256Hex(Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), 'binary'));
-
-/** A self-signed CA certificate of a throwaway key: the root the signing certificate chains to. */
-function rootCertificate(commonName: string): { cert: forge.pki.Certificate; privateKey: forge.pki.rsa.PrivateKey } {
-    const keys = newKeyPair();
-    const cert = forge.pki.createCertificate();
-    cert.publicKey = keys.publicKey;
-    cert.serialNumber = `01${forge.util.bytesToHex(forge.random.getBytesSync(15))}`;
-    cert.validity.notBefore = new Date(Date.now() - 60_000);
-    cert.validity.notAfter = new Date(Date.now() + 30 * 86_400_000);
-    const subject = [{ name: 'commonName', value: commonName }];
-    cert.setSubject(subject);
-    cert.setIssuer(subject);
-    cert.setExtensions([{ name: 'basicConstraints', cA: true, critical: true }, { name: 'keyUsage', keyCertSign: true, cRLSign: true, critical: true }]);
-    cert.sign(keys.privateKey, forge.md.sha256.create());
-    return { cert, privateKey: keys.privateKey };
-}
-
 /** A certificate for the public key of a key on a token, issued by the root, with the signing key usage and the time-stamping extended key usage; so Core links it to that key. */
-function certificateForKey(spkiBase64: string, commonName: string, root: { cert: forge.pki.Certificate; privateKey: forge.pki.rsa.PrivateKey }): forge.pki.Certificate {
+function certificateForKey(spkiBase64: string, commonName: string, root: Identity): forge.pki.Certificate {
     const cert = forge.pki.createCertificate();
     cert.publicKey = forge.pki.publicKeyFromAsn1(forge.asn1.fromDer(Buffer.from(spkiBase64, 'base64').toString('binary')));
     cert.serialNumber = `01${forge.util.bytesToHex(forge.random.getBytesSync(15))}`;
@@ -344,7 +321,7 @@ function certificateForKey(spkiBase64: string, commonName: string, root: { cert:
         { name: 'keyUsage', digitalSignature: true, nonRepudiation: true, critical: true },
         { name: 'extKeyUsage', timeStamping: true, critical: true },
     ]);
-    cert.sign(root.privateKey, forge.md.sha256.create());
+    cert.sign(root.keys.privateKey, forge.md.sha256.create());
     return cert;
 }
 
@@ -359,9 +336,9 @@ export async function createSigningProfile(admin: APIRequestContext, cleanup: Cl
     const items = ((await sendOk(admin, 'GET', `/api/v1/keys/${key.uuid}`)).json as Json).items as Json[];
     const publicItem = items.find((i) => String(i.type).toLowerCase().startsWith('public'));
     if (!publicItem?.keyData) throw new Error(`The key ${name} has no public key data`);
-    const root = rootCertificate(`${name}-root`);
+    const root = certificate(`${name}-root`, { ca: true });
     const leaf = certificateForKey(String(publicItem.keyData), `${name}.example.com`, root);
-    const [leafFingerprint, rootFingerprint] = [derFingerprint(leaf), derFingerprint(root.cert)];
+    const [leafFingerprint, rootFingerprint] = [sha256Fingerprint(leaf), root.fingerprint];
     // the signing certificate goes first when the cleanup removes them
     for (const fingerprint of [leafFingerprint, rootFingerprint]) {
         cleanup.certificate(fingerprint);
@@ -425,25 +402,6 @@ export async function deleteSigningProfile(admin: APIRequestContext, uuid: strin
 
 export interface SigningRecordRef { uuid: string; name: string; signingProfileUuid: string; releaseSigningProfile: () => Promise<void> }
 
-/** The DER of a timestamp request for the SHA-256 of `content`, with certReq, as `openssl ts -query` writes it (the pod may have no openssl). */
-function timestampQuery(content: string): Buffer {
-    const { asn1 } = forge;
-    const sequence = (children: forge.asn1.Asn1[]) => asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, children);
-    const hash = forge.md.sha256.create().update(content).digest().getBytes();
-    const request = sequence([
-        asn1.create(asn1.Class.UNIVERSAL, asn1.Type.INTEGER, false, asn1.integerToDer(1).getBytes()),
-        sequence([
-            sequence([
-                asn1.create(asn1.Class.UNIVERSAL, asn1.Type.OID, false, asn1.oidToDer('2.16.840.1.101.3.4.2.1').getBytes()),
-                asn1.create(asn1.Class.UNIVERSAL, asn1.Type.NULL, false, ''),
-            ]),
-            asn1.create(asn1.Class.UNIVERSAL, asn1.Type.OCTETSTRING, false, hash),
-        ]),
-        asn1.create(asn1.Class.UNIVERSAL, asn1.Type.BOOLEAN, false, String.fromCharCode(0xff)),
-    ]);
-    return Buffer.from(asn1.toDer(request).getBytes(), 'binary');
-}
-
 /**
  * A signing record made the way a client makes it: a timestamp request to a TSP profile whose default signing profile is a new one, with
  * a Basic credential of a new user (no password of its own, an own all-resources role). The record's signing profile is the profile of
@@ -497,7 +455,7 @@ export async function createSigningRecord(admin: APIRequestContext, grant: APIRe
     const answer = await grant.fetch(`/api/v1/protocols/tsp/signingProfiles/${name}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/timestamp-query', Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` },
-        data: timestampQuery(`epic-367 ${name}`),
+        data: TIMESTAMP_REQUEST,
     });
     if (answer.status() !== 200) throw new Error(`The timestamp request answered ${answer.status()}: ${(await answer.text()).slice(0, 300)}`);
     await waitUntil(async () => (await records()).length > 0, `a signing record of ${name}`, 60_000);

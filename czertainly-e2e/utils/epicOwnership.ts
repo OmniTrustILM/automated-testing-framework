@@ -23,7 +23,7 @@ import { deleteCertificate, waitForCertificateState } from './certificateUtils';
 
 const logger = new Logger('EpicOwnership');
 
-export type Account = 'U' | 'V' | 'R';
+export type Account = 'U' | 'V' | 'R' | 'P';
 
 const UPLOAD_EVENT = 'certificate_uploaded';
 

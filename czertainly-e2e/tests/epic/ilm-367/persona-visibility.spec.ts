@@ -1,14 +1,12 @@
 /**
- * persona-visibility — Epic ilm#367: which certificates a group member, an owner or a list-grant holder sees and opens, the allowed actions of an all-resources role with one denied object, what the allowed-actions endpoint reveals to an owner and the menu listings.
- * Every test uses the one restricted account, so they all live in this file: a file runs in one worker, files run in two.
- * WHY: the list filter joins ownership, grants and group access; a group deny removes only the access gained through the group.
- * HOW: the restricted account takes a persona's role per test; objects are made by the administrator and removed by the cleanup.
+ * persona-visibility — Epic ilm#367: what users with only grants, ownership or group access see, open and may do (lists, menu, detail pages).
+ * The tests share one account that takes a persona's role per test: files that use Persona run with one worker.
  */
 
 import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Locator, Page } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
+import { Cleanup, Json, adminApi, createGroup, envFor, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
 import { assertToast, dismissToasts } from '../../../pages/ui/toast';
 import { watchApiCall } from '../../../pages/ui/waitForResponse';
 import { expectDisabledWithPermissionTooltip, expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
@@ -25,11 +23,12 @@ import { DiscoveryPage } from '../../../pages/DiscoveryPage';
 import { deleteCertificate } from '../../../utils/certificateUtils';
 import { deleteDiscovery, listNewlyDiscoveredInventoryUuids, waitForDiscoveryCompletion } from '../../../utils/discoveryUtils';
 import { PermissionDocument } from '../../../utils/regression/rbac/authApi';
+import { readProfile } from '../../../utils/regression/rbac/identities';
 import { pollUntil } from '../../../utils/regression/wait';
 import { readSmokeState } from '../../../utils/smokeState';
 import { KeystoreLocation, createKeystoreEntity, createKeystoreLocation, L1_PATH, L2_PATH, locationsOf, pushCertificate, removeCertificate, removeFromLocations } from '../../../utils/keystoreEntity';
 import {
-    Persona, actionsByObject, createRaProfileOfSetup, createRole, restrictedCredentials, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, readProfileOf, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, deleteSigningProfile, createSigningRecord,
+    Persona, actionsByObject, createRaProfileOfSetup, createRole, allowedActions, createSecret, createVaultProfile, listedCertificates, newKeyMaterial, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, deleteSigningProfile, createSigningRecord,
 } from '../../../utils/epicVisibility';
 
 // the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
@@ -263,7 +262,7 @@ async function expectListings(row: Row): Promise<void> {
     await test.step(row.persona, async () => {
         if (row.doc) await persona.become(cleanup, `${run}-s1-${row.persona.toLowerCase()}`, row.doc);
         else await persona.becomeRoleless();
-        const listings = async () => (await readProfileOf(persona.api)).allowedListings;
+        const listings = async () => (await readProfile(persona.api)).allowedListings;
         const wanted = (l: string[]) => RESOURCES.every((r) => l.includes(r) === !!row.shown[r]);
         const got = await pollUntil(listings, wanted, { timeoutMs: 45_000, intervalMs: 1_500, onTimeout: 'return' });
         for (const always of ['dashboard', 'approvals']) expect(got, `${row.persona}: ${always} is listed`).toContain(always);
@@ -384,7 +383,7 @@ test.describe('allowed-actions match the endpoints', () => {
             const secret = await createSecret(admin, cleanup, vault, `${run}-s10-secret-${index}`, { ownerUuid: row.owner });
             const keyUuid = await getCertificateKeyUuid(admin, certificate.uuid);
             if (keyUuid) cleanup.key(keyUuid);
-            await sendDisable(admin, secret.uuid);
+            await sendOk(admin, 'PATCH', `/api/v1/secrets/${secret.uuid}/disable`);
             if (row.api === persona.api) {
                 if (row.doc) await persona.become(cleanup, `${run}-s10-role-${index}`, row.doc);
                 else await persona.becomeRoleless();
@@ -539,9 +538,7 @@ test.describe('read-only user, detail pages', () => {
             ],
         });
 
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         const main = page.locator('main');
         const expectDisabled = async (page_: string, testIds: string[]) => {
             for (const testId of testIds) {
@@ -594,9 +591,7 @@ test.describe('allowed-actions request fails', () => {
             await expect(main.getByTestId('edit-button'), 'the page loads').toBeVisible();
         };
 
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         await openDetail();
         for (const testId of ['edit-button', 'delete-button', 'disable-button']) {
             await expect(main.getByTestId(testId).first(), `read-only user: ${testId} is disabled from the profile`).toBeDisabled();
@@ -630,9 +625,7 @@ test.describe('certificate without a location permission', () => {
             if (new URL(request.url()).pathname.includes('/locations')) locationRequests.push(request.url());
         });
 
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(page.getByRole('tab', { name: 'Details', exact: true }), 'the certificate page is shown').toBeVisible();
         await expect(page.getByRole('tab', { name: 'History', exact: true }), 'the other tabs are shown').toBeVisible();
@@ -657,9 +650,7 @@ test.describe('owner, detail page', () => {
         expect([...reported].sort(), 'the owner keeps exactly detail, update, archive and comment').toEqual(['archive', 'comment', 'detail', 'update']);
         expect(reported, 'the owner may not delete').not.toContain('delete');
 
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         const main = page.locator('main');
         await expect(main.getByTestId('archive-button'), 'Archive is enabled: the owner may archive').toBeEnabled();
@@ -717,9 +708,7 @@ test.describe('enabled controls end in no refusal', () => {
         };
 
         await persona.becomeRoleless();
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(main.getByTestId('archive-button'), 'the certificate page is shown to its owner').toBeEnabled();
         await useEnabledControls('P-owner, C-own');
@@ -762,9 +751,7 @@ test.describe('grant on one object, detail page', () => {
             ],
         });
 
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         await expect(page.getByTestId('sidebar-profiles-raprofiles'), 'RA Profiles is in the menu').toBeAttached();
 
         const raProfilePage = new RaProfilePage(page);
@@ -796,15 +783,9 @@ test.describe('owner and group member, secret and key detail', () => {
             await page.goto(detailUrl);
             await expect(main.getByText(/access denied/i).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
         };
-        const signIn = async () => {
-            await page.context().clearCookies();
-            const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-            await login.goto();
-            await login.login();
-        };
 
         await persona.becomeRoleless();
-        await signIn();
+        await signInAsPersona(page);
         await expectListedButDenied('/administrator/#/secrets', `/administrator/#/secrets/detail/${ownSecret.uuid}`, ownSecret.name, 'the owner');
 
         await persona.restore();
@@ -812,7 +793,7 @@ test.describe('owner and group member, secret and key detail', () => {
             allowAllResources: false,
             resources: [{ name: 'groups', actions: [], objects: [groupSecret, groupKey].map((g) => ({ uuid: g.uuid, name: g.name, allow: ['members'], deny: [] })) }],
         });
-        await signIn();
+        await signInAsPersona(page);
         await expectListedButDenied('/administrator/#/secrets', `/administrator/#/secrets/detail/${groupedSecret.uuid}`, groupedSecret.name, 'the group member');
         await expectListedButDenied('/administrator/#/keys', `/administrator/#/keys/detail/${key.uuid}`, key.name, 'the group member');
     });
@@ -833,7 +814,7 @@ const hasNoValueList = (field: SearchField | undefined): boolean =>
 
 async function signInAsPersona(page: Page): Promise<void> {
     await page.context().clearCookies();
-    const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+    const login = new LoginPage(page, envFor(env, 'P'));
     await login.goto();
     await login.login();
 }
@@ -854,7 +835,7 @@ test.describe('menu and list pages of restricted users', () => {
         }
 
         await sendOk(admin, 'PATCH', `/api/v1/secrets/${ownSecret.uuid}`, { ownerUuid: persona.userUuid });
-        await waitUntil(async () => (await readProfileOf(persona.api)).allowedListings.includes('secrets'), 'the profile of P-owner lists secrets');
+        await waitUntil(async () => (await readProfile(persona.api)).allowedListings.includes('secrets'), 'the profile of P-owner lists secrets');
         await signInAsPersona(page);
         await expect(sidebar.getByTestId('sidebar-secrets'), 'P-owner: Secrets is in the menu').toBeAttached();
         for (const entry of ['sidebar-certificates', 'sidebar-keys']) {
@@ -984,11 +965,6 @@ test.describe('list pages follow the permission', () => {
         await expect(page.getByRole('tooltip'), 'administrator: Delete shows its title on hover').toContainText(/delete/i);
     });
 });
-
-async function sendDisable(api: APIRequestContext, secretUuid: string): Promise<void> {
-    const answer = await send(api, 'PATCH', `/api/v1/secrets/${secretUuid}/disable`);
-    if (answer.status >= 300) throw new Error(`Disabling the secret answered ${answer.status}: ${answer.text}`);
-}
 
 const CERTIFICATE_PARENTS = [
     { name: 'certificates', actions: ['list', 'detail'] },
@@ -1162,9 +1138,7 @@ test.describe('protocol and time quality detail pages', () => {
             await expect(changing.first(), 'the page is shown').toBeVisible();
         };
 
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         for (const p of pages) {
             await open(p.url);
             for (const testId of p.controls) {
@@ -1210,9 +1184,7 @@ test.describe('protocol and time quality detail pages', () => {
             await page.goto(url);
             await expect(main.getByTestId('cross-circle-button'), 'the page is shown').toBeVisible();
         };
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         await open();
         const expectDeniedFor = async (testIds: string[]) => {
             for (const testId of testIds) {
@@ -1258,9 +1230,7 @@ test.describe('protocol and time quality detail pages', () => {
             await expect(main.locator('tr[data-id="signingProfile"]'), 'the record is shown to the user, with its signing profile').toContainText(name);
         };
 
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         await open();
         await expectDisabledWithPermissionTooltip(page, remove, 'P-ro, signing record: Delete');
 
@@ -1300,9 +1270,7 @@ test.describe('protocol and time quality detail pages', () => {
         };
 
         await page.context().clearCookies();
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         await open();
         await expectDisabledWithPermissionTooltip(page, trash, 'P-ro, discovery: Delete');
 
@@ -1326,9 +1294,7 @@ test.describe('key import', () => {
             await expect(add, 'the Keys list is shown').toBeVisible();
         };
 
-        const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
-        await login.goto();
-        await login.login();
+        await signInAsPersona(page);
         await openKeys();
         await expectDisabledWithPermissionTooltip(page, add, 'P-ro: Add key (the way to import key material)');
 

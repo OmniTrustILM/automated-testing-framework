@@ -1,16 +1,15 @@
 /**
  * exclusive — Epic ilm#367: the platform's Appearance settings keep working for the administrator and are disabled for a read-only user.
- * WHY: gating controls by the allowed-actions answer must not take an already permission-checked control from a user who may use it.
- * HOW: the Appearance form is opened, never saved (branding is global); the restricted account takes a read-only settings role.
+ * The Appearance form is opened, never saved (branding is global); the account takes a read-only settings role: files that use Persona run with one worker.
  */
 
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, adminApi } from '../../../utils/epicOwnership';
+import { Cleanup, adminApi, envFor } from '../../../utils/epicOwnership';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
-import { Persona, restrictedCredentials } from '../../../utils/epicVisibility';
+import { Persona } from '../../../utils/epicVisibility';
 
 test.describe.configure({ mode: 'serial', timeout: 300_000 });
 
@@ -59,7 +58,7 @@ test('S24: the Appearance form is editable for the administrator and disabled fo
     await page.reload();
 
     await page.context().clearCookies();
-    const login = new LoginPage(page, { ...env, ...restrictedCredentials() });
+    const login = new LoginPage(page, envFor(env, 'P'));
     await login.goto();
     await login.login();
     await page.goto('/administrator/#/settings');

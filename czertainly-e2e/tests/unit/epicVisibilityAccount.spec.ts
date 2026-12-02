@@ -1,29 +1,30 @@
 /**
- * epicVisibilityAccount — unit tests of restrictedCredentials() in utils/epicVisibility.ts: the ilm#367 personas use their own account
- * (EPIC_USER_P_*), never one another suite relies on (the nightly's REG_RESTRICTED_*, the Epic accounts U, V, R, the smoke user).
+ * epicVisibilityAccount — unit tests of checkPersonaAccount() in utils/epicVisibility.ts: the ilm#367 personas use their own account P,
+ * never one another suite relies on (the nightly's restricted account, the Epic accounts U, V, R, the smoke user).
  */
 import { expect, test } from '@playwright/test';
-import { restrictedCredentials } from '../../utils/epicVisibility';
+import { TestEnv } from '../../utils/env';
+import { checkPersonaAccount } from '../../utils/epicVisibility';
 
-const OTHERS = {
-    REG_RESTRICTED_USERNAME: 'reg-user', REG_RESTRICTED_PASSWORD: 'q', EPIC_USER_U_USERNAME: 'u-user', EPIC_USER_V_USERNAME: 'v-user',
-    EPIC_USER_R_USERNAME: 'r-user', EPIC_USER_R_PASSWORD: 'r', SMOKE_USERNAME: 'admin-user',
-};
+const OTHERS = { REG_RESTRICTED_USERNAME: 'reg-user' };
+const user = (username: string) => ({ username, password: 'x' });
+const envOf = (p?: string): TestEnv => ({
+    username: 'admin-user', password: 'x',
+    epicUsers: { U: user('u-user'), V: user('v-user'), R: user('r-user'), ...(p ? { P: user(p) } : {}) },
+} as unknown as TestEnv);
 
-test.describe('restrictedCredentials', () => {
+test.describe('checkPersonaAccount', () => {
     test('reads the persona account', () => {
-        expect(restrictedCredentials({ ...OTHERS, EPIC_USER_P_USERNAME: ' p-user ', EPIC_USER_P_PASSWORD: 'p' })).toEqual({ username: 'p-user', password: 'p' });
+        expect(checkPersonaAccount(envOf('p-user'), OTHERS)).toBe('p-user');
     });
 
     test('names what is missing and never falls back to another account', () => {
-        expect(() => restrictedCredentials(OTHERS)).toThrow('EPIC_USER_P_USERNAME and EPIC_USER_P_PASSWORD are required');
-        expect(() => restrictedCredentials({ ...OTHERS, EPIC_USER_P_USERNAME: 'p-user' })).toThrow('EPIC_USER_P_PASSWORD is required');
+        expect(() => checkPersonaAccount(envOf(), OTHERS)).toThrow('Missing EPIC_USER_P_USERNAME');
     });
 
-    for (const [name, value] of Object.entries(OTHERS).filter(([k]) => k.endsWith('_USERNAME'))) {
+    for (const [name, value] of [['REG_RESTRICTED_USERNAME', 'reg-user'], ['EPIC_USER_U_USERNAME', 'u-user'], ['EPIC_USER_V_USERNAME', 'v-user'], ['EPIC_USER_R_USERNAME', 'r-user'], ['SMOKE_USERNAME', 'admin-user']]) {
         test(`refuses an account that is also ${name}`, () => {
-            expect(() => restrictedCredentials({ ...OTHERS, EPIC_USER_P_USERNAME: value.toUpperCase(), EPIC_USER_P_PASSWORD: 'p' }))
-                .toThrow(`EPIC_USER_P_USERNAME is also ${name}`);
+            expect(() => checkPersonaAccount(envOf(value.toUpperCase()), OTHERS)).toThrow(`EPIC_USER_P_USERNAME is also ${name}`);
         });
     }
 });
