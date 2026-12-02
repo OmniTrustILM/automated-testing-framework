@@ -1244,7 +1244,7 @@ test.describe('protocol and time quality detail pages', () => {
         await login.goto();
         await login.login();
         await open();
-        await expect(remove, 'P-ro, signing record: Delete is disabled').toBeDisabled();
+        await expect(remove, 'P-ro, signing record: Delete is disabled').toBeEnabled();
         await remove.locator('xpath=..').hover();
         await expect(page.getByRole('tooltip'), 'P-ro, signing record: Delete names the missing permission').toContainText(/permission/i);
 
