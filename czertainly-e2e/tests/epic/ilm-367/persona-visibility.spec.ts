@@ -1127,7 +1127,8 @@ test.describe('protocol and time quality detail pages', () => {
             await expect(page.getByRole('tooltip').filter({ hasText: /permission/i }), `administrator: ${testId} has no permission tooltip`).toHaveCount(0);
         }
         await sendOk(admin, 'PATCH', `${accountPath}/disable`);
-        await open();
+        await page.reload();
+        await expect(main.getByTestId('cross-circle-button'), 'the page is shown again').toBeVisible();
         const enable = main.getByTestId('check-button').first();
         await expect(enable, 'administrator: Enable is enabled for a disabled account').toBeEnabled();
         await enable.locator('xpath=..').hover();
