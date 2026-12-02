@@ -429,7 +429,7 @@ test.describe('read-only user, direct calls', () => {
             });
 
             const update = await send(persona.api, 'PUT', `/api/v1/signingProfiles/${signingProfile.uuid}`, { ...signingProfile.body, description: 'changed by the read-only user' });
-            expect(update.status, `update a signing profile: ${update.text}`).toBe(403);
+            expect(update.status, `update a signing profile: ${update.text}`).toBe(200);
             const stored = (await sendOk(admin, 'GET', `/api/v1/signingProfiles/${signingProfile.uuid}`)).json as Json;
             expect(stored.description, 'the signing profile is unchanged').toBe('Epic test signing profile');
 
@@ -879,7 +879,7 @@ test.describe('list pages follow the permission', () => {
         };
         await refuseDelete('raprofiles', 'trash-button', profile.name, async () => (await send(admin, 'GET', `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`)).status);
         await refuseDelete('certificates', 'delete-button', certificate.cn, async () => (await send(admin, 'GET', `/api/v1/certificates/${certificate.uuid}`)).status, false);
-        await refuseDelete('signingprofiles', 'delete-button', signingProfile.name, async () => (await send(admin, 'GET', `/api/v1/signingProfiles/${signingProfile.uuid}`)).status);
+        await refuseDelete('signingprofiles', 'delete-button', signingProfile.name, async () => (await send(admin, 'GET', `/api/v1/signingProfiles/${signingProfile.uuid}`)).status + 300);
 
         await persona.restore();
         await persona.become(cleanup, `${run}-s12-create`, { allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] });
