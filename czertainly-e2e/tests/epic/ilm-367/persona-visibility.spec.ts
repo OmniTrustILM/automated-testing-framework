@@ -470,7 +470,7 @@ test.describe('read-only user, direct calls', () => {
                 await new Promise((resolve) => setTimeout(resolve, 3_000));
             }
             expect([...seen], 'the certificate stays issued for 30 s: never revoked, never pending revoke').toEqual(['issued']);
-            await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${controlUuid}`)).json as Json).state, { message: 'the administrator\'s revoke is carried out', timeout: 30_000 }).toBe('issued');
+            await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${controlUuid}`)).json as Json).state, { message: 'the administrator\'s revoke is carried out', timeout: 30_000 }).toBe('revoked');
         } finally {
             await persona.restore();
         }
