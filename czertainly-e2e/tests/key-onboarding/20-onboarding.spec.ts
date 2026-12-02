@@ -13,7 +13,7 @@ test.describe.serial('Onboarding key pairs from a token', devTests(), () => {
   let results: OnboardingResult[];
   let chosenEcName: string;
 
-  test('onboards the selected pairs under their names and refuses a pair without a public key', devTests(), async ({ admin, provisioned }, testInfo) => {
+  test('onboards the selected keys under their names, a private key without its public key included', devTests(), async ({ admin, provisioned }, testInfo) => {
     const keys = await admin.allTokenKeys(provisioned.token.uuid, provisioned.tokenProfile.uuid);
     const costCenter = await admin.keyCustomAttribute(COST_CENTER.attribute, (uuid) =>
       recordCreated('customAttributes', { uuid, name: COST_CENTER.attribute }, { spec: ledgerSpec(testInfo), note: 'own custom attribute on keys (not required)' }),
@@ -32,23 +32,25 @@ test.describe.serial('Onboarding key pairs from a token', devTests(), () => {
         [requestAttribute(costCenter, [{ data: COST_CENTER.value }])],
       )
     ).results;
-    for (const result of results) {
-      if (result.outcome === 'onboarded') {
-        const key = onboardedKey(result);
-        recordCreated('keys', key, {
-          spec: ledgerSpec(testInfo),
-          note: 'onboarded token key',
-          parents: { token: provisioned.token.uuid, tokenProfile: provisioned.tokenProfile.uuid },
-        });
-        // The signing rows name the private item: the guard lets them through only for an item with its own line.
-        recordOwnKeyItems(await admin.get<KeyDetail>(`/v1/keys/${key.uuid}`), ledgerSpec(testInfo), 'item of an onboarded token key');
-      }
+    const onboarded = results.filter((result) => result.outcome === 'onboarded').map(onboardedKey);
+    for (const key of onboarded) {
+      recordCreated('keys', key, {
+        spec: ledgerSpec(testInfo),
+        note: 'onboarded token key',
+        parents: { token: provisioned.token.uuid, tokenProfile: provisioned.tokenProfile.uuid },
+      });
+    }
+    for (const key of onboarded) {
+      // The signing rows name the private item: the guard lets them through only for an item with its own line.
+      recordOwnKeyItems(await admin.get<KeyDetail>(`/v1/keys/${key.uuid}`), ledgerSpec(testInfo), 'item of an onboarded token key');
     }
 
-    expect(results.map((result) => result.outcome)).toEqual(['onboarded', 'onboarded', 'blocked']);
+    expect(results.map((result) => result.outcome)).toEqual(['onboarded', 'onboarded', 'onboarded']);
     expect(onboardedKey(results[0]).name).toBe(provisioned.planted.rsa);
     expect(onboardedKey(results[1]).name).toBe(chosenEcName);
-    expect(results[2]).toMatchObject({ status: 'publicKeyUnavailable', reason: expect.stringContaining('no public key') });
+    expect(onboardedKey(results[2]).name).toBe(provisioned.planted.orphan);
+    const orphan = await admin.get<KeyDetail>(`/v1/keys/${onboardedKey(results[2]).uuid}`);
+    expect(orphan.items.map((item) => item.type)).toEqual(['Private']);
   });
 
   test('records an onboarded key as disabled, not exportable and with the custom attributes sent', devTests(), async ({ admin, provisioned }) => {
