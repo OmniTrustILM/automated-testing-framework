@@ -624,12 +624,14 @@ test.describe('allowed-actions request fails', () => {
         }
         expect(aborted, 'the allowed-actions request was sent and aborted').toBeGreaterThan(0);
 
+        const abortedForReadOnly = aborted;
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
         await openDetail();
         for (const testId of ['edit-button', 'delete-button', 'disable-button']) {
             await expect(ui.control(testId).first(), `administrator: ${testId} is enabled from the profile`).toBeEnabled();
         }
+        expect(aborted, 'the administrator\'s allowed-actions request was sent and aborted too').toBeGreaterThan(abortedForReadOnly);
     });
 });
 
