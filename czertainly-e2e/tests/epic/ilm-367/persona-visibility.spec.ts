@@ -815,7 +815,7 @@ test.describe('enabled controls end in no refusal', () => {
         await expect(ui.control('edit-button'), 'the RA profile page is shown to P-ro').toBeVisible();
         await useEnabledControls('P-ro, RA profile');
 
-        // P-ro has no enabled changing control (S13); a user with update grants has some, and each of them must end in no refusal
+        // P-ro has no enabled changing control (the read-only scenario); a user with update grants has some, and each of them must end in no refusal
         const secondCertificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s14b.example.com`);
         await persona.restore();
         await persona.become(cleanup, `${run}-s14-update-role`, {
