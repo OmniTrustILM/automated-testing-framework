@@ -952,6 +952,7 @@ test.describe('menu and list pages of restricted users', () => {
         const table = new TablePage(page);
         await expect(table.rowWithText(ownSecret.name).first(), 'the list holds S-own').toBeVisible();
         await expect(table.rowWithText(foreignSecret.name), 'the list does not hold the secret of another user').toHaveCount(0);
+        await expect(table.rows, 'the list holds S-own only').toHaveCount(1);
         expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
         await page.waitForLoadState('networkidle');
         const alerts = await table.alerts.allTextContents();
@@ -1108,6 +1109,7 @@ test.describe('list pages follow the permission', () => {
         await expect(adminDelete, 'administrator: Delete is disabled with no row checked').toBeDisabled();
         await adminDelete.locator('xpath=..').hover();
         await expect(table.tooltip, 'administrator: Delete shows its title on hover').toContainText(/delete/i);
+        await expect(table.tooltip, 'administrator: the title is not a missing permission').not.toContainText(/you need the .+ permission/i);
     });
 });
 
