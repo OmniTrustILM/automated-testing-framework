@@ -11,7 +11,8 @@ import { Cleanup, Json, adminApi, createCustomAttribute, issueThroughRaProfile, 
 import { customAttributeRequest } from '../../../utils/regression/customAttributes';
 import { readSmokeState } from '../../../utils/smokeState';
 import { actionsByObject, allowedActions, createRaProfileOfSetup, editRaProfile, createRole, createSecret, createSigningProfile, createVaultProfile } from '../../../utils/epicVisibility';
-import { PermissionPage } from '../../../pages/PermissionPage';
+import { TablePage } from '../../../pages/TablePage';
+import { SecretDetailPage } from '../../../pages/SecretDetailPage';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
@@ -76,16 +77,14 @@ test.describe('administrator, detail pages', () => {
         }
 
         await loginAsSmokeUser(page, env);
-        const ui = new PermissionPage(page);
-        const expectEnabled = async (label: string, testIds: string[]) => {
-            for (const testId of testIds) await expectEnabledWithoutPermissionTooltip(ui.control(testId).first(), `${label}: ${testId}`);
-        };
+        const table = new TablePage(page);
+        const expectEnabled = (label: string, testId: string) => expectEnabledWithoutPermissionTooltip(table.toolbarButton(testId), `${label}: ${testId}`);
 
         // the S12 lists: Add is enabled
         for (const [list, add] of [['certificates', 'add-certificate-button'], ['raprofiles', 'plus-button'], ['signingprofiles', 'create-button'], ['secrets', 'plus-button']]) {
             await page.goto(`/administrator/#/${list}`);
-            await expect(ui.control(add).first(), `${list}: the page is shown`).toBeVisible();
-            await expectEnabled(`${list} list`, [add]);
+            await expect(table.toolbarButton(add), `${list}: the page is shown`).toBeVisible();
+            await expectEnabled(`${list} list`, add);
         }
 
         // with a row checked, Delete is enabled on each list
@@ -94,13 +93,16 @@ test.describe('administrator, detail pages', () => {
             ['signingprofiles', signingProfile.name, 'delete-button'], ['secrets', secret.name, 'delete-button'],
         ]) {
             await page.goto(`/administrator/#/${list}`);
-            await ui.rowCheckbox(name).check();
-            await expectEnabled(`${list} list`, [remove]);
+            await table.rowCheckbox(name).check();
+            await expectEnabled(`${list} list`, remove);
         }
 
-        await page.goto(`/administrator/#/secrets/detail/${secret.uuid}`);
-        await expect(ui.control('pencil-button'), 'the secret page is shown').toBeVisible();
-        await expectEnabled('secret', ['pencil-button', 'trash-button', 'times-button']);
+        const secretPage = new SecretDetailPage(page);
+        await secretPage.goToDetail(secret.uuid);
+        await expect(secretPage.editButton, 'the secret page is shown').toBeVisible();
+        for (const [name, control] of [['pencil-button', secretPage.editButton], ['trash-button', secretPage.deleteButton], ['times-button', secretPage.disableButton]] as const) {
+            await expectEnabledWithoutPermissionTooltip(control, `secret: ${name}`);
+        }
         const reportedForSecret = await reportedFor('secrets', secret.uuid);
         expect(reportedForSecret, 'the secret page is opened for the secret whose actions were asked for').toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
 
