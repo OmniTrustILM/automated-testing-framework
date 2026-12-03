@@ -622,7 +622,7 @@ test.describe('read-only user, keyboard', () => {
         await expect(remove, 'Delete receives focus with Tab').toBeFocused();
         await expect(remove).toHaveAttribute('aria-disabled', 'true');
         await expect(page.getByRole('button', { name: 'Delete', exact: true }), 'Delete has the accessible name "Delete"').toHaveCount(1);
-        await expect(remove).toHaveAccessibleName('Delete');
+        await expect(remove).toHaveAccessibleName('Deletezzz');
         await expect(ui.tooltip().filter({ hasText: /you need the .+ permission/i }), 'the tooltip names the missing permission').toBeVisible();
 
         await page.keyboard.press('Enter');
