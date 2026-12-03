@@ -1415,26 +1415,25 @@ test.describe('protocol and time quality detail pages', () => {
             resources: [{ name: 'discoveries', actions: ['list', 'detail'] }, { name: 'attributes', actions: ['members'] }],
         });
 
-        const ui = new PermissionPage(page);
-        const trash = ui.control('trash-button');
+        const trash = discoveries.deleteButton;
         const open = async () => {
-            await page.goto(`/administrator/#/discoveries/detail/${discoveryUuid}`);
+            await discoveries.goToDetail(discoveryUuid);
             await expect(trash, 'the discovery page is shown').toBeVisible();
-            await expect(ui.heading(name), 'the discovery is shown to the user').toBeVisible();
-            await expect(ui.detailRow('status'), 'the discovery details load').toContainText(/completed/i);
+            await expect(discoveries.heading(name), 'the discovery is shown to the user').toBeVisible();
+            await expect(discoveries.statusRow, 'the discovery details load').toContainText(/completed/i);
         };
 
         await signInAsPersona(page);
         await open();
         await expectDisabledWithPermissionTooltip(trash, 'P-ro, discovery: Delete');
-        await ui.tab('Attributes').click();
-        await expectAttributeEditingUnavailable(ui.row(attribute.name), ui.text(/You need the Update permission/), 'P-ro, discovery');
+        await discoveries.attributesTab.click();
+        await expectAttributeEditingUnavailable(discoveries.attributeRow(attribute.name), discoveries.updatePermissionHint, 'P-ro, discovery');
 
         await signInAsAdministrator(page);
         await open();
         await expectEnabledWithoutPermissionTooltip(trash, 'administrator, discovery: Delete');
-        await ui.tab('Attributes').click();
-        await expectEnabledWithoutPermissionTooltip(ui.row(attribute.name).getByTestId('edit-button'), 'administrator, discovery: custom attribute editing');
+        await discoveries.attributesTab.click();
+        await expectEnabledWithoutPermissionTooltip(discoveries.attributeRow(attribute.name).getByTestId('edit-button'), 'administrator, discovery: custom attribute editing');
     });
 });
 
