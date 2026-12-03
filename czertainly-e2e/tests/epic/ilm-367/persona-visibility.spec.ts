@@ -992,7 +992,7 @@ test.describe('menu and list pages of restricted users', () => {
 
         await addInventoryTextFilter(page, 'Owner', 'equals', persona.username);
         await expect(ui.text(ownSecret.name).first(), 'Owner equals the user name: S-own is listed').toBeVisible();
-        await expect(rows, 'Owner equals the user name: S-own is the only row').toHaveCount(1);
+        await expect(page.locator('main table tbody tr'), 'Owner equals the user name: S-own is the only row').toHaveCount(1);
         await page.getByRole('button', { name: 'Remove badge' }).first().click();
 
         await addInventoryTextFilter(page, 'Owner', 'equals', `${run}-nobody`);
