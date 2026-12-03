@@ -1347,19 +1347,20 @@ test.describe('protocol and time quality detail pages', () => {
             await expect(trash, 'the discovery page is shown').toBeVisible();
             await expect(ui.heading(name), 'the discovery is shown to the user').toBeVisible();
             await expect(ui.detailRow('status'), 'the discovery details load').toContainText(/completed/i);
-            await ui.tab('Attributes').click();
         };
 
         await page.context().clearCookies();
         await signInAsPersona(page);
         await open();
         await expectDisabledWithPermissionTooltip(page, trash, 'P-ro, discovery: Delete');
+        await ui.tab('Attributes').click();
         await expectAttributeEditingUnavailable(ui, attribute.name, 'P-ro, discovery');
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
         await open();
         await expectEnabledWithoutPermissionTooltip(page, trash, 'administrator, discovery: Delete');
+        await ui.tab('Attributes').click();
         await expectEnabledWithoutPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), 'administrator, discovery: custom attribute editing');
     });
 });
