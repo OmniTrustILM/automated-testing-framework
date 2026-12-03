@@ -526,6 +526,7 @@ test.describe('read-only user, direct calls', () => {
                 { reason: 'unspecified', attributes: [] },
             );
             expect(controlRevoke.status, `the administrator revokes a certificate: ${controlRevoke.text}`).toBe(204);
+            await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${controlUuid}`)).json as Json).state, { message: 'the administrator\'s revoke is carried out', timeout: 60_000 }).toBe('revoked');
             const seen = new Set<string>();
             const until = Date.now() + 30_000;
             while (Date.now() < until) {
@@ -534,8 +535,7 @@ test.describe('read-only user, direct calls', () => {
             }
             expect([...seen], 'the certificate stays issued for 30 s: never revoked, never pending revoke').toEqual(['issued']);
             const own = (await sendOk(persona.api, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json;
-            expect(own.state, 'the persona reads its certificate after the window: issued').toBe('issued');
-            await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${controlUuid}`)).json as Json).state, { message: 'the administrator\'s revoke is carried out', timeout: 30_000 }).toBe('revoked');
+            expect(own.state, 'the persona reads its certificate after the administrator\'s revoke was carried out: issued').toBe('issued');
         } finally {
             await persona.restore();
         }
