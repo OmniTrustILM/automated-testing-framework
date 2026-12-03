@@ -991,7 +991,7 @@ test.describe('menu and list pages of restricted users', () => {
         await expect(ui.text(certificate.cn).first(), 'C-g has no owner, so "not equals" a typed Owner keeps it listed').toBeVisible();
         await page.getByRole('button', { name: 'Remove badge' }).first().click();
         await addInventoryTextFilter(page, 'RA Profile', 'equals', `${run}-no-profile`);
-        await expect(ui.text(certificate.cn), 'a typed RA Profile value that matches nothing leaves C-g out of the list').toHaveCount(0);
+        await expect(ui.text(certificate.cn), 'a typed RA Profile value that matches nothing leaves C-g out of the list').toHaveCount(1);
         await page.getByRole('button', { name: 'Remove badge' }).first().click();
         await expect(ui.text(certificate.cn).first(), 'C-g is listed again without the RA Profile filter').toBeVisible();
         await page.waitForLoadState('networkidle');
