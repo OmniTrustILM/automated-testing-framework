@@ -18,6 +18,7 @@ import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
+import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
 import { Navigation } from '../../../pages/Navigation';
 import { PermissionPage } from '../../../pages/PermissionPage';
 import { createAcmeProfile, deleteAcmeProfile } from '../../../utils/acmeProfileUtils';
@@ -603,9 +604,10 @@ test.describe('read-only user, detail pages', () => {
             await expectDisabledWithPermissionTooltip(control, `role: ${name}`);
         }
 
+        const settingsPage = new PlatformSettingsPage(page);
         await page.goto('/administrator/#/settings');
-        await expect(ui.control('pencil-button'), 'the settings page is shown').toBeVisible();
-        await expectDisabled('settings', ['pencil-button']);
+        await expect(settingsPage.editButton, 'the settings page is shown').toBeVisible();
+        await expectDisabledWithPermissionTooltip(settingsPage.editButton, 'settings: pencil-button');
 
         const signingProfilePage = new SigningProfileDetailPage(page);
         await signingProfilePage.goToDetail(signingProfile.uuid);

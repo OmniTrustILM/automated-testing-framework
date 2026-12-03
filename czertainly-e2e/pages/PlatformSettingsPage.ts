@@ -14,10 +14,12 @@ export class PlatformSettingsPage {
     // Certificates tab (read-only view)
     private readonly certificatesTab: Locator;
     readonly automaticOwnershipSwitch: Locator;
-    private readonly editButton: Locator;
+    readonly editButton: Locator;
+    readonly utilsTab: Locator;
+    readonly appearanceTab: Locator;
 
     // Appearance tab
-    readonly primaryColor: Locator;
+    readonly primaryColorInput: Locator;
     readonly appearanceSaveButton: Locator;
 
     // Edit Platform Settings dialog
@@ -31,10 +33,12 @@ export class PlatformSettingsPage {
 
         this.certificatesTab = page.getByRole('tab', { name: 'Certificates' });
         this.automaticOwnershipSwitch = page.getByTestId('switch-uploadAutomaticOwnership-input');
-        this.editButton = page.getByTestId('pencil-button');
+        this.editButton = page.getByTestId('pencil-button').first();
+        this.utilsTab = page.getByRole('tab', { name: 'Utils', exact: true });
+        this.appearanceTab = page.getByRole('tab', { name: 'Appearance', exact: true });
 
-        this.primaryColor = page.getByTestId('color-swatch-primaryColor');
-        this.appearanceSaveButton = page.getByRole('button', { name: 'Save', exact: true });
+        this.primaryColorInput = page.getByTestId('color-swatch-primaryColor');
+        this.appearanceSaveButton = page.getByTestId('appearance-settings').getByRole('button', { name: 'Save', exact: true });
 
         this.editDialog = page.getByRole('dialog', { name: 'Edit Platform Settings' });
         this.editCertificatesTab = this.editDialog.getByRole('tab', { name: 'Certificates' });

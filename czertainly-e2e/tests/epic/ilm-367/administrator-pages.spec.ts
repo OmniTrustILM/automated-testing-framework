@@ -14,6 +14,7 @@ import { actionsByObject, allowedActions, createRaProfileOfSetup, createRole, cr
 import { PermissionPage } from '../../../pages/PermissionPage';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
+import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
 import { SigningProfileDetailPage } from '../../../pages/SigningProfileDetailPage';
 import { expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
@@ -140,8 +141,9 @@ test.describe('administrator, detail pages', () => {
             await expectEnabledWithoutPermissionTooltip(control, `role: ${name}`);
         }
 
+        const settingsPage = new PlatformSettingsPage(page);
         await page.goto('/administrator/#/settings');
-        await expect(ui.control('pencil-button'), 'the settings page is shown').toBeVisible();
-        await expectEnabled('settings', ['pencil-button']);
+        await expect(settingsPage.editButton, 'the settings page is shown').toBeVisible();
+        await expectEnabledWithoutPermissionTooltip(settingsPage.editButton, 'settings: pencil-button');
     });
 });
