@@ -594,6 +594,45 @@ test.describe('read-only user, detail pages', () => {
     });
 });
 
+test.describe('read-only user, keyboard', () => {
+    test('S34: a disabled button can be reached with the keyboard and tells why', { tag: REGRESSION }, async ({ page }) => {
+        const signingProfile = await signingProfileOf(`${run}-s34-sp`);
+        await persona.become(cleanup, `${run}-s34-role`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'signingProfiles', actions: ['list', 'detail'] },
+                { name: 'certificates', actions: ['list', 'detail'] },
+                { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
+                { name: 'authorities', actions: ['list', 'detail'] },
+            ],
+        });
+
+        await signInAsPersona(page);
+        const ui = new PermissionPage(page);
+        await page.goto(`/administrator/#/signingprofiles/detail/${signingProfile.uuid}`);
+        const remove = ui.control('delete-button');
+        await expect(remove, 'the signing profile page is shown').toBeVisible();
+
+        await page.locator('body').click({ position: { x: 0, y: 0 } });
+        const focused = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.testid);
+        expect(focused, 'the page starts without a focused control').not.toBe('delete-button');
+        for (let presses = 0; presses < 80 && !(await remove.evaluate((el) => el === document.activeElement)); presses++) {
+            await page.keyboard.press('Tab');
+        }
+        await expect(remove, 'Delete receives focus with Tab').toBeFocused();
+        await expect(remove).toHaveAttribute('aria-disabled', 'true');
+        await expect(page.getByRole('button', { name: 'Delete', exact: true }), 'Delete has the accessible name "Delete"').toHaveCount(1);
+        await expect(remove).toHaveAccessibleName('Delete');
+        await expect(ui.tooltip().filter({ hasText: /you need the .+ permission/i }), 'the tooltip names the missing permission').toBeVisible();
+
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Space');
+        await remove.click({ force: true });
+        await expect(ui.dialog(), 'Enter, Space and the click open no dialog').toHaveCount(0);
+        await expect(page).toHaveURL(new RegExp(`signingprofiles/detail/${signingProfile.uuid}`));
+    });
+});
+
 test.describe('allowed-actions request fails', () => {
     test('S21: a failed allowed-actions request falls back to the profile', { tag: ['@epic-367'] }, async ({ page }) => {
         test.setTimeout(300_000);
