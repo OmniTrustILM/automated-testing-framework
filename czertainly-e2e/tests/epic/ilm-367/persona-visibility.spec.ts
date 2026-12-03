@@ -446,26 +446,32 @@ test.describe('allowed-actions of an RA profile match the endpoints', () => {
                 { action: 'enable', method: 'PATCH', path: `${path}/enable` },
                 { action: 'delete', method: 'DELETE', path },
             ], () => cleanup.forget('raProfile', profile.name));
-            if (row.doc) {
-                // a certificate without an RA profile: each action is either reported and accepted, or omitted and refused
-                const bare = await uploadCertificate(admin, cleanup, keys, `${run}-s10-bare.example.com`);
-                const bareKey = await getCertificateKeyUuid(admin, bare.uuid);
-                if (bareKey) cleanup.key(bareKey);
-                const bareReported = actionsByObject(await allowedActions(row.api, 'certificates', [bare.uuid]))[bare.uuid] ?? [];
-                const bareCalls = [
-                    { action: 'detail', method: 'GET' as const, path: `/api/v1/certificates/${bare.uuid}`, body: undefined },
-                    { action: 'update', method: 'PATCH' as const, path: `/api/v1/certificates/${bare.uuid}`, body: { ownerUuid: '', groupUuids: [] } },
-                    { action: 'delete', method: 'DELETE' as const, path: `/api/v1/certificates/${bare.uuid}`, body: undefined },
-                ];
-                for (const call of bareCalls) {
-                    const result = await send(row.api, call.method, call.path, call.body);
-                    if (bareReported.includes(call.action)) expect(result.status, `${row.label}, certificate without an RA profile: ${call.action} is reported and accepted`).toBeLessThan(300);
-                    else expect(result.status, `${row.label}, certificate without an RA profile: ${call.action} is not reported and refused`).toBe(403);
-                    if (call.method === 'DELETE' && result.status < 300) cleanup.forget('certificate', bare.identity.fingerprint);
-                }
-            }
             await persona.restore();
         }
+    });
+});
+
+test.describe('allowed-actions of a certificate without an RA profile', () => {
+    test('S10: a certificate without an RA profile, for a user with RA profile detail but not members: each action is reported and accepted, or omitted and refused', { tag: REGRESSION }, async () => {
+        test.setTimeout(240_000);
+        await persona.become(cleanup, `${run}-s10-bare-role`, {
+            allowAllResources: false,
+            resources: [{ name: 'certificates', actions: ['list', 'detail', 'update', 'delete'] }, { name: 'raProfiles', actions: ['list', 'detail'] }],
+        });
+        const bare = await uploadCertificate(admin, cleanup, keys, `${run}-s10-bare.example.com`);
+        const bareKey = await getCertificateKeyUuid(admin, bare.uuid);
+        if (bareKey) cleanup.key(bareKey);
+        await sendOk(admin, 'PATCH', `/api/v1/certificates/${bare.uuid}`, { ownerUuid: persona.userUuid, groupUuids: [] });
+        const answer = await allowedActions(persona.api, 'certificates', [bare.uuid]);
+        expect(answer.status, 'the allowed-actions answer').toBe(200);
+        const reported = actionsByObject(answer)[bare.uuid];
+        expect(reported, 'the certificate without an RA profile is included').toBeDefined();
+        await expectReportedAccepted(persona.api, 'certificate without an RA profile', 'certificates', bare.uuid, [
+            { action: 'detail', method: 'GET', path: `/api/v1/certificates/${bare.uuid}` },
+            { action: 'update', method: 'PATCH', path: `/api/v1/certificates/${bare.uuid}`, body: { ownerUuid: persona.userUuid, groupUuids: [] } },
+            { action: 'delete', method: 'DELETE', path: `/api/v1/certificates/${bare.uuid}` },
+        ], () => cleanup.forget('certificate', bare.identity.fingerprint));
+        await persona.restore();
     });
 });
 
