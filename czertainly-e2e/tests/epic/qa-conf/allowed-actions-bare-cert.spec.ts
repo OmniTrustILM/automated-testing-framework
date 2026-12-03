@@ -8,7 +8,8 @@ import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, send } from '../../../utils/epicOwnership';
 import { getCertificateKeyUuid } from '../../../utils/keyUtils';
-import { Persona, actionsByObject, allowedActions, newKeyMaterial, uploadCertificate } from '../../../utils/epicVisibility';
+import { Persona, actionsByObject, allowedActions, uploadCertificate } from '../../../utils/epicVisibility';
+import { newKeyMaterial } from '../../../utils/regression/pkiBuilders';
 
 let env: TestEnv;
 let grant: APIRequestContext;
