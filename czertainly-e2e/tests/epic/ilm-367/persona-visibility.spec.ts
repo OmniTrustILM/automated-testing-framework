@@ -18,6 +18,7 @@ import { signInAsPersona as signInPersona, signInAsAdministrator as signInAdmini
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
 import { AcmeAccountPage } from '../../../pages/AcmeAccountPage';
+import { KeyPage } from '../../../pages/KeyPage';
 import { EstProfileDetailPage } from '../../../pages/EstProfileDetailPage';
 import { TimeQualityConfigurationDetailPage } from '../../../pages/TimeQualityConfigurationDetailPage';
 import { SigningRecordDetailPage } from '../../../pages/SigningRecordDetailPage';
@@ -1446,7 +1447,8 @@ test.describe('key import', () => {
             allowAllResources: false,
             resources: [{ name: 'keys', actions: ['list', 'detail'] }, { name: 'tokens', actions: ['list', 'detail'] }],
         });
-        const add = new PermissionPage(page).control('plus-button').first();
+        const keyPage = new KeyPage(page);
+        const add = keyPage.addKeyButton;
         const openKeys = async () => {
             await page.goto('/administrator/#/keys');
             await expect(add, 'the Keys list is shown').toBeVisible();
@@ -1460,8 +1462,7 @@ test.describe('key import', () => {
         await openKeys();
         await expect(add, 'administrator: Add key is enabled').toBeEnabled();
         await add.click();
-        const ui = new PermissionPage(page);
-        const importTab = ui.tab('Import material');
+        const importTab = keyPage.importMaterialTab;
         await expect(importTab, 'administrator: the key import form is offered').toBeVisible();
         await importTab.click();
         await expect(importTab, 'administrator: the key import form opens').toHaveAttribute('aria-selected', 'true');
