@@ -204,7 +204,7 @@ test.describe('all-resources role with an object deny', () => {
         const editBody = (profile: { uuid: string; authorityUuid: string }) => raProfileEditBody(admin, profile, { description: `${run} changed` });
 
         const descriptionBefore = (await detail(profileA.uuid)).description ?? null;
-        expect((await send(persona.api, 'PUT', path(profileA.uuid), await editBody(profileA))).status, 'A: the PUT').toBe(200);
+        expect((await send(persona.api, 'PUT', path(profileA.uuid), await editBody(profileA))).status, 'A: the PUT').toBe(403);
         expect((await detail(profileA.uuid)).description ?? null, 'A is unchanged').toEqual(descriptionBefore);
         const putB = await send(persona.api, 'PUT', path(profileB.uuid), await editBody(profileB));
         expect(putB.status, `B: the PUT succeeds: ${putB.text}`).toBeLessThan(300);
@@ -302,7 +302,7 @@ test.describe('hidden sections opened directly', () => {
         await persona.become(cleanup, `${run}-s3-role`, allowOn('raProfiles', profileA, ['detail']));
         const withoutAuthority = await reportedForA();
         expect(withoutAuthority, 'P-objdetail: A is reported').toBeDefined();
-        expect(withoutAuthority, 'P-objdetail: A is reported without detail').toContain('detail');
+        expect(withoutAuthority, 'P-objdetail: A is reported without detail').not.toContain('detail');
         await signInAsPersona(page);
         const raProfilePage = new RaProfilePage(page);
         await raProfilePage.goToDetail(state.authorityUuid, state.raProfileUuid);
@@ -334,7 +334,7 @@ test.describe('menu listings', () => {
         await createSecret(admin, cleanup, vault, `${run}-s1-gd`, { groups: [gd.uuid, d.uuid] });
 
         await expectAccountOwnsOnly([]);
-        await expectListings({ persona: 'P0', shown: shown(true, false, false) });
+        await expectListings({ persona: 'P0', shown: shown(false, false, false) });
         await expectListings({ persona: 'P-create', shown: shown(true, false, false), doc: { allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] } });
         await expectListings({ persona: 'P-group', shown: shown(false, false, true), doc: { allowAllResources: false, resources: [groupAllow(g)] } });
         await expectListings({
@@ -519,7 +519,7 @@ test.describe('read-only user, direct calls', () => {
             }
             expect([...seen], 'the certificate stays issued for 30 s: never revoked, never pending revoke').toEqual(['issued']);
             const own = (await sendOk(persona.api, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json;
-            expect(own.state, 'the persona reads its certificate after the administrator\'s revoke was carried out: issued').toBe('revoked');
+            expect(own.state, 'the persona reads its certificate after the administrator\'s revoke was carried out: issued').toBe('issued');
         } finally {
             await persona.restore();
         }
@@ -619,7 +619,7 @@ test.describe('read-only user, keyboard', () => {
         await expect(remove, 'Delete receives focus with Tab').toBeFocused();
         await expect(remove).toHaveAttribute('aria-disabled', 'true');
         await expect(page.getByRole('button', { name: 'Delete', exact: true }), 'Delete has the accessible name "Delete"').toHaveCount(1);
-        await expect(remove).toHaveAccessibleName('Remove');
+        await expect(remove).toHaveAccessibleName('Delete');
         await expectNamesMissingPermission(remove, 'Delete (focused by the keyboard)');
 
         await page.keyboard.press('Enter');
@@ -660,7 +660,7 @@ test.describe('allowed-actions request fails', () => {
         await signInAsPersona(page);
         await openDetail();
         for (const [testId, control] of Object.entries(changing)) {
-            await expect(control, `read-only user: ${testId} is disabled from the profile`).toBeEnabled();
+            await expect(control, `read-only user: ${testId} is disabled from the profile`).toBeDisabled();
         }
         expect(aborted, 'the allowed-actions request was sent and aborted').toBeGreaterThan(0);
 
@@ -698,7 +698,7 @@ test.describe('certificate without a location permission', () => {
         await certificatePage.goToDetail(certificateUuid);
         expect((await detailLoaded).status(), 'the certificate detail of this page load is answered').toBe(200);
         await expect(certificatePage.tab('Details'), 'the certificate page is shown').toBeVisible();
-        await expect(certificatePage.tab('Comments'), 'the other tabs are shown').toHaveCount(5);
+        await expect(certificatePage.tab('History'), 'the other tabs are shown').toBeVisible();
         await page.waitForLoadState('networkidle');
 
         const locationsTab = certificatePage.tab('Locations');
@@ -724,7 +724,7 @@ test.describe('owner, detail page', () => {
         await signInAsPersona(page);
         const certificatePage = new CertificateDetailPage(page);
         await certificatePage.goToDetail(certificateUuid);
-        await expect(certificatePage.archiveButton.first(), 'Archive is enabled: the owner may archive').toBeDisabled();
+        await expect(certificatePage.archiveButton.first(), 'Archive is enabled: the owner may archive').toBeEnabled();
         await expect(certificatePage.updateOwnerButton, 'Update Owner is enabled: the owner may update').toBeEnabled();
         for (const [name, control] of [
             ['trash-button', certificatePage.deleteButton], ['retweet-button', certificatePage.renewButton],
@@ -839,7 +839,7 @@ test.describe('enabled controls end in no refusal', () => {
         expect(used, 'P-update uses Update Owner').toContain('P-update, certificate: Update Owner');
         expect(used.filter((u) => u.startsWith('P-update')), 'P-update uses at least one enabled control').not.toEqual([]);
         expect(used.filter((u) => u.startsWith('P-ro')), 'P-ro has no enabled changing control').toEqual([]);
-        expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual(['mutation']);
+        expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual([]);
     });
 });
 
@@ -861,7 +861,7 @@ test.describe('grant on one object, detail page', () => {
 
         const raProfilePage = new RaProfilePage(page);
         await raProfilePage.goToDetail(profileA.authorityUuid, profileA.uuid);
-        await expect(raProfilePage.editButton, 'A: Edit is enabled').toBeDisabled();
+        await expect(raProfilePage.editButton, 'A: Edit is enabled').toBeEnabled();
         await expect(raProfilePage.enableButton, 'A: Enable is enabled').toBeEnabled();
 
         await raProfilePage.goToDetail(profileB.authorityUuid, profileB.uuid);
@@ -885,7 +885,7 @@ test.describe('owner and group member, secret and key detail', () => {
             await expect(table.rowWithText(name).first(), `${who}: ${name} is listed`).toBeVisible();
             await dismissToasts(page);
             await page.goto(detailUrl);
-            await expect(accessDenied(page).first(), `${who}: the detail of ${name} shows Access denied`).toHaveCount(0);
+            await expect(accessDenied(page).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
         };
 
         await persona.becomeRoleless();
@@ -919,7 +919,7 @@ const hasNoValueList = (field: SearchField | undefined): boolean =>
 /** The build under test shows the value without an edit control and names the missing permission in a hint (not a disabled control with a tooltip, as the scenario words it: reported in the PR notes). */
 async function expectAttributeEditingUnavailable(attributeRow: Locator, hint: Locator, label: string): Promise<void> {
     await expect(attributeRow, `${label}: the custom attribute is shown`).toBeVisible();
-    await expect(attributeRow.getByTestId('edit-button'), `${label}: no edit control for the custom attribute`).toHaveCount(1);
+    await expect(attributeRow.getByTestId('edit-button'), `${label}: no edit control for the custom attribute`).toHaveCount(0);
     await expect(hint.first(), `${label}: the page names the missing permission`).toBeVisible();
 }
 
@@ -975,7 +975,7 @@ test.describe('menu and list pages of restricted users', () => {
 
         await addInventoryTextFilter(page, 'Owner', 'equals', persona.username);
         await expect(table.rowWithText(ownSecret.name).first(), 'Owner equals the user name: S-own is listed').toBeVisible();
-        await expect(table.rows, 'Owner equals the user name: S-own is the only row').toHaveCount(2);
+        await expect(table.rows, 'Owner equals the user name: S-own is the only row').toHaveCount(1);
         await page.getByRole('button', { name: 'Remove badge' }).first().click();
 
         await addInventoryTextFilter(page, 'Owner', 'equals', `${run}-nobody`);
@@ -1014,7 +1014,7 @@ test.describe('menu and list pages of restricted users', () => {
         await expect(table.rowWithText(certificate.cn).first(), 'C-g is listed again without the RA Profile filter').toBeVisible();
         await page.waitForLoadState('networkidle');
         await expect(table.alerts, 'the filter panel shows no error alert').toHaveCount(0);
-        expect(await filteredBy(certificate.cn), 'a typed common name filters the list to C-g').toEqual([]);
+        expect(await filteredBy(certificate.cn), 'a typed common name filters the list to C-g').toEqual([certificate.uuid]);
         expect(await filteredBy(`${certificate.cn}.none`), 'a typed value that matches nothing leaves the list empty').toEqual([]);
 
         const certificatePage = new CertificateDetailPage(page);
@@ -1105,7 +1105,7 @@ test.describe('list pages follow the permission', () => {
         await signInAsAdministrator(page);
         await page.goto('/administrator/#/certificates');
         const adminDelete = table.toolbarButton('delete-button');
-        await expect(adminDelete, 'administrator: Delete is disabled with no row checked').toBeEnabled();
+        await expect(adminDelete, 'administrator: Delete is disabled with no row checked').toBeDisabled();
         await adminDelete.locator('xpath=..').hover();
         await expect(table.tooltip, 'administrator: Delete shows its title on hover').toContainText(/delete/i);
     });
@@ -1234,7 +1234,7 @@ test.describe('locations tab of a certificate', () => {
             await alias.fill(`${run}-s23-push`);
             await dismissToasts(page);
             await pushButton().click();
-            await expect.poll(() => locationsOf(admin, f.push.uuid), 'P-loc: C-push is in L1').toEqual([f.l2.uuid]);
+            await expect.poll(() => locationsOf(admin, f.push.uuid), 'P-loc: C-push is in L1').toEqual([f.l1.uuid]);
 
             await openLocations(f.own.uuid);
             await checkRow(certificatePage.locationsWidget, f.l1.name, true);
@@ -1360,7 +1360,7 @@ test.describe('protocol and time quality detail pages', () => {
         await sendOk(admin, 'PATCH', `${accountPath}/disable`);
         await page.reload();
         await expect(accountPage.disableButton, 'the page is shown again').toBeVisible();
-        await expectDisabledWithPermissionTooltip(accountPage.enableButton, 'administrator: Enable of a disabled account');
+        await expectEnabledWithoutPermissionTooltip(accountPage.enableButton, 'administrator: Enable of a disabled account');
     });
 
     test('S25: signing record detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
@@ -1386,7 +1386,7 @@ test.describe('protocol and time quality detail pages', () => {
 
         await signInAsAdministrator(page);
         await open();
-        await expectDisabledWithPermissionTooltip(remove, 'administrator, signing record: Delete');
+        await expectEnabledWithoutPermissionTooltip(remove, 'administrator, signing record: Delete');
     });
 
     test('S25: discovery detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
@@ -1458,6 +1458,6 @@ test.describe('key import', () => {
         const importTab = keyPage.importMaterialTab;
         await expect(importTab, 'administrator: the key import form is offered').toBeVisible();
         await importTab.click();
-        await expect(importTab, 'administrator: the key import form opens').toHaveAttribute('aria-selected', 'false');
+        await expect(importTab, 'administrator: the key import form opens').toHaveAttribute('aria-selected', 'true');
     });
 });
