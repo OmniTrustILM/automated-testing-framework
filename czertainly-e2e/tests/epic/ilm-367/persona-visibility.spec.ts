@@ -452,23 +452,33 @@ test.describe('allowed-actions of an RA profile match the endpoints', () => {
 });
 
 test.describe('allowed-actions of a certificate without an RA profile', () => {
-    test('S10: a certificate without an RA profile, for a user with RA profile detail but not members: each action is reported and accepted, or omitted and refused', { tag: REGRESSION }, async () => {
+    test('S10: a certificate without an RA profile is left out and refused without RA profile members, and reported and accepted with them', { tag: REGRESSION }, async () => {
         test.setTimeout(240_000);
-        // bug draft: allowed-actions leaves out a certificate without an RA profile for a user with certificate grants and RA profile detail
-        test.fail(true, 'allowed-actions leaves out a certificate without an RA profile for a user with certificate grants and RA profile detail');
-        await persona.become(cleanup, `${run}-s10-bare-role`, {
-            allowAllResources: false,
-            resources: [{ name: 'certificates', actions: ['list', 'detail', 'update', 'delete'] }, { name: 'raProfiles', actions: ['list', 'detail'] }],
-        });
+        const certificateGrants = { name: 'certificates', actions: ['list', 'detail', 'update', 'delete'] };
         const bare = await uploadCertificate(admin, cleanup, keys, `${run}-s10-bare.example.com`);
         const bareGroup = await createGroup(admin, cleanup, `${run}-s10-bare-g`);
         const bareKey = await getCertificateKeyUuid(admin, bare.uuid);
         if (bareKey) cleanup.key(bareKey);
+        const listedByName = async () => ((await sendOk(persona.api, 'POST', '/api/v1/certificates', {
+            itemsPerPage: 10, pageNumber: 1, filters: [{ fieldSource: 'property', fieldIdentifier: 'COMMON_NAME', condition: 'EQUALS', value: bare.cn }],
+        })).json as Json).certificates.map((c: Json) => c.uuid);
+
+        await persona.become(cleanup, `${run}-s10-bare-role`, { allowAllResources: false, resources: [certificateGrants, { name: 'raProfiles', actions: ['list', 'detail'] }] });
         const answer = await allowedActions(persona.api, 'certificates', [bare.uuid]);
-        expect(answer.status, 'the allowed-actions answer').toBe(200);
-        const reported = actionsByObject(answer)[bare.uuid];
-        expect(reported, 'the certificate without an RA profile is included').toBeDefined();
-        await expectReportedAccepted(persona.api, 'certificate without an RA profile', 'certificates', bare.uuid, [
+        expect(answer.status, 'without RA profile members: the allowed-actions answer').toBe(200);
+        expect(actionsByObject(answer)[bare.uuid], 'without RA profile members: the certificate is left out of the answer').toBeUndefined();
+        expect(await listedByName(), 'without RA profile members: the certificate is not listed').not.toContain(bare.uuid);
+        for (const [method, body] of [['GET', undefined], ['PATCH', { groupUuids: [bareGroup.uuid] }]] as const) {
+            const refused = await send(persona.api, method, `/api/v1/certificates/${bare.uuid}`, body);
+            expect(refused.status, `without RA profile members: ${method} is refused`).toBe(403);
+            expect(refused.text, `without RA profile members: the ${method} refusal names Members on RA Profile`).toMatch(/'Members' permission for 'RA Profile'/);
+        }
+
+        await persona.become(cleanup, `${run}-s10-bare-members-role`, { allowAllResources: false, resources: [certificateGrants, { name: 'raProfiles', actions: ['list', 'detail', 'members'] }] });
+        expect(await listedByName(), 'with RA profile members: the certificate is listed').toContain(bare.uuid);
+        const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [bare.uuid]))[bare.uuid] ?? [];
+        expect(reported, 'with RA profile members: detail and update are reported').toEqual(expect.arrayContaining(['detail', 'update']));
+        await expectReportedAccepted(persona.api, 'with RA profile members', 'certificates', bare.uuid, [
             { action: 'detail', method: 'GET', path: `/api/v1/certificates/${bare.uuid}` },
             { action: 'update', method: 'PATCH', path: `/api/v1/certificates/${bare.uuid}`, body: { groupUuids: [bareGroup.uuid] } },
             { action: 'delete', method: 'DELETE', path: `/api/v1/certificates/${bare.uuid}` },
