@@ -323,9 +323,10 @@ test.describe('hidden sections opened directly', () => {
         expect(withoutAuthority, 'P-objdetail: A is reported').toBeDefined();
         expect(withoutAuthority, 'P-objdetail: A is reported without detail').not.toContain('detail');
         await signInAsPersona(page);
-        await new RaProfilePage(page).goToDetail(state.authorityUuid, state.raProfileUuid);
-        await expect(ui.text(/Required 'Detail' permission for 'Authority'/).first(), 'P-objdetail: the page names Detail on Authority').toBeVisible();
-        await expect(ui.text(profileA.name), 'P-objdetail: the name of A is not shown').toHaveCount(0);
+        const raProfilePage = new RaProfilePage(page);
+        await raProfilePage.goToDetail(state.authorityUuid, state.raProfileUuid);
+        await expect(raProfilePage.requiredPermissionRefusal('Detail', 'Authority'), 'P-objdetail: the page names Detail on Authority').toBeVisible();
+        await expect(raProfilePage.shownName(profileA.name), 'P-objdetail: the name of A is not shown').toHaveCount(0);
 
         await persona.become(cleanup, `${run}-s3-role-authority`, {
             allowAllResources: false,
@@ -336,8 +337,8 @@ test.describe('hidden sections opened directly', () => {
         });
         expect(await reportedForA(), 'P-objdetail with Detail on the authority: A is reported with detail').toContain('detail');
         await signInAsPersona(page);
-        await new RaProfilePage(page).goToDetail(state.authorityUuid, state.raProfileUuid);
-        await expect(ui.text(profileA.name).first(), 'P-objdetail with Detail on the authority: the page shows A').toBeVisible();
+        await raProfilePage.goToDetail(state.authorityUuid, state.raProfileUuid);
+        await expect(raProfilePage.shownName(profileA.name).first(), 'P-objdetail with Detail on the authority: the page shows A').toBeVisible();
     });
 });
 
@@ -584,11 +585,14 @@ test.describe('read-only user, detail pages', () => {
         await expect(ui.control('refresh-icon').first(), 'the certificate page is shown').toBeVisible();
         await expectDisabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'minus-square-button', 'gavel-button']);
 
-        await page.goto(`/administrator/#/raprofiles/detail/${ownRaProfile.authorityUuid}/${ownRaProfile.uuid}`);
-        await expect(ui.control('edit-button'), 'the RA profile page is shown').toBeVisible();
-        await expectDisabled('RA profile', ['edit-button', 'delete-button', 'disable-button']);
-        await ui.tab('Attributes').click();
-        await expectAttributeEditingUnavailable(ui, attribute.name, 'RA profile');
+        const raProfilePage = new RaProfilePage(page);
+        await raProfilePage.goToDetail(ownRaProfile.authorityUuid, ownRaProfile.uuid);
+        await expect(raProfilePage.editButton, 'the RA profile page is shown').toBeVisible();
+        for (const [name, control] of [['edit-button', raProfilePage.editButton], ['delete-button', raProfilePage.deleteButton], ['disable-button', raProfilePage.disableButton]] as const) {
+            await expectDisabledWithPermissionTooltip(control, `RA profile: ${name}`);
+        }
+        await raProfilePage.openTab('Attributes');
+        await expectAttributeEditingUnavailable(raProfilePage.attributeRow(attribute.name), raProfilePage.updatePermissionHint, 'RA profile');
 
         await page.goto(`/administrator/#/roles/detail/${subjectRole.uuid}`);
         await expect(ui.control('pencil-button'), 'the role page is shown').toBeVisible();
@@ -660,16 +664,17 @@ test.describe('allowed-actions request fails', () => {
             aborted++;
             await route.abort();
         });
-        const ui = new PermissionPage(page);
+        const raProfilePage = new RaProfilePage(page);
         const openDetail = async () => {
-            await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
-            await expect(ui.control('edit-button'), 'the page loads').toBeVisible();
+            await raProfilePage.goToDetail(state.authorityUuid, state.raProfileUuid);
+            await expect(raProfilePage.editButton, 'the page loads').toBeVisible();
         };
+        const changing = { 'edit-button': raProfilePage.editButton, 'delete-button': raProfilePage.deleteButton, 'disable-button': raProfilePage.disableButton };
 
         await signInAsPersona(page);
         await openDetail();
-        for (const testId of ['edit-button', 'delete-button', 'disable-button']) {
-            await expect(ui.control(testId).first(), `read-only user: ${testId} is disabled from the profile`).toBeDisabled();
+        for (const [testId, control] of Object.entries(changing)) {
+            await expect(control, `read-only user: ${testId} is disabled from the profile`).toBeDisabled();
         }
         expect(aborted, 'the allowed-actions request was sent and aborted').toBeGreaterThan(0);
 
@@ -677,8 +682,8 @@ test.describe('allowed-actions request fails', () => {
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
         await openDetail();
-        for (const testId of ['edit-button', 'delete-button', 'disable-button']) {
-            await expect(ui.control(testId).first(), `administrator: ${testId} is enabled from the profile`).toBeEnabled();
+        for (const [testId, control] of Object.entries(changing)) {
+            await expect(control, `administrator: ${testId} is enabled from the profile`).toBeEnabled();
         }
         expect(aborted, 'the administrator\'s allowed-actions request was sent and aborted too').toBeGreaterThan(abortedForReadOnly);
     });
@@ -868,15 +873,13 @@ test.describe('grant on one object, detail page', () => {
         await expect(new Navigation(page).entry('sidebar-profiles-raprofiles'), 'RA Profiles is in the menu').toBeAttached();
 
         const raProfilePage = new RaProfilePage(page);
-        const ui = new PermissionPage(page);
         await raProfilePage.goToDetail(profileA.authorityUuid, profileA.uuid);
-        await expect(ui.control('edit-button'), 'A: Edit is enabled').toBeEnabled();
+        await expect(raProfilePage.editButton, 'A: Edit is enabled').toBeEnabled();
         await expect(raProfilePage.enableButton, 'A: Enable is enabled').toBeEnabled();
 
         await raProfilePage.goToDetail(profileB.authorityUuid, profileB.uuid);
-        for (const testId of ['edit-button', 'enable-button']) {
-            await expectDisabledWithPermissionTooltip(ui.control(testId).first(), `B: ${testId}`);
-        }
+        await expectDisabledWithPermissionTooltip(raProfilePage.editButton, 'B: edit-button');
+        await expectDisabledWithPermissionTooltip(raProfilePage.enableButton, 'B: enable-button');
     });
 });
 
@@ -927,10 +930,10 @@ const hasNoValueList = (field: SearchField | undefined): boolean =>
     field !== undefined && (field.value === undefined || field.value === null || (Array.isArray(field.value) && field.value.length === 0));
 
 /** The build under test shows the value without an edit control and names the missing permission in a hint (not a disabled control with a tooltip, as the scenario words it: reported in the PR notes). */
-async function expectAttributeEditingUnavailable(ui: PermissionPage, attributeName: string, label: string): Promise<void> {
-    await expect(ui.row(attributeName), `${label}: the custom attribute is shown`).toBeVisible();
-    await expect(ui.row(attributeName).getByTestId('edit-button'), `${label}: no edit control for the custom attribute`).toHaveCount(0);
-    await expect(ui.text(/You need the Update permission/).first(), `${label}: the page names the missing permission`).toBeVisible();
+async function expectAttributeEditingUnavailable(attributeRow: Locator, hint: Locator, label: string): Promise<void> {
+    await expect(attributeRow, `${label}: the custom attribute is shown`).toBeVisible();
+    await expect(attributeRow.getByTestId('edit-button'), `${label}: no edit control for the custom attribute`).toHaveCount(0);
+    await expect(hint.first(), `${label}: the page names the missing permission`).toBeVisible();
 }
 
 async function signInAsPersona(page: Page): Promise<void> {
@@ -1314,7 +1317,7 @@ test.describe('protocol and time quality detail pages', () => {
             for (const testId of p.controls) {
                 await expectDisabledWithPermissionTooltip(ui.control(testId).first(), `P-ro, ${p.label}: ${testId}`);
             }
-            await expectAttributeEditingUnavailable(ui, attribute.name, `P-ro, ${p.label}`);
+            await expectAttributeEditingUnavailable(ui.row(attribute.name), ui.text(/You need the Update permission/), `P-ro, ${p.label}`);
             for (const control of await changing.all()) await expect(control, `P-ro, ${p.label}: every changing control is disabled`).toBeDisabled();
         }
 
@@ -1448,7 +1451,7 @@ test.describe('protocol and time quality detail pages', () => {
         await open();
         await expectDisabledWithPermissionTooltip(trash, 'P-ro, discovery: Delete');
         await ui.tab('Attributes').click();
-        await expectAttributeEditingUnavailable(ui, attribute.name, 'P-ro, discovery');
+        await expectAttributeEditingUnavailable(ui.row(attribute.name), ui.text(/You need the Update permission/), 'P-ro, discovery');
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);

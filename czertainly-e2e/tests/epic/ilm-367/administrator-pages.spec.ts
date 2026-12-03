@@ -12,6 +12,7 @@ import { customAttributeRequest } from '../../../utils/regression/customAttribut
 import { readSmokeState } from '../../../utils/smokeState';
 import { actionsByObject, allowedActions, createRaProfileOfSetup, createRole, createSecret, createSigningProfile, createVaultProfile } from '../../../utils/epicVisibility';
 import { PermissionPage } from '../../../pages/PermissionPage';
+import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 
@@ -113,17 +114,20 @@ test.describe('administrator, detail pages', () => {
         await expect(ui.control('trash-button'), 'the certificate page is shown').toBeVisible();
         await expectEnabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'minus-square-button', 'gavel-button', 'archive-button']);
 
-        await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
-        await expect(ui.control('edit-button'), 'the RA profile page is shown').toBeVisible();
-        await expectEnabled('RA profile', ['edit-button', 'delete-button', 'disable-button']);
+        const raProfilePage = new RaProfilePage(page);
+        await raProfilePage.goToDetail(state.authorityUuid, state.raProfileUuid);
+        await expect(raProfilePage.editButton, 'the RA profile page is shown').toBeVisible();
+        for (const [name, control] of [['edit-button', raProfilePage.editButton], ['delete-button', raProfilePage.deleteButton], ['disable-button', raProfilePage.disableButton]] as const) {
+            await expectEnabledWithoutPermissionTooltip(control, `RA profile: ${name}`);
+        }
 
-        await page.goto(`/administrator/#/raprofiles/detail/${ownRaProfile.authorityUuid}/${ownRaProfile.uuid}`);
-        await expect(ui.control('edit-button'), 'the RA profile page with a custom attribute is shown').toBeVisible();
-        await ui.tab('Attributes').click();
-        await expect(ui.row(attribute.name), 'the custom attribute is shown').toBeVisible();
-        await expect(ui.row(attribute.name).getByTestId('edit-button'), 'the custom attribute has an edit control').toHaveCount(1);
-        await expectEnabledWithoutPermissionTooltip(ui.row(attribute.name).getByTestId('edit-button'), 'custom attribute: edit-button');
-        await expect(ui.text(/You need the Update permission/), 'no permission hint is shown').toHaveCount(0);
+        await raProfilePage.goToDetail(ownRaProfile.authorityUuid, ownRaProfile.uuid);
+        await expect(raProfilePage.editButton, 'the RA profile page with a custom attribute is shown').toBeVisible();
+        await raProfilePage.openTab('Attributes');
+        await expect(raProfilePage.attributeRow(attribute.name), 'the custom attribute is shown').toBeVisible();
+        await expect(raProfilePage.customValueEditButton(attribute.name), 'the custom attribute has an edit control').toHaveCount(1);
+        await expectEnabledWithoutPermissionTooltip(raProfilePage.customValueEditButton(attribute.name), 'custom attribute: edit-button');
+        await expect(raProfilePage.updatePermissionHint, 'no permission hint is shown').toHaveCount(0);
 
         await page.goto(`/administrator/#/roles/detail/${role.uuid}`);
         await expect(ui.control('pencil-button'), 'the role page is shown').toBeVisible();
