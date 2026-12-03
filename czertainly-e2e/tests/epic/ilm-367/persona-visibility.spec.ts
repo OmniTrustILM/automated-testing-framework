@@ -37,7 +37,7 @@ import { customAttributeRequest } from '../../../utils/regression/customAttribut
 import { readSmokeState } from '../../../utils/smokeState';
 import { KeystoreLocation, createKeystoreEntity, createKeystoreLocation, L1_PATH, L2_PATH, locationsOf, pushCertificate, removeCertificate, removeFromLocations } from '../../../utils/keystoreEntity';
 import {
-    Persona, actionsByObject, createRaProfileOfSetup, createRole, ownedObjects, allowedActions, createSecret, createVaultProfile, listedCertificates, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, createSigningRecord,
+    Persona, actionsByObject, createRaProfileOfSetup, editRaProfile, raProfileEditBody, createRole, ownedObjects, allowedActions, createSecret, createVaultProfile, listedCertificates, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, createSigningRecord,
 } from '../../../utils/epicVisibility';
 
 // the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
@@ -196,15 +196,12 @@ test.describe('all-resources role with an object deny', () => {
 
         const path = (uuid: string) => `/api/v1/authorities/${authorityUuid}/raProfiles/${uuid}`;
         const detail = async (uuid: string) => (await sendOk(admin, 'GET', path(uuid))).json as Json;
-        const editBody = async (uuid: string) => ({
-            description: `${run} changed`,
-            attributes: ((await detail(uuid)).attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })),
-        });
+        const editBody = (profile: { uuid: string; authorityUuid: string }) => raProfileEditBody(admin, profile, { description: `${run} changed` });
 
         const descriptionBefore = (await detail(profileA.uuid)).description ?? null;
-        expect((await send(persona.api, 'PUT', path(profileA.uuid), await editBody(profileA.uuid))).status, 'A: the PUT').toBe(403);
+        expect((await send(persona.api, 'PUT', path(profileA.uuid), await editBody(profileA))).status, 'A: the PUT').toBe(403);
         expect((await detail(profileA.uuid)).description ?? null, 'A is unchanged').toEqual(descriptionBefore);
-        const putB = await send(persona.api, 'PUT', path(profileB.uuid), await editBody(profileB.uuid));
+        const putB = await send(persona.api, 'PUT', path(profileB.uuid), await editBody(profileB));
         expect(putB.status, `B: the PUT succeeds: ${putB.text}`).toBeLessThan(300);
         expect((await detail(profileB.uuid)).description, 'B is changed').toBe(`${run} changed`);
     });
@@ -424,8 +421,7 @@ test.describe('allowed-actions of an RA profile match the endpoints', () => {
                 await persona.become(cleanup, `${run}-s10-ra-role-${index}`, doc);
             }
             const path = `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`;
-            const detail = (await sendOk(admin, 'GET', path)).json as Json;
-            const editBody = { description: `${run} s10`, attributes: (detail.attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })) };
+            const editBody = await raProfileEditBody(admin, profile, { description: `${run} s10` });
             const reported = actionsByObject(await allowedActions(row.api, 'raProfiles', [profile.uuid]))[profile.uuid];
             if (row.doc) {
                 expect(reported, `${row.label}: update and enable are reported`).toEqual(expect.arrayContaining(['update', 'enable']));
@@ -529,13 +525,7 @@ test.describe('read-only user, detail pages', () => {
         const subjectRole = await createRole(admin, cleanup, `${run}-s13-subject`, { allowAllResources: false, resources: [] });
         const ownRaProfile = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s13-ra`);
         const attribute = await createCustomAttribute(admin, cleanup, `${run}-s13-note`, ['raProfiles']);
-        const profilePath = `/api/v1/authorities/${ownRaProfile.authorityUuid}/raProfiles/${ownRaProfile.uuid}`;
-        const profileDetail = (await sendOk(admin, 'GET', profilePath)).json as Json;
-        await sendOk(admin, 'PUT', profilePath, {
-            description: profileDetail.description ?? '',
-            attributes: (profileDetail.attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })),
-            customAttributes: [customAttributeRequest(attribute, `${run}-value`)],
-        });
+        await editRaProfile(admin, ownRaProfile, { customAttributes: [customAttributeRequest(attribute, `${run}-value`)] });
         const signingProfile = await createSigningProfile(admin, cleanup, `${run}-s13-sp`);
         await persona.become(cleanup, `${run}-s13-role`, {
             allowAllResources: false,

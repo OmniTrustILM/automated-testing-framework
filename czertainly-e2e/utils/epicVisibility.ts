@@ -323,6 +323,23 @@ export async function createRaProfileOfSetup(
     return { ...profile, authorityUuid: authority };
 }
 
+interface RaProfileEdit { description?: string; customAttributes?: unknown[] }
+
+/** The body of an RA profile edit: the stored attributes kept as they are, the description (the stored one when none is given) and custom attributes when given. */
+export async function raProfileEditBody(admin: APIRequestContext, profile: { uuid: string; authorityUuid: string }, edit: RaProfileEdit = {}): Promise<Json> {
+    const detail = (await sendOk(admin, 'GET', `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`)).json as Json;
+    return {
+        description: edit.description ?? detail.description ?? '',
+        attributes: (detail.attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })),
+        ...(edit.customAttributes ? { customAttributes: edit.customAttributes } : {}),
+    };
+}
+
+/** Edits an RA profile as the administrator. */
+export async function editRaProfile(admin: APIRequestContext, profile: { uuid: string; authorityUuid: string }, edit: RaProfileEdit = {}): Promise<void> {
+    await sendOk(admin, 'PUT', `/api/v1/authorities/${profile.authorityUuid}/raProfiles/${profile.uuid}`, await raProfileEditBody(admin, profile, edit));
+}
+
 /** A certificate for the public key of a key on a token, issued by the root, with the signing key usage and the time-stamping extended key usage; so Core links it to that key. */
 function certificateForKey(spkiBase64: string, commonName: string, root: Identity): forge.pki.Certificate {
     const cert = forge.pki.createCertificate();

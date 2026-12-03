@@ -12,7 +12,7 @@ import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { readSmokeState } from '../../../utils/smokeState';
 import { createAuthority, deleteAuthority } from '../../../utils/authorityUtils';
-import { createRaProfileOfSetup, actionsByObject, allowedActions } from '../../../utils/epicVisibility';
+import { createRaProfileOfSetup, editRaProfile, actionsByObject, allowedActions } from '../../../utils/epicVisibility';
 import { customAttributeRequest, customAttributeValue } from '../../../utils/regression/customAttributes';
 
 // the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
@@ -44,12 +44,7 @@ test.describe('RA profile without an authority', () => {
                 }
             });
 
-            const detail = (await sendOk(admin, 'GET', `/api/v1/authorities/${authority.uuid}/raProfiles/${profile.uuid}`)).json as Json;
-            await sendOk(admin, 'PUT', `/api/v1/authorities/${authority.uuid}/raProfiles/${profile.uuid}`, {
-                description: detail.description ?? '',
-                attributes: (detail.attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })),
-                customAttributes: [customAttributeRequest(attribute, `${run}-before`)],
-            });
+            await editRaProfile(admin, profile, { customAttributes: [customAttributeRequest(attribute, `${run}-before`)] });
             await sendOk(admin, 'DELETE', '/api/v1/authorities/force', [authority.uuid]);
             cleanup.forget('authority', authority.name);
 

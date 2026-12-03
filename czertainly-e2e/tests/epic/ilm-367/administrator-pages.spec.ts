@@ -10,7 +10,7 @@ import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createCustomAttribute, issueThroughRaProfile, sendOk } from '../../../utils/epicOwnership';
 import { customAttributeRequest } from '../../../utils/regression/customAttributes';
 import { readSmokeState } from '../../../utils/smokeState';
-import { actionsByObject, allowedActions, createRaProfileOfSetup, createRole, createSecret, createSigningProfile, createVaultProfile } from '../../../utils/epicVisibility';
+import { actionsByObject, allowedActions, createRaProfileOfSetup, editRaProfile, createRole, createSecret, createSigningProfile, createVaultProfile } from '../../../utils/epicVisibility';
 import { PermissionPage } from '../../../pages/PermissionPage';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
@@ -59,13 +59,7 @@ test.describe('administrator, detail pages', () => {
 
         const ownRaProfile = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s19-ra`);
         const attribute = await createCustomAttribute(admin, cleanup, `${run}-s19-note`, ['raProfiles']);
-        const profilePath = `/api/v1/authorities/${ownRaProfile.authorityUuid}/raProfiles/${ownRaProfile.uuid}`;
-        const profileDetail = (await sendOk(admin, 'GET', profilePath)).json as Json;
-        await sendOk(admin, 'PUT', profilePath, {
-            description: profileDetail.description ?? '',
-            attributes: (profileDetail.attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })),
-            customAttributes: [customAttributeRequest(attribute, `${run}-value`)],
-        });
+        await editRaProfile(admin, ownRaProfile, { customAttributes: [customAttributeRequest(attribute, `${run}-value`)] });
 
         const resources = (await sendOk(admin, 'GET', '/api/v1/auth/resources')).json as Array<{ name: string; actions: unknown[] }>;
         const reportedFor = async (resource: string, uuid: string) => actionsByObject(await allowedActions(admin, resource, [uuid]))[uuid];
