@@ -476,13 +476,13 @@ test.describe('allowed-actions of a certificate without an RA profile', () => {
 
         await persona.become(cleanup, `${run}-s10-bare-members-role`, { allowAllResources: false, resources: [certificateGrants, { name: 'raProfiles', actions: ['list', 'detail', 'members'] }] });
         expect(await listedByName(), 'with RA profile members: the certificate is listed').toContain(bare.uuid);
+        const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [bare.uuid]))[bare.uuid] ?? [];
+        expect(reported, 'with RA profile members: detail and update are reported').toEqual(expect.arrayContaining(['detail', 'update']));
         await expectReportedAccepted(persona.api, 'with RA profile members', 'certificates', bare.uuid, [
             { action: 'detail', method: 'GET', path: `/api/v1/certificates/${bare.uuid}` },
             { action: 'update', method: 'PATCH', path: `/api/v1/certificates/${bare.uuid}`, body: { groupUuids: [bareGroup.uuid] } },
             { action: 'delete', method: 'DELETE', path: `/api/v1/certificates/${bare.uuid}` },
         ], () => cleanup.forget('certificate', bare.identity.fingerprint));
-        const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [bare.uuid]))[bare.uuid] ?? [];
-        expect(reported, 'with RA profile members: detail and update are reported').toEqual(expect.arrayContaining(['detail', 'update']));
         await persona.restore();
     });
 });
