@@ -710,35 +710,44 @@ test.describe('enabled controls end in no refusal', () => {
         const used: string[] = [];
 
         // every enabled changing control of a test-owned object is used to the end: its dialog is submitted as it stands (valid input)
-        const useEnabledControls = async (label: string) => {
+        const useControl = async (label: string, name: string, control: Locator) => {
             const denied = ui.accessDenied();
+            await dismissToasts(page);
+            const before = await denied.count();
+            acting = true;
+            await control.click();
+            const dialog = ui.dialog();
+            await dialog.waitFor({ timeout: 5_000 }).catch(() => undefined);
+            if (await dialog.isVisible()) {
+                const confirm = ui.dialogButton(submit, false, dialog).first();
+                if (!(await confirm.count())) throw new Error(`${label}: the dialog of ${name} has no submit button`);
+                await expect(confirm, `${label}: the submit button of ${name} is enabled`).toBeEnabled();
+                await confirm.click();
+                await expect(dialog, `${label}: the dialog of ${name} closes after the submit`).toBeHidden({ timeout: 15_000 });
+            }
+            await page.waitForLoadState('networkidle');
+            acting = false;
+            used.push(`${label}: ${name}`);
+            await expect(denied, `${label}: ${name} shows no new Access denied`).toHaveCount(before);
+        };
+        const useEnabledControls = async (label: string) => {
             for (const testId of changingIds) {
                 const control = ui.control(testId).first();
                 if (!(await control.count()) || !(await control.isEnabled())) continue;
-                await dismissToasts(page);
-                const before = await denied.count();
-                acting = true;
-                await control.click();
-                const dialog = ui.dialog();
-                await dialog.waitFor({ timeout: 5_000 }).catch(() => undefined);
-                if (await dialog.isVisible()) {
-                    const confirm = ui.dialogButton(submit, false, dialog).first();
-                    if (!(await confirm.count())) throw new Error(`${label}: the dialog of ${testId} has no submit button`);
-                    await expect(confirm, `${label}: the submit button of ${testId} is enabled`).toBeEnabled();
-                    await confirm.click();
-                    await expect(dialog, `${label}: the dialog of ${testId} closes after the submit`).toBeHidden({ timeout: 15_000 });
-                }
-                await page.waitForLoadState('networkidle');
-                acting = false;
-                used.push(`${label}: ${testId}`);
-                await expect(denied, `${label}: ${testId} shows no new Access denied`).toHaveCount(before);
+                await useControl(label, testId, control);
             }
+        };
+        // Update Owner has no test id; the dialog keeps the current owner, so submitting it as it stands is valid input
+        const useUpdateOwner = async (label: string) => {
+            await expect(ui.button('Update Owner'), `${label}: Update Owner is enabled`).toBeEnabled();
+            await useControl(label, 'Update Owner', ui.button('Update Owner'));
         };
 
         await persona.becomeRoleless();
         await signInAsPersona(page);
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(ui.control('archive-button'), 'the certificate page is shown to its owner').toBeEnabled();
+        await useUpdateOwner('P-owner, C-own');
         await useEnabledControls('P-owner, C-own');
 
         await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).archived, 'C-own is archived').toBe(true);
@@ -775,9 +784,11 @@ test.describe('enabled controls end in no refusal', () => {
         await signInAsPersona(page);
         await page.goto(`/administrator/#/certificates/detail/${secondCertificateUuid}`);
         await expect(ui.control('refresh-icon').first(), 'the certificate page is shown to P-update').toBeVisible();
+        await useUpdateOwner('P-update, certificate');
         await useEnabledControls('P-update, certificate');
 
         expect(used.filter((u) => u.startsWith('P-owner')), 'P-owner uses at least the archive control').toContain('P-owner, C-own: archive-button');
+        expect(used, 'P-owner uses Update Owner').toContain('P-owner, C-own: Update Owner');
         expect(used.filter((u) => u.startsWith('P-update')), 'P-update uses at least one enabled control').not.toEqual([]);
         expect(used.filter((u) => u.startsWith('P-ro')), 'P-ro has no enabled changing control').toEqual([]);
         expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual([]);
