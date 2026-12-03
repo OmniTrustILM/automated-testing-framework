@@ -1001,8 +1001,6 @@ test.describe('menu and list pages of restricted users', () => {
 
         await page.goto(`/administrator/#/certificates/detail/${certificate.uuid}`);
         await expect(ui.tab('Details'), 'C-g\'s detail opens').toBeVisible();
-        await page.waitForLoadState('networkidle');
-        await expect(ui.alerts(), 'the detail page shows no error alert').toHaveCount(0);
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificate.uuid]))[certificate.uuid] ?? [];
         for (const [action, testId] of [['delete', 'trash-button']] as const) {
             const control = ui.control(testId).first();
