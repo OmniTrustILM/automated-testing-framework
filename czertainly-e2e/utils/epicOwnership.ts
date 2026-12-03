@@ -301,7 +301,7 @@ export interface CleanupStep {
     blockedBy?: string;
 }
 
-/** The platform's gateway answers 502 for a while now and then (seen 2026-12-02, twice in a cleanup): the search is sent again before the cleanup reports a leftover. */
+/** The platform's gateway answers 502 now and then: the search is sent again before the cleanup reports a leftover. */
 async function inventoryRowAfterGatewayErrors(admin: APIRequestContext, fingerprint: string) {
     for (let attempt = 1; ; attempt++) {
         try {
@@ -415,14 +415,14 @@ export async function userUuid(admin: APIRequestContext, username: string): Prom
 }
 
 export async function createTeamUser(
-    admin: APIRequestContext, cleanup: Cleanup, username: string,
+    admin: APIRequestContext, cleanup: Cleanup, username: string, opts: { enabled?: boolean } = {},
 ): Promise<{ uuid: string; username: string }> {
     const created = await sendOk(admin, 'POST', '/api/v1/users', {
         username,
         firstName: 'QA',
         lastName: 'Team',
         email: `${username}@example.test`,
-        enabled: false,
+        enabled: opts.enabled ?? false,
         description: 'Epic test account of a team',
         groupUuids: [],
         customAttributes: await requiredCustomAttributes(admin, 'users', username),

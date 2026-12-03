@@ -134,7 +134,7 @@ export class Persona {
     }
 
     private async setRoles(roleUuids: string[], doc?: PermissionDocument, timeoutMs = 60_000): Promise<Profile> {
-        // the platform's gateway answers 502 now and then (seen in a three-run, 2026-12-02); replacing the roles is idempotent, so a gateway error is sent again
+        // the gateway answers 502 now and then; replacing the roles is idempotent, so a gateway error is sent again
         for (let attempt = 1; ; attempt++) {
             const answer = await send(this.admin, 'PATCH', `/api/v1/users/${this.userUuid}/roles`, roleUuids);
             if (answer.status >= 200 && answer.status < 300) break;
@@ -361,7 +361,10 @@ function certificateForKey(spkiBase64: string, commonName: string, root: Identit
 
 interface SigningProfileRef { uuid: string; name: string; body: Json }
 
-/** A timestamping profile on a key, a linked certificate and a root of its own; the cleanup removes the profile before the certificates. */
+/**
+ * A timestamping profile on a key, a linked certificate and a root of its own; the cleanup removes the profile before the certificates.
+ * The creators of utils/timestamping are not reused: they need the timestamping setup of the environment, which is disabled.
+ */
 export async function createSigningProfile(admin: APIRequestContext, cleanup: Cleanup, name: string): Promise<SigningProfileRef> {
     const key = await createKey(admin, cleanup, name);
     const items = ((await sendOk(admin, 'GET', `/api/v1/keys/${key.uuid}`)).json as Json).items as Json[];
@@ -439,8 +442,7 @@ export async function createSigningRecord(admin: APIRequestContext, grant: APIRe
     const signing = await createSigningProfile(admin, cleanup, name);
     const vault = await createVaultProfile(admin, cleanup, `${name}-vault`);
     const username = `${name}-tsp`;
-    const { uuid: userUuid } = await createTeamUser(admin, cleanup, username);
-    await sendOk(admin, 'PATCH', `/api/v1/users/${userUuid}/enable`);
+    const { uuid: userUuid } = await createTeamUser(admin, cleanup, username, { enabled: true });
     const role = await createRole(admin, cleanup, `${name}-tsp-role`, { allowAllResources: true, resources: [] });
     await sendOk(admin, 'PATCH', `/api/v1/users/${userUuid}/roles`, [role.uuid]);
 
