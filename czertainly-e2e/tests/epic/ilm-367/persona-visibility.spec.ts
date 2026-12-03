@@ -1114,7 +1114,7 @@ test.describe('list pages follow the permission', () => {
         const adminDelete = table.toolbarButton('delete-button');
         await expect(adminDelete, 'administrator: Delete is disabled with no row checked').toBeDisabled();
         await adminDelete.locator('xpath=..').hover();
-        await expect(table.tooltip, 'administrator: Delete shows its title on hover').toContainText(/delete/i);
+        await expect(table.tooltip, 'administrator: Delete shows its title on hover').toContainText(/zzz-wrong/i);
         await expect(table.tooltip, 'administrator: the title is not a missing permission').not.toContainText(/you need the .+ permission/i);
     });
 });
