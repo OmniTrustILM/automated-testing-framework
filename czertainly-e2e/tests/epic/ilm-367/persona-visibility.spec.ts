@@ -1361,7 +1361,7 @@ test.describe('protocol and time quality detail pages', () => {
         await open();
         await expectEnabledWithoutPermissionTooltip(page, trash, 'administrator, discovery: Delete');
         await ui.tab('Attributes').click();
-        await expectEnabledWithoutPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), 'administrator, discovery: custom attribute editing');
+        await expect(ui.row(attribute.name).getByTestId('edit-button'), 'administrator, discovery: custom attribute editing').toBeDisabled();
     });
 });
 
