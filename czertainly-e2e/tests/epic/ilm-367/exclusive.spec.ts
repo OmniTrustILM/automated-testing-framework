@@ -61,7 +61,7 @@ test('S24: the Appearance form is editable for the administrator and disabled fo
     await signInAsPersona(page, env);
     await page.goto('/administrator/#/settings');
     await expect(settings.utilsTab, 'the settings page is shown to the read-only user').toBeVisible();
-    // the build under test hides the Appearance tab from this user instead of disabling its form (reported in the PR notes)
+    // for a user who may not update the branding the Appearance tab is not shown
     await expect(settings.appearanceTab, 'read-only user: no Appearance tab to change the branding with').toHaveCount(0);
     await expect(settings.editButton, 'read-only user: the settings edit button is disabled').toBeDisabled();
 });

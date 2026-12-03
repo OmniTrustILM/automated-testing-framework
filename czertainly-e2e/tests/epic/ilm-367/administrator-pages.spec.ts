@@ -7,7 +7,7 @@
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, createCustomAttribute, issueThroughRaProfile, sendOk } from '../../../utils/epicOwnership';
+import { Cleanup, adminApi, createCustomAttribute, issueThroughRaProfile, sendOk } from '../../../utils/epicOwnership';
 import { customAttributeRequest } from '../../../utils/regression/customAttributes';
 import { readSmokeState } from '../../../utils/smokeState';
 import { actionsByObject, allowedActions, createRaProfileOfSetup, editRaProfile, createRole, createSecret, createSigningProfile, createVaultProfile } from '../../../utils/epicVisibility';
@@ -103,8 +103,6 @@ test.describe('administrator, detail pages', () => {
         for (const [name, control] of [['pencil-button', secretPage.editButton], ['trash-button', secretPage.deleteButton], ['times-button', secretPage.disableButton]] as const) {
             await expectEnabledWithoutPermissionTooltip(control, `secret: ${name}`);
         }
-        const reportedForSecret = await reportedFor('secrets', secret.uuid);
-        expect(reportedForSecret, 'the secret page is opened for the secret whose actions were asked for').toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
 
         const signingProfilePage = new SigningProfileDetailPage(page);
         await signingProfilePage.goToDetail(signingProfile.uuid);

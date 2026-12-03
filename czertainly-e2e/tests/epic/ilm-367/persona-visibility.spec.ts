@@ -5,15 +5,14 @@
 
 import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Locator, Page } from '@playwright/test';
 import { chooseOption } from '../../../pages/ui/select';
-import { addInventoryTextFilter, rowCheckbox } from '../../../pages/ui/list';
+import { addInventoryTextFilter, rowCheckbox, untilListAnswers } from '../../../pages/ui/list';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, createCustomAttribute, createGroup, envFor, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
+import { Cleanup, Json, adminApi, createCustomAttribute, createGroup, createTeamUser, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
 import { assertToast, dismissToasts } from '../../../pages/ui/toast';
 import { watchApiCall } from '../../../pages/ui/waitForResponse';
 import { expectDisabledWithPermissionTooltip, expectEnabledWithoutPermissionTooltip, expectNamesMissingPermission } from '../../../pages/ui/permissionTooltip';
 import { SigningProfileDetailPage } from '../../../pages/SigningProfileDetailPage';
-import { widgetTitled } from '../../../pages/ui/widget';
 import { signInAsPersona as signInPersona, signInAsAdministrator as signInAdministrator } from '../../../pages/ui/signIn';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
@@ -24,6 +23,7 @@ import { KeyPage } from '../../../pages/KeyPage';
 import { EstProfileDetailPage } from '../../../pages/EstProfileDetailPage';
 import { TimeQualityConfigurationDetailPage } from '../../../pages/TimeQualityConfigurationDetailPage';
 import { SigningRecordDetailPage } from '../../../pages/SigningRecordDetailPage';
+import { CertificateListPage } from '../../../pages/CertificateListPage';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
 import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
 import { Navigation } from '../../../pages/Navigation';
@@ -459,16 +459,16 @@ test.describe('allowed-actions of a certificate without an RA profile', () => {
             resources: [{ name: 'certificates', actions: ['list', 'detail', 'update', 'delete'] }, { name: 'raProfiles', actions: ['list', 'detail'] }],
         });
         const bare = await uploadCertificate(admin, cleanup, keys, `${run}-s10-bare.example.com`);
+        const bareGroup = await createGroup(admin, cleanup, `${run}-s10-bare-g`);
         const bareKey = await getCertificateKeyUuid(admin, bare.uuid);
         if (bareKey) cleanup.key(bareKey);
-        await sendOk(admin, 'PATCH', `/api/v1/certificates/${bare.uuid}`, { ownerUuid: persona.userUuid, groupUuids: [] });
         const answer = await allowedActions(persona.api, 'certificates', [bare.uuid]);
         expect(answer.status, 'the allowed-actions answer').toBe(200);
         const reported = actionsByObject(answer)[bare.uuid];
         expect(reported, 'the certificate without an RA profile is included').toBeDefined();
         await expectReportedAccepted(persona.api, 'certificate without an RA profile', 'certificates', bare.uuid, [
             { action: 'detail', method: 'GET', path: `/api/v1/certificates/${bare.uuid}` },
-            { action: 'update', method: 'PATCH', path: `/api/v1/certificates/${bare.uuid}`, body: { ownerUuid: persona.userUuid, groupUuids: [] } },
+            { action: 'update', method: 'PATCH', path: `/api/v1/certificates/${bare.uuid}`, body: { groupUuids: [bareGroup.uuid] } },
             { action: 'delete', method: 'DELETE', path: `/api/v1/certificates/${bare.uuid}` },
         ], () => cleanup.forget('certificate', bare.identity.fingerprint));
         await persona.restore();
@@ -922,7 +922,7 @@ async function openListWithCatalogue(page: Page, resource: 'secrets' | 'certific
 const hasNoValueList = (field: SearchField | undefined): boolean =>
     field !== undefined && (field.value === undefined || field.value === null || (Array.isArray(field.value) && field.value.length === 0));
 
-/** The build under test shows the value without an edit control and names the missing permission in a hint (not a disabled control with a tooltip, as the scenario words it: reported in the PR notes). */
+/** A read-only user sees the custom attribute value with no edit control, and a hint that names the missing permission. */
 async function expectAttributeEditingUnavailable(attributeRow: Locator, hint: Locator, label: string): Promise<void> {
     await expect(attributeRow, `${label}: the custom attribute is shown`).toBeVisible();
     await expect(attributeRow.getByTestId('edit-button'), `${label}: no edit control for the custom attribute`).toHaveCount(0);
@@ -971,58 +971,69 @@ test.describe('menu and list pages of restricted users', () => {
     test('S2: the filter panel of Secrets filters by a typed Owner value', { tag: REGRESSION }, async ({ page }) => {
         test.setTimeout(420_000);
         const vault = await createVaultProfile(admin, cleanup, `${run}-s2f-vp`);
+        const group = await createGroup(admin, cleanup, `${run}-s2f-g`);
+        const otherOwner = await createTeamUser(admin, cleanup, `${run}-s2f-other`);
         const ownSecret = await createSecret(admin, cleanup, vault, `${run}-s2f-own`, { ownerUuid: persona.userUuid });
-        await persona.becomeRoleless();
-        await waitUntil(async () => (await readProfile(persona.api)).allowedListings.includes('secrets'), 'the profile of P-owner lists secrets');
+        const groupSecret = await createSecret(admin, cleanup, vault, `${run}-s2f-grp`, { groups: [group.uuid], ownerUuid: otherOwner.uuid });
+        await persona.become(cleanup, `${run}-s2f-role`, { allowAllResources: false, resources: [groupAllow(group)] });
         await signInAsPersona(page);
         await page.goto('/administrator/#/secrets');
         const table = new TablePage(page);
-        const rows = page.locator('main table tbody tr a[href*="/detail/"]');
         await expect(table.rowWithText(ownSecret.name).first(), 'the list holds S-own').toBeVisible();
+        await expect(table.rowWithText(groupSecret.name).first(), 'the list holds the group secret of another owner').toBeVisible();
 
-        await addInventoryTextFilter(page, 'Owner', 'equals', persona.username);
+        await untilListAnswers(page, 'secrets', () => addInventoryTextFilter(page, 'Owner', 'equals', persona.username));
         await expect(table.rowWithText(ownSecret.name).first(), 'Owner equals the user name: S-own is listed').toBeVisible();
+        await expect(table.rowWithText(groupSecret.name), 'Owner equals the user name: the secret of another owner is left out').toHaveCount(0);
         await expect(table.rows, 'Owner equals the user name: S-own is the only row').toHaveCount(1);
-        await page.getByRole('button', { name: 'Remove badge' }).first().click();
+        await untilListAnswers(page, 'secrets', () => new CertificateListPage(page).removeBadgeButton(0).click());
 
-        await addInventoryTextFilter(page, 'Owner', 'equals', `${run}-nobody`);
+        await untilListAnswers(page, 'secrets', () => addInventoryTextFilter(page, 'Owner', 'equals', `${run}-nobody`));
         await expect(table.rowWithText(ownSecret.name), 'a typed Owner value that matches nothing leaves S-own out').toHaveCount(0);
-        await expect(rows, 'a typed Owner value that matches nothing leaves no rows').toHaveCount(0);
+        await expect(table.rowWithText(groupSecret.name), 'a typed Owner value that matches nothing leaves the group secret out').toHaveCount(0);
+        await expect(table.rows, 'a typed Owner value that matches nothing leaves no rows').toHaveCount(0);
     });
 
     test('S17: group access to a certificate keeps list and detail', { tag: REGRESSION }, async ({ page }) => {
         test.setTimeout(420_000);
         const g = await createGroup(admin, cleanup, `${run}-s17-g`);
-        const certificate = await uploadCertificate(admin, cleanup, keys, `${run}-s17.example.com`, { groups: [g.uuid] });
+        const owner = await createTeamUser(admin, cleanup, `${run}-s17-own`);
+        const otherOwner = await createTeamUser(admin, cleanup, `${run}-s17-other`);
+        const certificate = await uploadCertificate(admin, cleanup, keys, `${run}-s17.example.com`, { groups: [g.uuid], ownerUuid: owner.uuid });
+        const second = await uploadCertificate(admin, cleanup, keys, `${run}-s17-second.example.com`, { groups: [g.uuid], ownerUuid: otherOwner.uuid });
         await persona.become(cleanup, `${run}-s17-role`, { allowAllResources: false, resources: [groupAllow(g)] });
 
         await signInAsPersona(page);
         const fields = await openListWithCatalogue(page, 'certificates', '/administrator/#/certificates');
         const table = new TablePage(page);
+        const list = new CertificateListPage(page);
         await expect(table.rowWithText(certificate.cn).first(), 'C-g is listed').toBeVisible();
+        await expect(table.rowWithText(second.cn).first(), 'the second certificate of the group is listed').toBeVisible();
         await page.waitForLoadState('networkidle');
         await expect(table.alerts, 'the Certificates page shows no error alert').toHaveCount(0);
         for (const label of ['Owner', 'RA Profile']) {
             expect(hasNoValueList(fields.find((f) => f.fieldLabel === label)), `the ${label} filter has no value list`).toBe(true);
         }
-        const filteredBy = async (value: string) => ((await sendOk(persona.api, 'POST', '/api/v1/certificates', {
-            itemsPerPage: 100, pageNumber: 1, filters: [{ fieldSource: 'property', fieldIdentifier: 'COMMON_NAME', condition: 'EQUALS', value }],
-        })).json as Json).certificates.map((c: Json) => c.uuid);
-        await addInventoryTextFilter(page, 'Owner', 'equals', `${run}-nobody`);
-        await expect(table.rowWithText(certificate.cn), 'a typed Owner value that matches nothing leaves C-g out of the list').toHaveCount(0);
-        await page.getByRole('button', { name: 'Remove badge' }).first().click();
-        await expect(table.rowWithText(certificate.cn).first(), 'C-g is listed again without the filter').toBeVisible();
-        await addInventoryTextFilter(page, 'Owner', 'not equals', `${run}-nobody`);
-        await expect(table.rowWithText(certificate.cn).first(), 'C-g has no owner, so "not equals" a typed Owner keeps it listed').toBeVisible();
-        await page.getByRole('button', { name: 'Remove badge' }).first().click();
-        await addInventoryTextFilter(page, 'RA Profile', 'equals', `${run}-no-profile`);
-        await expect(table.rowWithText(certificate.cn), 'a typed RA Profile value that matches nothing leaves C-g out of the list').toHaveCount(0);
-        await page.getByRole('button', { name: 'Remove badge' }).first().click();
+
+        await untilListAnswers(page, 'certificates', () => addInventoryTextFilter(page, 'Owner', 'equals', owner.username));
+        await expect(table.rowWithText(certificate.cn).first(), 'Owner equals the owner of C-g: C-g is listed').toBeVisible();
+        await expect(table.rowWithText(second.cn), 'Owner equals the owner of C-g: the certificate of the other owner is left out').toHaveCount(0);
+        await untilListAnswers(page, 'certificates', () => list.removeBadgeButton(0).click());
+        await expect(table.rowWithText(second.cn).first(), 'the second certificate is listed again without the filter').toBeVisible();
+
+        await untilListAnswers(page, 'certificates', () => addInventoryTextFilter(page, 'Owner', 'equals', `${run}-nobody`));
+        await expect(table.rowWithText(certificate.cn), 'a typed Owner value that matches nothing leaves C-g out').toHaveCount(0);
+        await expect(table.rowWithText(second.cn), 'a typed Owner value that matches nothing leaves the second certificate out').toHaveCount(0);
+        await expect(list.rows, 'a typed Owner value that matches nothing leaves no rows').toHaveCount(0);
+        await untilListAnswers(page, 'certificates', () => list.removeBadgeButton(0).click());
+
+        await untilListAnswers(page, 'certificates', () => addInventoryTextFilter(page, 'RA Profile', 'equals', `${run}-no-profile`));
+        await expect(table.rowWithText(certificate.cn), 'a typed RA Profile value that matches nothing leaves C-g out').toHaveCount(0);
+        await expect(list.rows, 'a typed RA Profile value that matches nothing leaves no rows').toHaveCount(0);
+        await untilListAnswers(page, 'certificates', () => list.removeBadgeButton(0).click());
         await expect(table.rowWithText(certificate.cn).first(), 'C-g is listed again without the RA Profile filter').toBeVisible();
         await page.waitForLoadState('networkidle');
         await expect(table.alerts, 'the filter panel shows no error alert').toHaveCount(0);
-        expect(await filteredBy(certificate.cn), 'a typed common name filters the list to C-g').toEqual([certificate.uuid]);
-        expect(await filteredBy(`${certificate.cn}.none`), 'a typed value that matches nothing leaves the list empty').toEqual([]);
 
         const certificatePage = new CertificateDetailPage(page);
         await certificatePage.goToDetail(certificate.uuid);

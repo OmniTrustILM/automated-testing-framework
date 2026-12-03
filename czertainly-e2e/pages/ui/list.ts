@@ -51,6 +51,13 @@ export async function addInventoryTextFilter(page: Page, field: string, conditio
     await main.locator('#addFilter').click();
 }
 
+/** Runs `action` and returns once the list's own request (`POST /api/v1/<resource>`) is answered: old rows stay on screen during a refetch, so rows read earlier prove nothing. */
+export async function untilListAnswers(page: Page, resource: 'secrets' | 'certificates', action: () => Promise<unknown>): Promise<void> {
+    const answered = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/${resource}`, { timeout: FILTER_LIST_REQUEST_MS });
+    await action();
+    await answered;
+}
+
 /** The checkbox of the table row that holds `name`, within `scope` (a list, a widget or a dialog). */
 export function rowCheckbox(scope: Locator, name: string): Locator {
     return scope.getByRole('row').filter({ hasText: name }).getByRole('checkbox');
