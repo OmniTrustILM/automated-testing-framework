@@ -83,7 +83,7 @@ export class Persona {
     private original: string[] | undefined;
     readonly api: APIRequestContext;
 
-    private constructor(private readonly admin: APIRequestContext, readonly userUuid: string, api: APIRequestContext) {
+    private constructor(private readonly admin: APIRequestContext, readonly userUuid: string, readonly username: string, api: APIRequestContext) {
         this.api = api;
     }
 
@@ -96,7 +96,7 @@ export class Persona {
         const username = checkPersonaAccount(env);
         const existing = ((await sendOk(admin, 'GET', '/api/v1/users')).json as Json[]).find((u) => String(u.username).toLowerCase() === username.toLowerCase());
         if (existing) {
-            const persona = new Persona(admin, String(existing.uuid), apiAs(grant, env, 'P'));
+            const persona = new Persona(admin, String(existing.uuid), username, apiAs(grant, env, 'P'));
             await persona.finishUnconfirmedRestore();
             return persona;
         }
@@ -105,7 +105,7 @@ export class Persona {
             description: 'Epic test account of the personas', groupUuids: [],
             customAttributes: await requiredCustomAttributes(admin, 'users', username),
         });
-        return new Persona(admin, String((created.json as Json).uuid), apiAs(grant, env, 'P'));
+        return new Persona(admin, String((created.json as Json).uuid), username, apiAs(grant, env, 'P'));
     }
 
     /**

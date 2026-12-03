@@ -975,6 +975,28 @@ test.describe('menu and list pages of restricted users', () => {
         expect(alerts, 'the Secrets page shows no error alert').toEqual([]);
     });
 
+    test('S2: the filter panel of Secrets filters by a typed Owner value', { tag: REGRESSION }, async ({ page }) => {
+        test.setTimeout(420_000);
+        const vault = await createVaultProfile(admin, cleanup, `${run}-s2f-vp`);
+        const ownSecret = await createSecret(admin, cleanup, vault, `${run}-s2f-own`, { ownerUuid: persona.userUuid });
+        await persona.becomeRoleless();
+        await waitUntil(async () => (await readProfile(persona.api)).allowedListings.includes('secrets'), 'the profile of P-owner lists secrets');
+        await signInAsPersona(page);
+        await page.goto('/administrator/#/secrets');
+        const ui = new PermissionPage(page);
+        const rows = page.locator('main table tbody tr a[href*="/detail/"]');
+        await expect(ui.text(ownSecret.name).first(), 'the list holds S-own').toBeVisible();
+
+        await addInventoryTextFilter(page, 'Owner', 'equals', persona.username);
+        await expect(ui.text(ownSecret.name).first(), 'Owner equals the user name: S-own is listed').toBeVisible();
+        await expect(rows, 'Owner equals the user name: S-own is the only row').toHaveCount(1);
+        await page.getByRole('button', { name: 'Remove badge' }).first().click();
+
+        await addInventoryTextFilter(page, 'Owner', 'equals', `${run}-nobody`);
+        await expect(ui.text(ownSecret.name), 'a typed Owner value that matches nothing leaves S-own out').toHaveCount(0);
+        await expect(rows, 'a typed Owner value that matches nothing leaves no rows').toHaveCount(0);
+    });
+
     test('S17: group access to a certificate keeps list and detail', { tag: REGRESSION }, async ({ page }) => {
         test.setTimeout(420_000);
         const g = await createGroup(admin, cleanup, `${run}-s17-g`);
