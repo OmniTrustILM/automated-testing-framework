@@ -22,6 +22,10 @@ export class KeyPage {
     readonly dialog: Locator;
     readonly submitButton: Locator;
 
+    // Key Inventory: Add (opens the Create Key dialog) and its "Import material" tab
+    readonly addKeyButton: Locator;
+    readonly importMaterialTab: Locator;
+
     // Key Details: the key-level rows and toolbar
     readonly keyDetails: Locator;
     readonly enableKeyButton: Locator;
@@ -32,6 +36,9 @@ export class KeyPage {
 
         this.dialog = page.getByRole('dialog', { name: 'Create Key', exact: true });
         this.submitButton = this.dialog.getByTestId('progress-button');
+
+        this.addKeyButton = this.main.getByTestId('plus-button').first();
+        this.importMaterialTab = page.getByRole('tab', { name: 'Import material', exact: true });
 
         this.keyDetails = widgetTitled(this.main, 'Key Details');
         this.enableKeyButton = this.keyDetails.getByTestId('check-button');

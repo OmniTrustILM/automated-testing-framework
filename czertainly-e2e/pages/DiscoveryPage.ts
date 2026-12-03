@@ -49,6 +49,37 @@ export class DiscoveryPage {
         this.certificateTable = this.main.getByTestId('paged-custom-table').locator('table');
     }
 
+    /** The detail page: Delete, the heading with the discovery's name, the status row, the Attributes tab and a custom attribute's row. */
+    get deleteButton(): Locator {
+        return this.main.getByTestId('trash-button').first();
+    }
+
+    heading(name: string): Locator {
+        return this.main.getByRole('heading', { name, level: 1 });
+    }
+
+    get statusRow(): Locator {
+        return this.main.locator('tr[data-id="status"]');
+    }
+
+    get attributesTab(): Locator {
+        return this.page.getByRole('tab', { name: 'Attributes', exact: true });
+    }
+
+    attributeRow(name: string): Locator {
+        return this.main.locator('tr').filter({ hasText: name });
+    }
+
+    get updatePermissionHint(): Locator {
+        return this.main.getByText(/You need the Update permission/);
+    }
+
+    async goToDetail(uuid: string): Promise<void> {
+        logger.info(`Opening discovery ${uuid}`);
+        await this.page.goto(`/administrator/#/discoveries/detail/${uuid}`);
+        await expect(this.main).toBeVisible();
+    }
+
     async goToPage() {
         await this.navigation.openViaSidebar('sidebar-discoveries', /discoveries/i);
         await expect(this.main).toBeVisible();

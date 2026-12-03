@@ -15,8 +15,8 @@ import { restrictedRoleSwitch } from '../../../utils/regression/rbac/permissionO
 import { testMeta, tags } from '../../../utils/regression/tags';
 import { answerOf } from '../../../utils/regression/apiReads';
 
-/** The default listings every profile carries (core#1555: dashboard and approvals for every user; owner resources always). */
-const DEFAULT_LISTINGS = ['dashboard', 'approvals', 'certificates', 'keys', 'secrets'];
+/** The default listings every profile carries (core#1555: dashboard and approvals for every user; certificates, keys and secrets only by grant, ownership or group access, ilm#367). */
+const DEFAULT_LISTINGS = ['dashboard', 'approvals'];
 
 test.describe('Authentication of API callers', { tag: tags.api }, () => {
 
@@ -106,7 +106,7 @@ test.describe('Authentication of API callers', { tag: tags.api }, () => {
         testMeta({
             id: 'API-AUTH-02', row: 'profile', prio: 'P1', issue: 'ilm#426',
             rule: [
-                'valid bearer, user exists and enabled → profile 200; allowedListings always holds dashboard and approvals, plus the owner resources; allowedActions reports resource-level grants only and never ANY / NONE); core#1555, core#2183',
+                'valid bearer, user exists and enabled → profile 200; allowedListings always holds dashboard and approvals; certificates, keys and secrets are listed only for a user with a list grant, a create grant, an owned object or group access (ilm#367); allowedActions reports resource-level grants only and never ANY / NONE); core#1555, core#2183',
                 'ilm#426 step 7 (bearer token → 200); the response-time budget (3 s) is a soft assertion',
             ],
         }),

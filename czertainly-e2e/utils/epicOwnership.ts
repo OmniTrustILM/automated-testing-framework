@@ -23,7 +23,7 @@ import { deleteCertificate, waitForCertificateState } from './certificateUtils';
 
 const logger = new Logger('EpicOwnership');
 
-export type Account = 'U' | 'V' | 'R';
+export type Account = 'U' | 'V' | 'R' | 'P';
 
 const UPLOAD_EVENT = 'certificate_uploaded';
 
@@ -301,9 +301,22 @@ export interface CleanupStep {
     blockedBy?: string;
 }
 
+/** The platform's gateway answers 502 now and then: the search is sent again before the cleanup reports a leftover. */
+async function inventoryRowAfterGatewayErrors(admin: APIRequestContext, fingerprint: string) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await inventoryRow(admin, fingerprint, { includeArchived: true });
+        } catch (error) {
+            if (attempt === 5 || !String(error).includes('answered 502')) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 5_000));
+        }
+    }
+}
+
 /** Everything a test creates, removed in dependency order by `run` (also after a failed test). */
 export class Cleanup {
     private readonly steps: CleanupStep[] = [];
+    private readonly early: CleanupStep[] = [];
     /** Fingerprint → true while a request that stores the certificate is in flight or was accepted. */
     private readonly certificates = new Map<string, boolean>();
     private readonly keys = new Set<string>();
@@ -313,6 +326,22 @@ export class Cleanup {
         const step: CleanupStep = { describe: { resource, name: ref }, remove };
         this.steps.unshift(step);
         return step;
+    }
+
+    /** Like `add`, for an object that holds a certificate: removed before the certificates. */
+    addBeforeCertificates(resource: string, ref: string, remove: () => Promise<unknown>): CleanupStep {
+        const step: CleanupStep = { describe: { resource, name: ref }, remove };
+        this.early.unshift(step);
+        return step;
+    }
+
+    /** An object the test deleted itself: its cleanup step (and its certificate entry) is dropped; a certificate's key is kept for removal. */
+    forget(resource: string, name: string): void {
+        for (const list of [this.steps, this.early]) {
+            const left = list.filter((step) => !(step.describe.resource === resource && step.describe.name === name));
+            list.splice(0, list.length, ...left);
+        }
+        this.certificates.delete(name);
     }
 
     /** A certificate the test may create. */
@@ -332,6 +361,7 @@ export class Cleanup {
 
     /** Removes the certificates (archived ones too), then the keys they left, then the registered objects, last created first. */
     async run(admin: APIRequestContext): Promise<void> {
+        for (const step of this.early.splice(0)) step.cleaned = await attemptCleanup(step.describe, step.remove);
         const leftKeys = new Set<string>();
         const certificates = [...this.certificates];
         this.certificates.clear();
@@ -345,7 +375,7 @@ export class Cleanup {
                 continue;
             }
             await attemptCleanup(describe, async () => {
-                const row = await inventoryRow(admin, fingerprint, { includeArchived: true });
+                const row = await inventoryRowAfterGatewayErrors(admin, fingerprint);
                 if (!row) return;
                 const keyUuid = await getCertificateKeyUuid(admin, row.uuid);
                 if (keyUuid) leftKeys.add(keyUuid);
@@ -385,14 +415,14 @@ export async function userUuid(admin: APIRequestContext, username: string): Prom
 }
 
 export async function createTeamUser(
-    admin: APIRequestContext, cleanup: Cleanup, username: string,
+    admin: APIRequestContext, cleanup: Cleanup, username: string, opts: { enabled?: boolean } = {},
 ): Promise<{ uuid: string; username: string }> {
     const created = await sendOk(admin, 'POST', '/api/v1/users', {
         username,
         firstName: 'QA',
         lastName: 'Team',
         email: `${username}@example.test`,
-        enabled: false,
+        enabled: opts.enabled ?? false,
         description: 'Epic test account of a team',
         groupUuids: [],
         customAttributes: await requiredCustomAttributes(admin, 'users', username),
@@ -414,7 +444,7 @@ export async function createGroup(admin: APIRequestContext, cleanup: Cleanup, na
 }
 
 export async function createCustomAttribute(
-    admin: APIRequestContext, cleanup: Cleanup, name: string,
+    admin: APIRequestContext, cleanup: Cleanup, name: string, resources: string[] = ['certificates'],
 ): Promise<{ uuid: string; name: string; contentType: string }> {
     const created = await sendOk(admin, 'POST', '/api/v1/attributes/custom', {
         name,
@@ -426,7 +456,7 @@ export async function createCustomAttribute(
         readOnly: false,
         list: false,
         multiSelect: false,
-        resources: ['certificates'],
+        resources,
     });
     const uuid = (created.json as Json).uuid as string;
     cleanup.add('custom attribute', name, () => sendOk(admin, 'DELETE', '/api/v1/attributes/custom', [uuid]));
