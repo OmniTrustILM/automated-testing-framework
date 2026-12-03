@@ -16,6 +16,7 @@ import { widgetTitled } from '../../../pages/ui/widget';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
+import { RolePage } from '../../../pages/RolePage';
 import { Navigation } from '../../../pages/Navigation';
 import { PermissionPage } from '../../../pages/PermissionPage';
 import { createAcmeProfile, deleteAcmeProfile } from '../../../utils/acmeProfileUtils';
@@ -594,9 +595,12 @@ test.describe('read-only user, detail pages', () => {
         await raProfilePage.openTab('Attributes');
         await expectAttributeEditingUnavailable(raProfilePage.attributeRow(attribute.name), raProfilePage.updatePermissionHint, 'RA profile');
 
-        await page.goto(`/administrator/#/roles/detail/${subjectRole.uuid}`);
-        await expect(ui.control('pencil-button'), 'the role page is shown').toBeVisible();
-        await expectDisabled('role', ['pencil-button', 'trash-button', 'user-cog-button', 'lock-button']);
+        const rolePage = new RolePage(page);
+        await rolePage.goToDetail(subjectRole.uuid);
+        await expect(rolePage.editRoleButton, 'the role page is shown').toBeVisible();
+        for (const [name, control] of [['pencil-button', rolePage.editRoleButton], ['trash-button', rolePage.deleteRoleButton], ['user-cog-button', rolePage.roleUsersButton], ['lock-button', rolePage.rolePermissionsButton]] as const) {
+            await expectDisabledWithPermissionTooltip(control, `role: ${name}`);
+        }
 
         await page.goto('/administrator/#/settings');
         await expect(ui.control('pencil-button'), 'the settings page is shown').toBeVisible();

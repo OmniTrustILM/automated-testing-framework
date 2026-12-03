@@ -13,6 +13,7 @@ import { readSmokeState } from '../../../utils/smokeState';
 import { actionsByObject, allowedActions, createRaProfileOfSetup, createRole, createSecret, createSigningProfile, createVaultProfile } from '../../../utils/epicVisibility';
 import { PermissionPage } from '../../../pages/PermissionPage';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
+import { RolePage } from '../../../pages/RolePage';
 import { expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 
@@ -129,9 +130,12 @@ test.describe('administrator, detail pages', () => {
         await expectEnabledWithoutPermissionTooltip(raProfilePage.customValueEditButton(attribute.name), 'custom attribute: edit-button');
         await expect(raProfilePage.updatePermissionHint, 'no permission hint is shown').toHaveCount(0);
 
-        await page.goto(`/administrator/#/roles/detail/${role.uuid}`);
-        await expect(ui.control('pencil-button'), 'the role page is shown').toBeVisible();
-        await expectEnabled('role', ['pencil-button', 'trash-button', 'user-cog-button', 'lock-button']);
+        const rolePage = new RolePage(page);
+        await rolePage.goToDetail(role.uuid);
+        await expect(rolePage.editRoleButton, 'the role page is shown').toBeVisible();
+        for (const [name, control] of [['pencil-button', rolePage.editRoleButton], ['trash-button', rolePage.deleteRoleButton], ['user-cog-button', rolePage.roleUsersButton], ['lock-button', rolePage.rolePermissionsButton]] as const) {
+            await expectEnabledWithoutPermissionTooltip(control, `role: ${name}`);
+        }
 
         await page.goto('/administrator/#/settings');
         await expect(ui.control('pencil-button'), 'the settings page is shown').toBeVisible();
