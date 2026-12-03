@@ -465,7 +465,7 @@ test.describe('allowed-actions of a certificate without an RA profile', () => {
         const answer = await allowedActions(persona.api, 'certificates', [bare.uuid]);
         expect(answer.status, 'the allowed-actions answer').toBe(200);
         const reported = actionsByObject(answer)[bare.uuid];
-        expect(reported, 'the certificate without an RA profile is included').toBeUndefined();
+        expect(reported, 'the certificate without an RA profile is included').toBeDefined();
         await expectReportedAccepted(persona.api, 'certificate without an RA profile', 'certificates', bare.uuid, [
             { action: 'detail', method: 'GET', path: `/api/v1/certificates/${bare.uuid}` },
             { action: 'update', method: 'PATCH', path: `/api/v1/certificates/${bare.uuid}`, body: { ownerUuid: persona.userUuid, groupUuids: [] } },
@@ -891,7 +891,7 @@ test.describe('owner and group member, secret and key detail', () => {
             await expect(table.rowWithText(name).first(), `${who}: ${name} is listed`).toBeVisible();
             await dismissToasts(page);
             await page.goto(detailUrl);
-            await expect(accessDenied(page).first(), `${who}: the detail of ${name} shows Access denied`).toHaveCount(0);
+            await expect(accessDenied(page).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
         };
 
         await persona.becomeRoleless();
