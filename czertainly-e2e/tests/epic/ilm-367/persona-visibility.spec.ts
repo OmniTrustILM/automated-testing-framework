@@ -571,7 +571,6 @@ test.describe('read-only user, detail pages', () => {
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(ui.control('refresh-icon').first(), 'the certificate page is shown').toBeVisible();
         await expectDisabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'minus-square-button', 'gavel-button']);
-        await expect(ui.control('minus-square-button').first(), 'MUTATION').toBeEnabled();
 
         await page.goto(`/administrator/#/raprofiles/detail/${ownRaProfile.authorityUuid}/${ownRaProfile.uuid}`);
         await expect(ui.control('edit-button'), 'the RA profile page is shown').toBeVisible();
@@ -684,7 +683,6 @@ test.describe('owner, detail page', () => {
         const ui = new PermissionPage(page);
         await expect(ui.control('archive-button'), 'Archive is enabled: the owner may archive').toBeEnabled();
         await expect(ui.button('Update Owner'), 'Update Owner is enabled: the owner may update').toBeEnabled();
-        await expect(ui.control('minus-square-button').first(), 'MUTATION').toBeEnabled();
         for (const testId of ['trash-button', 'retweet-button', 'minus-square-button', 'gavel-button']) {
             await expectDisabledWithPermissionTooltip(page, ui.control(testId).first(), `${testId} (its action is not reported or its endpoint checks only the resource)`);
         }
