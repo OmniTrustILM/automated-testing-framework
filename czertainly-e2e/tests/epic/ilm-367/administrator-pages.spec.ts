@@ -92,7 +92,7 @@ test.describe('administrator, detail pages', () => {
         // with a row checked, Delete is enabled on each list
         for (const [list, name, remove] of [
             ['certificates', `${run}-s19.example.com`, 'delete-button'], ['raprofiles', ownRaProfile.name, 'trash-button'],
-            ['signingprofiles', signingProfile.name, 'delete-button'], ['secrets', `${secret.name}-zzz`, 'delete-button'],
+            ['signingprofiles', signingProfile.name, 'delete-button'], ['secrets', secret.name, 'delete-button'],
         ]) {
             await page.goto(`/administrator/#/${list}`);
             await ui.rowCheckbox(name).check();
