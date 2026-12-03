@@ -7,9 +7,10 @@
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, adminApi, issueThroughRaProfile, sendOk } from '../../../utils/epicOwnership';
+import { Cleanup, Json, adminApi, createCustomAttribute, issueThroughRaProfile, sendOk } from '../../../utils/epicOwnership';
+import { customAttributeRequest } from '../../../utils/regression/customAttributes';
 import { readSmokeState } from '../../../utils/smokeState';
-import { actionsByObject, allowedActions, createRole, createSecret, createSigningProfile, createVaultProfile } from '../../../utils/epicVisibility';
+import { actionsByObject, allowedActions, createRaProfileOfSetup, createRole, createSecret, createSigningProfile, createVaultProfile } from '../../../utils/epicVisibility';
 import { PermissionPage } from '../../../pages/PermissionPage';
 import { expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
@@ -51,6 +52,16 @@ test.describe('administrator, detail pages', () => {
         const vault = await createVaultProfile(admin, cleanup, `${run}-s19-vp`);
         const secret = await createSecret(admin, cleanup, vault, `${run}-s19-secret`);
 
+        const ownRaProfile = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s19-ra`);
+        const attribute = await createCustomAttribute(admin, cleanup, `${run}-s19-note`, ['raProfiles']);
+        const profilePath = `/api/v1/authorities/${ownRaProfile.authorityUuid}/raProfiles/${ownRaProfile.uuid}`;
+        const profileDetail = (await sendOk(admin, 'GET', profilePath)).json as Json;
+        await sendOk(admin, 'PUT', profilePath, {
+            description: profileDetail.description ?? '',
+            attributes: (profileDetail.attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })),
+            customAttributes: [customAttributeRequest(attribute, `${run}-value`)],
+        });
+
         const resources = (await sendOk(admin, 'GET', '/api/v1/auth/resources')).json as Array<{ name: string; actions: unknown[] }>;
         const reportedFor = async (resource: string, uuid: string) => actionsByObject(await allowedActions(admin, resource, [uuid]))[uuid];
         const grantable = async (resource: string) => ((resources.find((r) => r.name === resource)?.actions ?? []) as Array<{ name: string }>).map((a) => a.name);
@@ -89,6 +100,14 @@ test.describe('administrator, detail pages', () => {
         await page.goto(`/administrator/#/raprofiles/detail/${state.authorityUuid}/${state.raProfileUuid}`);
         await expect(ui.control('edit-button'), 'the RA profile page is shown').toBeVisible();
         await expectEnabled('RA profile', ['edit-button', 'delete-button', 'disable-button']);
+
+        await page.goto(`/administrator/#/raprofiles/detail/${ownRaProfile.authorityUuid}/${ownRaProfile.uuid}`);
+        await expect(ui.control('edit-button'), 'the RA profile page with a custom attribute is shown').toBeVisible();
+        await ui.tab('Attributes').click();
+        await expect(ui.row(attribute.name), 'the custom attribute is shown').toBeVisible();
+        await expect(ui.row(attribute.name).getByTestId('edit-button'), 'the custom attribute has an edit control').toHaveCount(1);
+        await expectEnabledWithoutPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), 'custom attribute: edit-button');
+        await expect(ui.text(/You need the Update permission/), 'no permission hint is shown').toHaveCount(0);
 
         await page.goto(`/administrator/#/roles/detail/${role.uuid}`);
         await expect(ui.control('pencil-button'), 'the role page is shown').toBeVisible();
