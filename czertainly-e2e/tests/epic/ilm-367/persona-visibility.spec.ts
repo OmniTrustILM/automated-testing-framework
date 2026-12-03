@@ -229,19 +229,21 @@ interface Row {
     persona: string;
     shown: { certificates: boolean; keys: boolean; secrets: boolean; raProfiles?: boolean };
     doc?: PermissionDocument;
-    /** The only objects the account may own in this row: the row's own secret S-own. */
-    owns?: string[];
 }
 
 const shown = (certificates: boolean, keys: boolean, secrets: boolean) => ({ certificates, keys, secrets });
 
 const RESOURCES = ['certificates', 'keys', 'secrets', 'raProfiles'] as const;
 
-/** The account owns nothing it should not (read as the administrator), takes the row's persona (no role without a document) and its profile lists exactly the sections of the row. */
+/** The account owns no certificate, key or secret but the named ones (read as the administrator, once for the rows that follow). */
+async function expectAccountOwnsOnly(names: string[]): Promise<void> {
+    const leftovers = (await ownedObjects(admin, persona.userUuid)).filter((o) => !names.includes(o.name));
+    expect(leftovers.map((o) => `${o.resource} ${o.name} (${o.uuid})`), 'the account owns no other certificate, key or secret').toEqual([]);
+}
+
+/** Takes the row's persona (no role without a document) and checks that its profile lists exactly the sections of the row. */
 async function expectListings(row: Row): Promise<void> {
     await test.step(row.persona, async () => {
-        const leftovers = (await ownedObjects(admin, persona.userUuid)).filter((o) => !(row.owns ?? []).includes(o.name));
-        expect(leftovers.map((o) => `${o.resource} ${o.name} (${o.uuid})`), `${row.persona}: the account owns no other certificate, key or secret`).toEqual([]);
         if (row.doc) await persona.become(cleanup, `${run}-s1-${row.persona.toLowerCase()}`, row.doc);
         else await persona.becomeRoleless();
         const listings = async () => (await readProfile(persona.api)).allowedListings;
@@ -325,6 +327,7 @@ test.describe('menu listings', () => {
         await createSecret(admin, cleanup, vault, `${run}-s1-g`, { groups: [g.uuid] });
         await createSecret(admin, cleanup, vault, `${run}-s1-gd`, { groups: [gd.uuid, d.uuid] });
 
+        await expectAccountOwnsOnly([]);
         await expectListings({ persona: 'P0', shown: shown(false, false, false) });
         await expectListings({ persona: 'P-create', shown: shown(true, false, false), doc: { allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] } });
         await expectListings({ persona: 'P-group', shown: shown(false, false, true), doc: { allowAllResources: false, resources: [groupAllow(g)] } });
@@ -335,7 +338,8 @@ test.describe('menu listings', () => {
         });
         // the account owns S-own only from here on, so the rows before are users without any object
         await createSecret(admin, cleanup, vault, `${run}-s1-own`, { ownerUuid: persona.userUuid });
-        await expectListings({ persona: 'P-owner', shown: shown(false, false, true), owns: [`${run}-s1-own`] });
+        await expectAccountOwnsOnly([`${run}-s1-own`]);
+        await expectListings({ persona: 'P-owner', shown: shown(false, false, true) });
     });
 
     test('S1: allowedListings with an object-level list grant or detail grant on an RA profile', { tag: REGRESSION }, async () => {
@@ -343,6 +347,7 @@ test.describe('menu listings', () => {
         const state = readSmokeState();
         if (!state) throw new Error('The RA profile of the global setup is missing (.smoke-state.json)');
         const profileA = { uuid: state.raProfileUuid, name: state.raProfileName };
+        await expectAccountOwnsOnly([]);
         await expectListings({ persona: 'P-objlist', shown: { certificates: false, keys: false, secrets: false, raProfiles: true }, doc: allowOn('raProfiles', profileA, ['list']) });
         await expectListings({ persona: 'P-objdetail', shown: shown(false, false, false), doc: allowOn('raProfiles', profileA, ['detail']) });
     });
