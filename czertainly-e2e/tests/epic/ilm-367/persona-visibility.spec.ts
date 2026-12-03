@@ -989,6 +989,11 @@ test.describe('menu and list pages of restricted users', () => {
         await expect(ui.text(certificate.cn).first(), 'C-g is listed again without the filter').toBeVisible();
         await addInventoryTextFilter(page, 'Owner', 'not equals', `${run}-nobody`);
         await expect(ui.text(certificate.cn).first(), 'C-g has no owner, so "not equals" a typed Owner keeps it listed').toBeVisible();
+        await page.getByRole('button', { name: 'Remove badge' }).first().click();
+        await addInventoryTextFilter(page, 'RA Profile', 'equals', `${run}-no-profile`);
+        await expect(ui.text(certificate.cn), 'a typed RA Profile value that matches nothing leaves C-g out of the list').toHaveCount(0);
+        await page.getByRole('button', { name: 'Remove badge' }).first().click();
+        await expect(ui.text(certificate.cn).first(), 'C-g is listed again without the RA Profile filter').toBeVisible();
         await page.waitForLoadState('networkidle');
         await expect(ui.alerts(), 'the filter panel shows no error alert').toHaveCount(0);
         expect(await filteredBy(certificate.cn), 'a typed common name filters the list to C-g').toEqual([certificate.uuid]);
@@ -996,6 +1001,8 @@ test.describe('menu and list pages of restricted users', () => {
 
         await page.goto(`/administrator/#/certificates/detail/${certificate.uuid}`);
         await expect(ui.tab('Details'), 'C-g\'s detail opens').toBeVisible();
+        await page.waitForLoadState('networkidle');
+        await expect(ui.alerts(), 'the detail page shows no error alert').toHaveCount(0);
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificate.uuid]))[certificate.uuid] ?? [];
         for (const [action, testId] of [['delete', 'trash-button']] as const) {
             const control = ui.control(testId).first();
