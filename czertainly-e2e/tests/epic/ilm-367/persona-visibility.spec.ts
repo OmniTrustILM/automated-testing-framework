@@ -5,6 +5,7 @@
 
 import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Locator, Page } from '@playwright/test';
 import { chooseOption } from '../../../pages/ui/select';
+import { addInventoryTextFilter } from '../../../pages/ui/list';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createCustomAttribute, createGroup, envFor, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
@@ -941,6 +942,14 @@ test.describe('menu and list pages of restricted users', () => {
         const filteredBy = async (value: string) => ((await sendOk(persona.api, 'POST', '/api/v1/certificates', {
             itemsPerPage: 100, pageNumber: 1, filters: [{ fieldSource: 'property', fieldIdentifier: 'COMMON_NAME', condition: 'EQUALS', value }],
         })).json as Json).certificates.map((c: Json) => c.uuid);
+        await addInventoryTextFilter(page, 'Owner', 'equals', `${run}-nobody`);
+        await expect(ui.text(certificate.cn), 'a typed Owner value that matches nothing leaves C-g out of the list').toHaveCount(0);
+        await page.getByRole('button', { name: 'Remove badge' }).first().click();
+        await expect(ui.text(certificate.cn).first(), 'C-g is listed again without the filter').toBeVisible();
+        await addInventoryTextFilter(page, 'Owner', 'not equals', `${run}-nobody`);
+        await expect(ui.text(certificate.cn).first(), 'C-g has no owner, so "not equals" a typed Owner keeps it listed').toBeVisible();
+        await page.waitForLoadState('networkidle');
+        await expect(ui.alerts(), 'the filter panel shows no error alert').toHaveCount(0);
         expect(await filteredBy(certificate.cn), 'a typed common name filters the list to C-g').toEqual([certificate.uuid]);
         expect(await filteredBy(`${certificate.cn}.none`), 'a typed value that matches nothing leaves the list empty').toEqual([]);
 
