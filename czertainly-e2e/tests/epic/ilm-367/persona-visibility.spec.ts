@@ -17,6 +17,7 @@ import { widgetTitled } from '../../../pages/ui/widget';
 import { signInAsPersona as signInPersona, signInAsAdministrator as signInAdministrator } from '../../../pages/ui/signIn';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
+import { AcmeAccountPage } from '../../../pages/AcmeAccountPage';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
 import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
 import { Navigation } from '../../../pages/Navigation';
@@ -1334,36 +1335,35 @@ test.describe('protocol and time quality detail pages', () => {
             resources: [{ name: 'acmeAccounts', actions: ['list', 'detail'] }, { name: 'acmeProfiles', actions: ['detail'] }],
         });
 
-        const ui = new PermissionPage(page);
-        const url = `/administrator/#/acmeaccounts/detail/${acmeProfile.uuid}/${account!.uuid}`;
+        const accountPage = new AcmeAccountPage(page);
         const open = async () => {
-            await page.goto(url);
-            await expect(ui.control('cross-circle-button'), 'the page is shown').toBeVisible();
+            await accountPage.goToDetail(acmeProfile.uuid, account!.uuid);
+            await expect(accountPage.disableButton, 'the page is shown').toBeVisible();
         };
         await signInAsPersona(page);
         await open();
-        const expectDeniedFor = async (testIds: string[]) => {
-            for (const testId of testIds) {
+        const expectDeniedFor = async (controls: Array<[string, Locator]>) => {
+            for (const [testId, control] of controls) {
                 await page.reload();
-                await expectDisabledWithPermissionTooltip(ui.control(testId).first(), `P-ro: ${testId}`);
+                await expectDisabledWithPermissionTooltip(control, `P-ro: ${testId}`);
             }
         };
-        await expectDeniedFor(['cross-circle-button', 'times-button']);
+        await expectDeniedFor([['cross-circle-button', accountPage.disableButton], ['times-button', accountPage.revokeButton]]);
         await sendOk(admin, 'PATCH', `${accountPath}/disable`);
         await page.reload();
-        await expect(ui.control('cross-circle-button'), 'the page is shown again').toBeVisible();
-        await expectDeniedFor(['check-button']);
+        await expect(accountPage.disableButton, 'the page is shown again').toBeVisible();
+        await expectDeniedFor([['check-button', accountPage.enableButton]]);
         await sendOk(admin, 'PATCH', `${accountPath}/enable`);
 
         await signInAsAdministrator(page);
         await open();
-        for (const testId of ['cross-circle-button', 'times-button']) {
-            await expectEnabledWithoutPermissionTooltip(ui.control(testId).first(), `administrator: ${testId}`);
+        for (const [testId, control] of [['cross-circle-button', accountPage.disableButton], ['times-button', accountPage.revokeButton]] as const) {
+            await expectEnabledWithoutPermissionTooltip(control, `administrator: ${testId}`);
         }
         await sendOk(admin, 'PATCH', `${accountPath}/disable`);
         await page.reload();
-        await expect(ui.control('cross-circle-button'), 'the page is shown again').toBeVisible();
-        await expectEnabledWithoutPermissionTooltip(ui.control('check-button').first(), 'administrator: Enable of a disabled account');
+        await expect(accountPage.disableButton, 'the page is shown again').toBeVisible();
+        await expectEnabledWithoutPermissionTooltip(accountPage.enableButton, 'administrator: Enable of a disabled account');
     });
 
     test('S25: signing record detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
