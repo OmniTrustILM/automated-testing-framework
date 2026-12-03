@@ -631,7 +631,7 @@ test.describe('allowed-actions request fails', () => {
         for (const testId of ['edit-button', 'delete-button', 'disable-button']) {
             await expect(ui.control(testId).first(), `administrator: ${testId} is enabled from the profile`).toBeEnabled();
         }
-        expect(aborted, 'the administrator\'s allowed-actions request was sent and aborted too').toBeGreaterThan(abortedForReadOnly + 100);
+        expect(aborted, 'the administrator\'s allowed-actions request was sent and aborted too').toBeGreaterThan(abortedForReadOnly);
     });
 });
 
@@ -1203,6 +1203,7 @@ test.describe('protocol and time quality detail pages', () => {
         });
         const enabledEstUuid = (enabledEst.json as Json).uuid as string;
         cleanup.add('estProfile', `${run}-s25-est-on`, () => sendOk(admin, 'DELETE', `/api/v1/estProfiles/${enabledEstUuid}`));
+        await sendOk(admin, 'PATCH', `/api/v1/estProfiles/${enabledEstUuid}/enable`);
         const quality = await sendOk(admin, 'POST', '/api/v1/timeQualityConfigurations', {
             name: `${run}-s25-tq`, accuracy: 'PT1S', ntpServers: ['ntp.example.test'], ntpCheckInterval: 'PT0.5S', ntpCheckTimeout: 'PT0.3S',
             ntpSamplesPerServer: 3, ntpServersMinReachable: 1, maxClockDrift: 'PT0.8S', leapSecondGuard: true, customAttributes: [customAttributeRequest(attribute, `${run}-value`)],

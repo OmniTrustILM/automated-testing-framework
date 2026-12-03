@@ -105,7 +105,7 @@ test.describe('administrator, detail pages', () => {
         await expect(ui.control('edit-button'), 'the RA profile page with a custom attribute is shown').toBeVisible();
         await ui.tab('Attributes').click();
         await expect(ui.row(attribute.name), 'the custom attribute is shown').toBeVisible();
-        await expect(ui.row(attribute.name).getByTestId('edit-button'), 'the custom attribute has an edit control').toHaveCount(2);
+        await expect(ui.row(attribute.name).getByTestId('edit-button'), 'the custom attribute has an edit control').toHaveCount(1);
         await expectEnabledWithoutPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), 'custom attribute: edit-button');
         await expect(ui.text(/You need the Update permission/), 'no permission hint is shown').toHaveCount(0);
 
