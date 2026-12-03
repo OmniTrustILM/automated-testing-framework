@@ -72,7 +72,7 @@ test.describe('administrator, detail pages', () => {
         ] as const) {
             const answer = await reportedFor(resource, uuid);
             const objectActions = (await grantable(resource)).filter((a) => !['list', 'create', 'register'].includes(a));
-            expect(objectActions, `${label}: the platform lists its grantable actions`).toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
+            expect(objectActions, `${label}: the platform lists its grantable actions`).toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'zzz']));
             expect(answer, `${label}: every grantable action of the object is reported`).toEqual(expect.arrayContaining(objectActions));
         }
 
@@ -103,7 +103,7 @@ test.describe('administrator, detail pages', () => {
         await expect(ui.control('pencil-button'), 'the secret page is shown').toBeVisible();
         await expectEnabled('secret', ['pencil-button', 'trash-button', 'times-button']);
         const reportedForSecret = await reportedFor('secrets', secret.uuid);
-        expect(reportedForSecret, 'the secret page is opened for the secret whose actions were asked for').toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
+        expect(reportedForSecret, 'the secret page is opened for the secret whose actions were asked for').toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'zzz']));
 
         await page.goto(`/administrator/#/signingprofiles/detail/${signingProfile.uuid}`);
         await expect(ui.control('edit-button'), 'the signing profile page is shown').toBeVisible();
