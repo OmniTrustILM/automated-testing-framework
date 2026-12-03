@@ -1347,6 +1347,7 @@ test.describe('protocol and time quality detail pages', () => {
             await expect(trash, 'the discovery page is shown').toBeVisible();
             await expect(ui.heading(name), 'the discovery is shown to the user').toBeVisible();
             await expect(ui.detailRow('status'), 'the discovery details load').toContainText(/completed/i);
+            await ui.tab('Attributes').click();
         };
 
         await page.context().clearCookies();
