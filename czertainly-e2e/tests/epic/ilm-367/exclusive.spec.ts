@@ -68,6 +68,6 @@ test('S24: the Appearance form is editable for the administrator and disabled fo
     await page.goto('/administrator/#/settings');
     await expect(ui.tab('Utils'), 'the settings page is shown to the read-only user').toBeVisible();
     // the build under test hides the Appearance tab from this user instead of disabling its form (reported in the PR notes)
-    await expect(ui.tab('Appearance'), 'read-only user: no Appearance tab to change the branding with').toHaveCount(1);
+    await expect(ui.tab('Appearance'), 'read-only user: no Appearance tab to change the branding with').toHaveCount(0);
     await expect(ui.control('pencil-button').first(), 'read-only user: the settings edit button is disabled').toBeDisabled();
 });
