@@ -888,7 +888,7 @@ test.describe('owner and group member, secret and key detail', () => {
         const table = new TablePage(page);
         const expectListedButDenied = async (listUrl: string, detailUrl: string, name: string, who: string) => {
             await page.goto(listUrl);
-            await expect(table.rowWithText(name + "-wrong").first(), `${who}: ${name} is listed`).toBeVisible();
+            await expect(table.rowWithText(name).first(), `${who}: ${name} is listed`).toBeVisible();
             await dismissToasts(page);
             await page.goto(detailUrl);
             await expect(accessDenied(page).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
