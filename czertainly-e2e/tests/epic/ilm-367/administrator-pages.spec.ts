@@ -14,6 +14,7 @@ import { actionsByObject, allowedActions, createRaProfileOfSetup, createRole, cr
 import { PermissionPage } from '../../../pages/PermissionPage';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
+import { SigningProfileDetailPage } from '../../../pages/SigningProfileDetailPage';
 import { expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 
@@ -107,9 +108,11 @@ test.describe('administrator, detail pages', () => {
         const reportedForSecret = await reportedFor('secrets', secret.uuid);
         expect(reportedForSecret, 'the secret page is opened for the secret whose actions were asked for').toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
 
-        await page.goto(`/administrator/#/signingprofiles/detail/${signingProfile.uuid}`);
-        await expect(ui.control('edit-button'), 'the signing profile page is shown').toBeVisible();
-        await expectEnabled('signing profile', ['edit-button', 'delete-button']);
+        const signingProfilePage = new SigningProfileDetailPage(page);
+        await signingProfilePage.goToDetail(signingProfile.uuid);
+        await expect(signingProfilePage.editButton, 'the signing profile page is shown').toBeVisible();
+        await expectEnabledWithoutPermissionTooltip(signingProfilePage.editButton, 'signing profile: edit-button');
+        await expectEnabledWithoutPermissionTooltip(signingProfilePage.deleteButton, 'signing profile: delete-button');
 
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(ui.control('trash-button'), 'the certificate page is shown').toBeVisible();

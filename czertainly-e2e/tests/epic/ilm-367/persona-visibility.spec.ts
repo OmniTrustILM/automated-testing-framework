@@ -11,7 +11,8 @@ import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createCustomAttribute, createGroup, envFor, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
 import { assertToast, dismissToasts } from '../../../pages/ui/toast';
 import { watchApiCall } from '../../../pages/ui/waitForResponse';
-import { expectDisabledWithPermissionTooltip, expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
+import { expectDisabledWithPermissionTooltip, expectEnabledWithoutPermissionTooltip, expectNamesMissingPermission } from '../../../pages/ui/permissionTooltip';
+import { SigningProfileDetailPage } from '../../../pages/SigningProfileDetailPage';
 import { widgetTitled } from '../../../pages/ui/widget';
 import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
@@ -606,9 +607,11 @@ test.describe('read-only user, detail pages', () => {
         await expect(ui.control('pencil-button'), 'the settings page is shown').toBeVisible();
         await expectDisabled('settings', ['pencil-button']);
 
-        await page.goto(`/administrator/#/signingprofiles/detail/${signingProfile.uuid}`);
-        await expect(ui.control('edit-button'), 'the signing profile page is shown').toBeVisible();
-        await expectDisabled('signing profile', ['edit-button', 'delete-button']);
+        const signingProfilePage = new SigningProfileDetailPage(page);
+        await signingProfilePage.goToDetail(signingProfile.uuid);
+        await expect(signingProfilePage.editButton, 'the signing profile page is shown').toBeVisible();
+        await expectDisabledWithPermissionTooltip(signingProfilePage.editButton, 'signing profile: edit-button');
+        await expectDisabledWithPermissionTooltip(signingProfilePage.deleteButton, 'signing profile: delete-button');
     });
 });
 
@@ -626,9 +629,9 @@ test.describe('read-only user, keyboard', () => {
         });
 
         await signInAsPersona(page);
-        const ui = new PermissionPage(page);
-        await page.goto(`/administrator/#/signingprofiles/detail/${signingProfile.uuid}`);
-        const remove = ui.control('delete-button');
+        const signingProfilePage = new SigningProfileDetailPage(page);
+        await signingProfilePage.goToDetail(signingProfile.uuid);
+        const remove = signingProfilePage.deleteButton;
         await expect(remove, 'the signing profile page is shown').toBeVisible();
 
         await page.locator('body').click({ position: { x: 0, y: 0 } });
@@ -641,12 +644,15 @@ test.describe('read-only user, keyboard', () => {
         await expect(remove).toHaveAttribute('aria-disabled', 'true');
         await expect(page.getByRole('button', { name: 'Delete', exact: true }), 'Delete has the accessible name "Delete"').toHaveCount(1);
         await expect(remove).toHaveAccessibleName('Delete');
-        await expect(ui.tooltip().filter({ hasText: /you need the .+ permission/i }), 'the tooltip names the missing permission').toBeVisible();
+        await expectNamesMissingPermission(remove, 'Delete (focused by the keyboard)');
 
         await page.keyboard.press('Enter');
         await page.keyboard.press('Space');
         await remove.click({ force: true });
-        await expect(ui.dialog(), 'Enter, Space and the click open no dialog').toHaveCount(0);
+        // a dialog would open on the next render: wait for the requests and two frames before "no dialog" means anything
+        await page.waitForLoadState('networkidle');
+        await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+        await expect(signingProfilePage.dialog, 'Enter, Space and the click open no dialog').toHaveCount(0);
         await expect(page).toHaveURL(new RegExp(`signingprofiles/detail/${signingProfile.uuid}`));
     });
 });

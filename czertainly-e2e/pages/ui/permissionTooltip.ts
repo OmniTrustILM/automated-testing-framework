@@ -13,12 +13,16 @@ async function describedText(control: Locator, wrapper: Locator): Promise<string
     return '';
 }
 
+/** The tooltip the control points to names the missing permission (opened by hover or by focus). */
+export async function expectNamesMissingPermission(control: Locator, label: string): Promise<void> {
+    await expect.poll(() => describedText(control, control.locator('xpath=..')), { message: `${label} names the missing permission in its own tooltip` }).toMatch(NEEDS_PERMISSION);
+}
+
 /** The wrapper gets the hover: a disabled button gets none itself. */
 export async function expectDisabledWithPermissionTooltip(control: Locator, label: string): Promise<void> {
     await expect(control, `${label} is disabled`).toBeDisabled();
-    const wrapper = control.locator('xpath=..');
-    await wrapper.hover();
-    await expect.poll(() => describedText(control, wrapper), { message: `${label} names the missing permission in its own tooltip` }).toMatch(NEEDS_PERMISSION);
+    await control.locator('xpath=..').hover();
+    await expectNamesMissingPermission(control, label);
 }
 
 /** The control's own title must have rendered before "no permission tooltip" means anything. */
