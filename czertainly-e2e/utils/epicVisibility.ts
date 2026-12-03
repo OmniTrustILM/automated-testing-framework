@@ -114,8 +114,10 @@ export class Persona {
      */
     private async finishUnconfirmedRestore(): Promise<void> {
         if (!fs.existsSync(this.pendingFile)) return;
-        const pending = JSON.parse(fs.readFileSync(this.pendingFile, 'utf8')) as { pid: number; roles: string[] };
-        if (pending.pid !== process.pid && isAlive(pending.pid)) {
+        // the file of an earlier version holds the roles alone (an array), the current one the roles and the pid of the process that wrote it
+        const stored = JSON.parse(fs.readFileSync(this.pendingFile, 'utf8')) as string[] | { pid?: number; roles: string[] };
+        const pending = Array.isArray(stored) ? { roles: stored } : stored;
+        if (pending.pid !== undefined && pending.pid !== process.pid && isAlive(pending.pid)) {
             throw new Error(`The personas' account is in use by the running process ${pending.pid}: files that use Persona run with one worker`);
         }
         this.original = pending.roles;
