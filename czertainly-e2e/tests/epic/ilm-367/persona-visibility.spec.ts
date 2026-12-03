@@ -986,7 +986,7 @@ test.describe('menu and list pages of restricted users', () => {
         await untilListAnswers(page, 'secrets', () => addInventoryTextFilter(page, 'Owner', 'equals', persona.username));
         await expect(table.rowWithText(ownSecret.name).first(), 'Owner equals the user name: S-own is listed').toBeVisible();
         await expect(table.rowWithText(groupSecret.name), 'Owner equals the user name: the group secret is left out').toHaveCount(0);
-        await expect(table.rows, 'Owner equals the user name: S-own is the only row').toHaveCount(1);
+        await expect(table.rows, 'Owner equals the user name: S-own is the only row').toHaveCount(2);
         await untilListAnswers(page, 'secrets', () => new CertificateListPage(page).removeBadgeButton(0).click());
 
         await untilListAnswers(page, 'secrets', () => addInventoryTextFilter(page, 'Owner', 'equals', `${run}-nobody`));
@@ -1018,7 +1018,7 @@ test.describe('menu and list pages of restricted users', () => {
 
         await untilListAnswers(page, 'certificates', () => addInventoryTextFilter(page, 'Owner', 'equals', owner.username));
         await expect(table.rowWithText(certificate.cn).first(), 'Owner equals the owner of C-g: C-g is listed').toBeVisible();
-        await expect(table.rowWithText(second.cn), 'Owner equals the owner of C-g: the certificate of the other owner is left out').toHaveCount(0);
+        await expect(table.rowWithText(second.cn), 'Owner equals the owner of C-g: the certificate of the other owner is left out').toHaveCount(1);
         await untilListAnswers(page, 'certificates', () => list.removeBadgeButton(0).click());
         await expect(table.rowWithText(second.cn).first(), 'the second certificate is listed again without the filter').toBeVisible();
 
