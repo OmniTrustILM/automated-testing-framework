@@ -18,6 +18,7 @@ import { LoginPage } from '../../../pages/LoginPage';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
+import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
 import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
 import { Navigation } from '../../../pages/Navigation';
 import { PermissionPage } from '../../../pages/PermissionPage';
@@ -584,9 +585,15 @@ test.describe('read-only user, detail pages', () => {
             }
         };
 
-        await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
-        await expect(ui.control('refresh-icon').first(), 'the certificate page is shown').toBeVisible();
-        await expectDisabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'minus-square-button', 'gavel-button']);
+        const certificatePage = new CertificateDetailPage(page);
+        await certificatePage.goToDetail(certificateUuid);
+        await expect(certificatePage.certificateProperties, 'the certificate page is shown').toBeVisible();
+        for (const [name, control] of [
+            ['trash-button', certificatePage.deleteButton], ['retweet-button', certificatePage.renewButton], ['rekey-button', certificatePage.rekeyButton],
+            ['minus-square-button', certificatePage.revokeButton], ['gavel-button', certificatePage.checkComplianceButton],
+        ] as const) {
+            await expectDisabledWithPermissionTooltip(control.first(), `certificate: ${name}`);
+        }
 
         const raProfilePage = new RaProfilePage(page);
         await raProfilePage.goToDetail(ownRaProfile.authorityUuid, ownRaProfile.uuid);
@@ -720,15 +727,15 @@ test.describe('certificate without a location permission', () => {
         });
 
         await signInAsPersona(page);
-        const ui = new PermissionPage(page);
+        const certificatePage = new CertificateDetailPage(page);
         const detailLoaded = watchApiCall(page, { method: 'GET', path: `/api/v1/certificates/${certificateUuid}` });
-        await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
+        await certificatePage.goToDetail(certificateUuid);
         expect((await detailLoaded).status(), 'the certificate detail of this page load is answered').toBe(200);
-        await expect(ui.tab('Details'), 'the certificate page is shown').toBeVisible();
-        await expect(ui.tab('History'), 'the other tabs are shown').toBeVisible();
+        await expect(certificatePage.tab('Details'), 'the certificate page is shown').toBeVisible();
+        await expect(certificatePage.tab('History'), 'the other tabs are shown').toBeVisible();
         await page.waitForLoadState('networkidle');
 
-        const locationsTab = ui.tab('Locations');
+        const locationsTab = certificatePage.tab('Locations');
         if (await locationsTab.count() > 0) await expect(locationsTab, 'the Locations tab is disabled').toBeDisabled();
         expect(locationRequests, 'the certificate\'s locations are not requested').toEqual([]);
     });
@@ -749,12 +756,15 @@ test.describe('owner, detail page', () => {
         expect(reported, 'the owner may not delete').not.toContain('delete');
 
         await signInAsPersona(page);
-        await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
-        const ui = new PermissionPage(page);
-        await expect(ui.control('archive-button'), 'Archive is enabled: the owner may archive').toBeEnabled();
-        await expect(ui.button('Update Owner'), 'Update Owner is enabled: the owner may update').toBeEnabled();
-        for (const testId of ['trash-button', 'retweet-button', 'minus-square-button', 'gavel-button']) {
-            await expectDisabledWithPermissionTooltip(ui.control(testId).first(), `${testId} (its action is not reported or its endpoint checks only the resource)`);
+        const certificatePage = new CertificateDetailPage(page);
+        await certificatePage.goToDetail(certificateUuid);
+        await expect(certificatePage.archiveButton.first(), 'Archive is enabled: the owner may archive').toBeEnabled();
+        await expect(certificatePage.updateOwnerButton, 'Update Owner is enabled: the owner may update').toBeEnabled();
+        for (const [name, control] of [
+            ['trash-button', certificatePage.deleteButton], ['retweet-button', certificatePage.renewButton],
+            ['minus-square-button', certificatePage.revokeButton], ['gavel-button', certificatePage.checkComplianceButton],
+        ] as const) {
+            await expectDisabledWithPermissionTooltip(control.first(), `${name} (its action is not reported or its endpoint checks only the resource)`);
         }
     });
 });
@@ -1046,15 +1056,14 @@ test.describe('menu and list pages of restricted users', () => {
         expect(await filteredBy(certificate.cn), 'a typed common name filters the list to C-g').toEqual([certificate.uuid]);
         expect(await filteredBy(`${certificate.cn}.none`), 'a typed value that matches nothing leaves the list empty').toEqual([]);
 
-        await page.goto(`/administrator/#/certificates/detail/${certificate.uuid}`);
-        await expect(ui.tab('Details'), 'C-g\'s detail opens').toBeVisible();
+        const certificatePage = new CertificateDetailPage(page);
+        await certificatePage.goToDetail(certificate.uuid);
+        await expect(certificatePage.tab('Details'), 'C-g\'s detail opens').toBeVisible();
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificate.uuid]))[certificate.uuid] ?? [];
-        for (const [action, testId] of [['delete', 'trash-button']] as const) {
-            const control = ui.control(testId).first();
-            await expect(control, `${testId} is on the page`).toBeVisible();
-            if (reported.includes(action)) await expect(control, `${testId} is enabled: ${action} is reported`).toBeEnabled();
-            else await expect(control, `${testId} is disabled: ${action} is not reported`).toBeDisabled();
-        }
+        const control = certificatePage.deleteButton.first();
+        await expect(control, 'trash-button is on the page').toBeVisible();
+        if (reported.includes('delete')) await expect(control, 'trash-button is enabled: delete is reported').toBeEnabled();
+        else await expect(control, 'trash-button is disabled: delete is not reported').toBeDisabled();
     });
 });
 

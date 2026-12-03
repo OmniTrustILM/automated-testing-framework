@@ -14,6 +14,7 @@ import { actionsByObject, allowedActions, createRaProfileOfSetup, createRole, cr
 import { PermissionPage } from '../../../pages/PermissionPage';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
+import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
 import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
 import { SigningProfileDetailPage } from '../../../pages/SigningProfileDetailPage';
 import { expectEnabledWithoutPermissionTooltip } from '../../../pages/ui/permissionTooltip';
@@ -115,9 +116,15 @@ test.describe('administrator, detail pages', () => {
         await expectEnabledWithoutPermissionTooltip(signingProfilePage.editButton, 'signing profile: edit-button');
         await expectEnabledWithoutPermissionTooltip(signingProfilePage.deleteButton, 'signing profile: delete-button');
 
-        await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
-        await expect(ui.control('trash-button'), 'the certificate page is shown').toBeVisible();
-        await expectEnabled('certificate', ['trash-button', 'retweet-button', 'rekey-button', 'minus-square-button', 'gavel-button', 'archive-button']);
+        const certificatePage = new CertificateDetailPage(page);
+        await certificatePage.goToDetail(certificateUuid);
+        await expect(certificatePage.deleteButton.first(), 'the certificate page is shown').toBeVisible();
+        for (const [name, control] of [
+            ['trash-button', certificatePage.deleteButton], ['retweet-button', certificatePage.renewButton], ['rekey-button', certificatePage.rekeyButton],
+            ['minus-square-button', certificatePage.revokeButton], ['gavel-button', certificatePage.checkComplianceButton], ['archive-button', certificatePage.archiveButton],
+        ] as const) {
+            await expectEnabledWithoutPermissionTooltip(control.first(), `certificate: ${name}`);
+        }
 
         const raProfilePage = new RaProfilePage(page);
         await raProfilePage.goToDetail(state.authorityUuid, state.raProfileUuid);

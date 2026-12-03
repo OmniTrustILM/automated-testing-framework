@@ -37,6 +37,8 @@ export class CertificateDetailPage {
     readonly deleteButton: Locator;
     readonly archiveButton: Locator;
     readonly unarchiveButton: Locator;
+    readonly checkComplianceButton: Locator;
+    readonly updateOwnerButton: Locator;
     readonly stateBadge: Locator;
 
     // Registration
@@ -59,6 +61,8 @@ export class CertificateDetailPage {
         this.deleteButton = this.header.action('delete', this.certificateProperties.getByTestId('trash-button'));
         this.archiveButton = this.header.action('archive', this.certificateProperties.getByTestId('archive-button'));
         this.unarchiveButton = this.header.action('unarchive', this.certificateProperties.getByTestId('unarchive-button'));
+        this.checkComplianceButton = this.certificateProperties.getByTestId('gavel-button');
+        this.updateOwnerButton = this.main.getByRole('button', { name: 'Update Owner' });
         this.stateBadge = this.main.locator('tr[data-id="certState"] [data-testid="certificate-status"]');
 
         this.registrationWidget = widgetTitled(this.main, 'Registration');
