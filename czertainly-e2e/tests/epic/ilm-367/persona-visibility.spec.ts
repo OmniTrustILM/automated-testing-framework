@@ -1198,6 +1198,12 @@ test.describe('protocol and time quality detail pages', () => {
         });
         const estUuid = (est.json as Json).uuid as string;
         cleanup.add('estProfile', `${run}-s25-est`, () => sendOk(admin, 'DELETE', `/api/v1/estProfiles/${estUuid}`));
+        const enabledEst = await sendOk(admin, 'POST', '/api/v1/estProfiles', {
+            name: `${run}-s25-est-on`, authenticationPolicy: 'certificateRegistration', customAttributes: [customAttributeRequest(attribute, `${run}-value`)],
+        });
+        const enabledEstUuid = (enabledEst.json as Json).uuid as string;
+        cleanup.add('estProfile', `${run}-s25-est-on`, () => sendOk(admin, 'DELETE', `/api/v1/estProfiles/${enabledEstUuid}`));
+        await sendOk(admin, 'PATCH', `/api/v1/estProfiles/${enabledEstUuid}/enable`);
         const quality = await sendOk(admin, 'POST', '/api/v1/timeQualityConfigurations', {
             name: `${run}-s25-tq`, accuracy: 'PT1S', ntpServers: ['ntp.example.test'], ntpCheckInterval: 'PT0.5S', ntpCheckTimeout: 'PT0.3S',
             ntpSamplesPerServer: 3, ntpServersMinReachable: 1, maxClockDrift: 'PT0.8S', leapSecondGuard: true, customAttributes: [customAttributeRequest(attribute, `${run}-value`)],
@@ -1218,6 +1224,7 @@ test.describe('protocol and time quality detail pages', () => {
         const changing = ui.control(/^(edit|pencil|trash|delete|check|times)-button$/);
         const pages = [
             { label: 'EST profile', url: `/administrator/#/estprofiles/detail/${estUuid}`, controls: ['pencil-button', 'trash-button', 'check-button'] },
+            { label: 'enabled EST profile', url: `/administrator/#/estprofiles/detail/${enabledEstUuid}`, controls: ['times-button'] },
             { label: 'time quality configuration', url: `/administrator/#/timequalityconfigurations/detail/${qualityUuid}`, controls: ['edit-button', 'delete-button'] },
         ];
         const open = async (url: string) => {
