@@ -18,6 +18,7 @@ import { signInAsPersona as signInPersona, signInAsAdministrator as signInAdmini
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
 import { AcmeAccountPage } from '../../../pages/AcmeAccountPage';
+import { SigningRecordDetailPage } from '../../../pages/SigningRecordDetailPage';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
 import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
 import { Navigation } from '../../../pages/Navigation';
@@ -1375,12 +1376,12 @@ test.describe('protocol and time quality detail pages', () => {
             resources: [{ name: 'signingRecords', actions: ['list', 'detail'] }, { name: 'signingProfiles', actions: ['list', 'detail'] }],
         });
 
-        const ui = new PermissionPage(page);
-        const remove = ui.control('delete-button');
+        const recordPage = new SigningRecordDetailPage(page);
+        const remove = recordPage.deleteButton;
         const open = async () => {
-            await page.goto(`/administrator/#/signingrecords/detail/${record.uuid}`);
+            await recordPage.goToDetail(record.uuid);
             await expect(remove, 'the signing record page is shown').toBeVisible();
-            await expect(ui.detailRow('signingProfile'), 'the record is shown to the user, with its signing profile').toContainText(name);
+            await expect(recordPage.signingProfileRow, 'the record is shown to the user, with its signing profile').toContainText(name);
         };
 
         await signInAsPersona(page);
