@@ -576,7 +576,7 @@ test.describe('read-only user, detail pages', () => {
         const ui = new PermissionPage(page);
         const expectDisabled = async (page_: string, testIds: string[]) => {
             for (const testId of testIds) {
-                await expectDisabledWithPermissionTooltip(page, ui.control(testId).first(), `${page_}: ${testId}`);
+                await expectDisabledWithPermissionTooltip(ui.control(testId).first(), `${page_}: ${testId}`);
             }
         };
 
@@ -737,7 +737,7 @@ test.describe('owner, detail page', () => {
         await expect(ui.control('archive-button'), 'Archive is enabled: the owner may archive').toBeEnabled();
         await expect(ui.button('Update Owner'), 'Update Owner is enabled: the owner may update').toBeEnabled();
         for (const testId of ['trash-button', 'retweet-button', 'minus-square-button', 'gavel-button']) {
-            await expectDisabledWithPermissionTooltip(page, ui.control(testId).first(), `${testId} (its action is not reported or its endpoint checks only the resource)`);
+            await expectDisabledWithPermissionTooltip(ui.control(testId).first(), `${testId} (its action is not reported or its endpoint checks only the resource)`);
         }
     });
 });
@@ -875,7 +875,7 @@ test.describe('grant on one object, detail page', () => {
 
         await raProfilePage.goToDetail(profileB.authorityUuid, profileB.uuid);
         for (const testId of ['edit-button', 'enable-button']) {
-            await expectDisabledWithPermissionTooltip(page, ui.control(testId).first(), `B: ${testId}`);
+            await expectDisabledWithPermissionTooltip(ui.control(testId).first(), `B: ${testId}`);
         }
     });
 });
@@ -1065,7 +1065,7 @@ test.describe('list pages follow the permission', () => {
 
         const ui = new PermissionPage(page);
         const expectDisabledWithTooltip = async (label: string, testId: string) => {
-            await expectDisabledWithPermissionTooltip(page, ui.control(testId).first(), label);
+            await expectDisabledWithPermissionTooltip(ui.control(testId).first(), label);
         };
         const checkRow = async (name: string) => ui.rowCheckbox(name).check();
 
@@ -1188,7 +1188,7 @@ test.describe('locations tab of a certificate', () => {
         const locationsWidget = () => widgetTitled(ui.main, 'Certificate Locations');
         const checkRow = (scope: Locator, name: string, checked: boolean) => ui.rowCheckbox(name, scope).setChecked(checked);
         const expectEnabled = async (control: Locator, label: string) => expect(control, `${label} is enabled`).toBeEnabled();
-        const expectDisabledByPermission = (control: Locator, label: string) => expectDisabledWithPermissionTooltip(page, control, label);
+        const expectDisabledByPermission = (control: Locator, label: string) => expectDisabledWithPermissionTooltip(control, label);
         const openLocations = async (certificateUuid: string) => {
             await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
             await ui.tab('Locations').click();
@@ -1312,7 +1312,7 @@ test.describe('protocol and time quality detail pages', () => {
         for (const p of pages) {
             await open(p.url);
             for (const testId of p.controls) {
-                await expectDisabledWithPermissionTooltip(page, ui.control(testId).first(), `P-ro, ${p.label}: ${testId}`);
+                await expectDisabledWithPermissionTooltip(ui.control(testId).first(), `P-ro, ${p.label}: ${testId}`);
             }
             await expectAttributeEditingUnavailable(ui, attribute.name, `P-ro, ${p.label}`);
             for (const control of await changing.all()) await expect(control, `P-ro, ${p.label}: every changing control is disabled`).toBeDisabled();
@@ -1323,9 +1323,9 @@ test.describe('protocol and time quality detail pages', () => {
         for (const p of pages) {
             await open(p.url);
             for (const testId of p.controls) {
-                await expectEnabledWithoutPermissionTooltip(page, ui.control(testId).first(), `administrator, ${p.label}: ${testId}`);
+                await expectEnabledWithoutPermissionTooltip(ui.control(testId).first(), `administrator, ${p.label}: ${testId}`);
             }
-            await expectEnabledWithoutPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), `administrator, ${p.label}: custom attribute editing`);
+            await expectEnabledWithoutPermissionTooltip(ui.row(attribute.name).getByTestId('edit-button'), `administrator, ${p.label}: custom attribute editing`);
         }
     });
 
@@ -1361,7 +1361,7 @@ test.describe('protocol and time quality detail pages', () => {
         const expectDeniedFor = async (testIds: string[]) => {
             for (const testId of testIds) {
                 await page.reload();
-                await expectDisabledWithPermissionTooltip(page, ui.control(testId).first(), `P-ro: ${testId}`);
+                await expectDisabledWithPermissionTooltip(ui.control(testId).first(), `P-ro: ${testId}`);
             }
         };
         await expectDeniedFor(['cross-circle-button', 'times-button']);
@@ -1375,12 +1375,12 @@ test.describe('protocol and time quality detail pages', () => {
         await loginAsSmokeUser(page, env);
         await open();
         for (const testId of ['cross-circle-button', 'times-button']) {
-            await expectEnabledWithoutPermissionTooltip(page, ui.control(testId).first(), `administrator: ${testId}`);
+            await expectEnabledWithoutPermissionTooltip(ui.control(testId).first(), `administrator: ${testId}`);
         }
         await sendOk(admin, 'PATCH', `${accountPath}/disable`);
         await page.reload();
         await expect(ui.control('cross-circle-button'), 'the page is shown again').toBeVisible();
-        await expectEnabledWithoutPermissionTooltip(page, ui.control('check-button').first(), 'administrator: Enable of a disabled account');
+        await expectEnabledWithoutPermissionTooltip(ui.control('check-button').first(), 'administrator: Enable of a disabled account');
     });
 
     test('S25: signing record detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
@@ -1404,12 +1404,12 @@ test.describe('protocol and time quality detail pages', () => {
 
         await signInAsPersona(page);
         await open();
-        await expectDisabledWithPermissionTooltip(page, remove, 'P-ro, signing record: Delete');
+        await expectDisabledWithPermissionTooltip(remove, 'P-ro, signing record: Delete');
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
         await open();
-        await expectEnabledWithoutPermissionTooltip(page, remove, 'administrator, signing record: Delete');
+        await expectEnabledWithoutPermissionTooltip(remove, 'administrator, signing record: Delete');
     });
 
     test('S25: discovery detail page follows the permission', { tag: REGRESSION }, async ({ page }) => {
@@ -1446,16 +1446,16 @@ test.describe('protocol and time quality detail pages', () => {
         await page.context().clearCookies();
         await signInAsPersona(page);
         await open();
-        await expectDisabledWithPermissionTooltip(page, trash, 'P-ro, discovery: Delete');
+        await expectDisabledWithPermissionTooltip(trash, 'P-ro, discovery: Delete');
         await ui.tab('Attributes').click();
         await expectAttributeEditingUnavailable(ui, attribute.name, 'P-ro, discovery');
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
         await open();
-        await expectEnabledWithoutPermissionTooltip(page, trash, 'administrator, discovery: Delete');
+        await expectEnabledWithoutPermissionTooltip(trash, 'administrator, discovery: Delete');
         await ui.tab('Attributes').click();
-        await expectEnabledWithoutPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), 'administrator, discovery: custom attribute editing');
+        await expectEnabledWithoutPermissionTooltip(ui.row(attribute.name).getByTestId('edit-button'), 'administrator, discovery: custom attribute editing');
     });
 });
 
@@ -1474,7 +1474,7 @@ test.describe('key import', () => {
 
         await signInAsPersona(page);
         await openKeys();
-        await expectDisabledWithPermissionTooltip(page, add, 'P-ro: Add key (the way to import key material)');
+        await expectDisabledWithPermissionTooltip(add, 'P-ro: Add key (the way to import key material)');
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);

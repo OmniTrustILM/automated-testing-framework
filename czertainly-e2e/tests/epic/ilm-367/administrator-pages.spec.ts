@@ -79,7 +79,7 @@ test.describe('administrator, detail pages', () => {
         await loginAsSmokeUser(page, env);
         const ui = new PermissionPage(page);
         const expectEnabled = async (label: string, testIds: string[]) => {
-            for (const testId of testIds) await expectEnabledWithoutPermissionTooltip(page, ui.control(testId).first(), `${label}: ${testId}`);
+            for (const testId of testIds) await expectEnabledWithoutPermissionTooltip(ui.control(testId).first(), `${label}: ${testId}`);
         };
 
         // the S12 lists: Add is enabled
@@ -122,7 +122,7 @@ test.describe('administrator, detail pages', () => {
         await ui.tab('Attributes').click();
         await expect(ui.row(attribute.name), 'the custom attribute is shown').toBeVisible();
         await expect(ui.row(attribute.name).getByTestId('edit-button'), 'the custom attribute has an edit control').toHaveCount(1);
-        await expectEnabledWithoutPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), 'custom attribute: edit-button');
+        await expectEnabledWithoutPermissionTooltip(ui.row(attribute.name).getByTestId('edit-button'), 'custom attribute: edit-button');
         await expect(ui.text(/You need the Update permission/), 'no permission hint is shown').toHaveCount(0);
 
         await page.goto(`/administrator/#/roles/detail/${role.uuid}`);
