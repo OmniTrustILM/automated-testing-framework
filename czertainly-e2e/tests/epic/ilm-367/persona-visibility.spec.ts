@@ -18,6 +18,8 @@ import { signInAsPersona as signInPersona, signInAsAdministrator as signInAdmini
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
 import { AcmeAccountPage } from '../../../pages/AcmeAccountPage';
+import { EstProfileDetailPage } from '../../../pages/EstProfileDetailPage';
+import { TimeQualityConfigurationDetailPage } from '../../../pages/TimeQualityConfigurationDetailPage';
 import { SigningRecordDetailPage } from '../../../pages/SigningRecordDetailPage';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
 import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
@@ -1283,35 +1285,35 @@ test.describe('protocol and time quality detail pages', () => {
             ],
         });
 
-        const ui = new PermissionPage(page);
-        const changing = ui.control(/^(edit|pencil|trash|delete|check|times)-button$/);
+        const estPage = new EstProfileDetailPage(page);
+        const qualityPage = new TimeQualityConfigurationDetailPage(page);
         const pages = [
-            { label: 'EST profile', url: `/administrator/#/estprofiles/detail/${estUuid}`, controls: ['pencil-button', 'trash-button', 'check-button'] },
-            { label: 'enabled EST profile', url: `/administrator/#/estprofiles/detail/${enabledEstUuid}`, controls: ['times-button'] },
-            { label: 'time quality configuration', url: `/administrator/#/timequalityconfigurations/detail/${qualityUuid}`, controls: ['edit-button', 'delete-button'] },
+            { label: 'EST profile', page: estPage, open: () => estPage.goToDetail(estUuid), controls: { 'pencil-button': estPage.editButton, 'trash-button': estPage.deleteButton, 'check-button': estPage.enableButton } },
+            { label: 'enabled EST profile', page: estPage, open: () => estPage.goToDetail(enabledEstUuid), controls: { 'times-button': estPage.disableButton } },
+            { label: 'time quality configuration', page: qualityPage, open: () => qualityPage.goToDetail(qualityUuid), controls: { 'edit-button': qualityPage.editButton, 'delete-button': qualityPage.deleteButton } },
         ];
-        const open = async (url: string) => {
-            await page.goto(url);
-            await expect(changing.first(), 'the page is shown').toBeVisible();
+        const open = async (p: (typeof pages)[number]) => {
+            await p.open();
+            await expect(p.page.changingControls.first(), 'the page is shown').toBeVisible();
         };
 
         await signInAsPersona(page);
         for (const p of pages) {
-            await open(p.url);
-            for (const testId of p.controls) {
-                await expectDisabledWithPermissionTooltip(ui.control(testId).first(), `P-ro, ${p.label}: ${testId}`);
+            await open(p);
+            for (const [testId, control] of Object.entries(p.controls)) {
+                await expectDisabledWithPermissionTooltip(control, `P-ro, ${p.label}: ${testId}`);
             }
-            await expectAttributeEditingUnavailable(ui.row(attribute.name), ui.text(/You need the Update permission/), `P-ro, ${p.label}`);
-            for (const control of await changing.all()) await expect(control, `P-ro, ${p.label}: every changing control is disabled`).toBeDisabled();
+            await expectAttributeEditingUnavailable(p.page.attributeRow(attribute.name), p.page.updatePermissionHint, `P-ro, ${p.label}`);
+            for (const control of await p.page.changingControls.all()) await expect(control, `P-ro, ${p.label}: every changing control is disabled`).toBeDisabled();
         }
 
         await signInAsAdministrator(page);
         for (const p of pages) {
-            await open(p.url);
-            for (const testId of p.controls) {
-                await expectEnabledWithoutPermissionTooltip(ui.control(testId).first(), `administrator, ${p.label}: ${testId}`);
+            await open(p);
+            for (const [testId, control] of Object.entries(p.controls)) {
+                await expectEnabledWithoutPermissionTooltip(control, `administrator, ${p.label}: ${testId}`);
             }
-            await expectEnabledWithoutPermissionTooltip(ui.row(attribute.name).getByTestId('edit-button'), `administrator, ${p.label}: custom attribute editing`);
+            await expectEnabledWithoutPermissionTooltip(p.page.attributeRow(attribute.name).getByTestId('edit-button'), `administrator, ${p.label}: custom attribute editing`);
         }
     });
 
