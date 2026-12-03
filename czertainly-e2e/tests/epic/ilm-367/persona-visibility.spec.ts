@@ -369,7 +369,7 @@ async function expectReportedAccepted(api: APIRequestContext, label: string, res
     expect(reported, `${label}: the object is reported`).toBeDefined();
     for (const call of calls) {
         const result = await send(api, call.method, call.path, call.body);
-        if (reported.includes(call.action)) expect(result.status, `${label}: ${call.action} is reported and accepted`).toBeGreaterThan(300);
+        if (reported.includes(call.action)) expect(result.status, `${label}: ${call.action} is reported and accepted`).toBeLessThan(300);
         else expect(result.status, `${label}: ${call.action} is not reported and refused`).toBe(403);
         if (call.method === 'DELETE' && result.status < 300) onDeleted();
     }
@@ -435,7 +435,7 @@ test.describe('allowed-actions of an RA profile match the endpoints', () => {
             const reported = actionsByObject(await allowedActions(row.api, 'raProfiles', [profile.uuid]))[profile.uuid];
             if (row.doc) {
                 expect(reported, `${row.label}: update and enable are reported`).toEqual(expect.arrayContaining(['update', 'enable']));
-                expect(reported, `${row.label}: delete is not reported`).toContain('delete');
+                expect(reported, `${row.label}: delete is not reported`).not.toContain('delete');
             } else {
                 expect(reported, `${row.label}: every action of the profile is reported`).toEqual(expect.arrayContaining(['detail', 'update', 'enable', 'delete']));
             }
@@ -1155,7 +1155,7 @@ test.describe('push to location and remove from location', () => {
         try {
             await persona.become(cleanup, `${run}-s31-role`, locationPersona(updateOnL1(f)));
 
-            expect((await removeCertificate(persona.api, f.l2, f.own.uuid)).status, 'remove C-own from L2').toBe(200);
+            expect((await removeCertificate(persona.api, f.l2, f.own.uuid)).status, 'remove C-own from L2').toBe(403);
             const pushL2 = await pushCertificate(persona.api, admin, f.l2, f.push.uuid, `${run}-s31-push`);
             expect(pushL2.status, `push C-push to L2: ${pushL2.text.slice(0, 200)}`).toBe(403);
             expect(await locationsOf(admin, f.own.uuid), 'C-own stays in L1 and L2').toEqual(expect.arrayContaining([f.l1.uuid, f.l2.uuid]));
