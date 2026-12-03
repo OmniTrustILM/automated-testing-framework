@@ -37,7 +37,7 @@ import { customAttributeRequest } from '../../../utils/regression/customAttribut
 import { readSmokeState } from '../../../utils/smokeState';
 import { KeystoreLocation, createKeystoreEntity, createKeystoreLocation, L1_PATH, L2_PATH, locationsOf, pushCertificate, removeCertificate, removeFromLocations } from '../../../utils/keystoreEntity';
 import {
-    Persona, actionsByObject, createRaProfileOfSetup, createRole, ownedObjects, allowedActions, createSecret, createVaultProfile, listedCertificates, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, deleteSigningProfile, createSigningRecord,
+    Persona, actionsByObject, createRaProfileOfSetup, createRole, ownedObjects, allowedActions, createSecret, createVaultProfile, listedCertificates, uploadCertificate, createKey, listedUuids, Keys, createSigningProfile, createSigningRecord,
 } from '../../../utils/epicVisibility';
 
 // the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
@@ -64,41 +64,14 @@ test.beforeAll(async () => {
     keys = newKeyMaterial();
 });
 
-// a signing profile holds its certificate: it goes before the cleanup removes the certificate
-let signingProfiles: string[] = [];
-// what blocks a signing profile's deletion (its signing records, the TSP profile that names it)
-let releases: Array<() => Promise<void>> = [];
-const signingProfileOf = async (name: string) => {
-    const created = await createSigningProfile(admin, cleanup, name);
-    signingProfiles.push(created.uuid);
-    return created;
-};
-
 test.afterEach(async () => {
     test.setTimeout(test.info().timeout + 300_000);
-    const notRemoved: string[] = [];
     try {
         await persona.restore();
     } finally {
-        for (const release of releases.splice(0)) {
-            await release().catch((error) => notRemoved.push(`signing profile release: ${(error as Error).message}`));
-        }
-        for (const uuid of signingProfiles.splice(0)) {
-            // a profile that stays holds its certificate (the cleanup could not remove it): sent again, and the test fails when it still stays
-            for (let attempt = 1; attempt <= 3; attempt++) {
-                try {
-                    await deleteSigningProfile(admin, uuid);
-                    break;
-                } catch (error) {
-                    if ((error as Error).message.includes('answered 404')) break;
-                    if (attempt === 3) notRemoved.push(`${uuid}: ${(error as Error).message}`);
-                }
-            }
-        }
         await cleanup.run(admin);
         cleanup = new Cleanup();
     }
-    if (notRemoved.length) throw new Error(`Signing profiles could not be removed: ${notRemoved.join('; ')}`);
 });
 
 test.afterAll(async () => {
@@ -497,7 +470,7 @@ test.describe('read-only user, direct calls', () => {
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
         const raProfile = { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid };
         const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, raProfile, `${run}-s11.example.com`);
-        const signingProfile = await signingProfileOf(`${run}-s11-sp`);
+        const signingProfile = await createSigningProfile(admin, cleanup, `${run}-s11-sp`);
         try {
             await persona.become(cleanup, `${run}-s11-role`, {
                 allowAllResources: false,
@@ -563,7 +536,7 @@ test.describe('read-only user, detail pages', () => {
             attributes: (profileDetail.attributes as Json[]).map((a) => ({ uuid: a.uuid, name: a.name, content: a.content })),
             customAttributes: [customAttributeRequest(attribute, `${run}-value`)],
         });
-        const signingProfile = await signingProfileOf(`${run}-s13-sp`);
+        const signingProfile = await createSigningProfile(admin, cleanup, `${run}-s13-sp`);
         await persona.become(cleanup, `${run}-s13-role`, {
             allowAllResources: false,
             resources: [
@@ -626,7 +599,7 @@ test.describe('read-only user, detail pages', () => {
 
 test.describe('read-only user, keyboard', () => {
     test('S34: a disabled button can be reached with the keyboard and tells why', { tag: REGRESSION }, async ({ page }) => {
-        const signingProfile = await signingProfileOf(`${run}-s34-sp`);
+        const signingProfile = await createSigningProfile(admin, cleanup, `${run}-s34-sp`);
         await persona.become(cleanup, `${run}-s34-role`, {
             allowAllResources: false,
             resources: [
@@ -1083,7 +1056,7 @@ test.describe('list pages follow the permission', () => {
         const secret = await createSecret(admin, cleanup, vault, `${run}-s12-secret`);
         const profile = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s12-ra`);
         const certificate = await uploadCertificate(admin, cleanup, keys, `${run}-s12.example.com`);
-        const signingProfile = await signingProfileOf(`${run}-s12-sp`);
+        const signingProfile = await createSigningProfile(admin, cleanup, `${run}-s12-sp`);
         await persona.become(cleanup, `${run}-s12-ro`, { allowAllResources: false, resources: READ_ONLY_LISTS });
         await signInAsPersona(page);
 
@@ -1411,8 +1384,6 @@ test.describe('protocol and time quality detail pages', () => {
         test.setTimeout(420_000);
         const name = `${run}-s25-sr`;
         const record = await createSigningRecord(admin, grant, cleanup, name);
-        releases.push(record.releaseSigningProfile);
-        signingProfiles.push(record.signingProfileUuid);
         await persona.become(cleanup, `${run}-s25-sr-role`, {
             allowAllResources: false,
             resources: [{ name: 'signingRecords', actions: ['list', 'detail'] }, { name: 'signingProfiles', actions: ['list', 'detail'] }],

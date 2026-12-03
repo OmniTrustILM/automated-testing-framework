@@ -342,10 +342,7 @@ function certificateForKey(spkiBase64: string, commonName: string, root: Identit
 
 interface SigningProfileRef { uuid: string; name: string; body: Json }
 
-/**
- * A timestamping profile with a static key: a key pair on a software token of its own, a certificate for it (uploaded, linked to the key by its public key)
- * and the profile on that certificate. The profile is not in the cleanup: the certificate cannot go while the profile uses it, so the test deletes it first (`deleteSigningProfile`).
- */
+/** A timestamping profile on a key, a linked certificate and a root of its own; the cleanup removes the profile before the certificates. */
 export async function createSigningProfile(admin: APIRequestContext, cleanup: Cleanup, name: string): Promise<SigningProfileRef> {
     const key = await createKey(admin, cleanup, name);
     const items = ((await sendOk(admin, 'GET', `/api/v1/keys/${key.uuid}`)).json as Json).items as Json[];
@@ -416,19 +413,9 @@ async function removeUnlessGone(admin: APIRequestContext, path: string): Promise
     if (answer.status >= 300 && answer.status !== 404) throw new Error(`DELETE ${path} answered ${answer.status}: ${answer.text.slice(0, 300)}`);
 }
 
-export async function deleteSigningProfile(admin: APIRequestContext, uuid: string): Promise<void> {
-    await sendOk(admin, 'DELETE', `/api/v1/signingProfiles/${uuid}`);
-}
+interface SigningRecordRef { uuid: string; signingProfileUuid: string }
 
-interface SigningRecordRef { uuid: string; signingProfileUuid: string; releaseSigningProfile: () => Promise<void> }
-
-/**
- * A signing record made the way a client makes it: a timestamp request to a TSP profile whose default signing profile is a new one, with
- * a Basic credential of a new user (no password of its own, an own all-resources role). The record's signing profile is the profile of
- * `createSigningProfile`. The signing profile is deleted by the caller (it holds its certificate), after `releaseSigningProfile` removed the
- * records and the TSP profile that block its deletion; the cleanup removes the user, role and vault profile.
- * `grant` is the unauthenticated context of the test: the TSP endpoint takes the credential in the request.
- */
+/** A signing record made as a client makes it: a timestamp request with a Basic credential of a new user to a TSP profile of its own; `grant` is the unauthenticated context. */
 export async function createSigningRecord(admin: APIRequestContext, grant: APIRequestContext, cleanup: Cleanup, name: string): Promise<SigningRecordRef> {
     const signing = await createSigningProfile(admin, cleanup, name);
     const vault = await createVaultProfile(admin, cleanup, `${name}-vault`);
@@ -443,9 +430,18 @@ export async function createSigningRecord(admin: APIRequestContext, grant: APIRe
     const tspUuid = String((tsp.json as Json).uuid);
     // the TSP profile names the signing profile, so it goes first; the records of the profile block both
     cleanup.addBeforeCertificates('TSP profile', name, async () => {
-        await send(admin, 'PATCH', `/api/v1/signingProfiles/${signing.uuid}/protocols/tsp/deactivate`);
-        const uuids = ((await send(admin, 'POST', `/api/v1/signingProfiles/${signing.uuid}/signingRecords`, { itemsPerPage: 100, pageNumber: 1, filters: [] })).json as Json | undefined)?.items as Json[] | undefined;
-        if (uuids?.length) await send(admin, 'DELETE', '/api/v1/signingRecords', uuids.map((r) => String(r.uuid)));
+        const deactivated = await send(admin, 'PATCH', `/api/v1/signingProfiles/${signing.uuid}/protocols/tsp/deactivate`);
+        if (deactivated.status >= 300 && deactivated.status !== 404) throw new Error(`Deactivating TSP on ${name} answered ${deactivated.status}: ${deactivated.text.slice(0, 300)}`);
+        const listed = await send(admin, 'POST', `/api/v1/signingProfiles/${signing.uuid}/signingRecords`, { itemsPerPage: 100, pageNumber: 1, filters: [] });
+        if (listed.status === 200) {
+            const uuids = (((listed.json as Json).items ?? []) as Json[]).map((r) => String(r.uuid));
+            if (uuids.length) {
+                const removed = await send(admin, 'DELETE', '/api/v1/signingRecords', uuids);
+                if (removed.status >= 300 && removed.status !== 404) throw new Error(`Deleting the signing records of ${name} answered ${removed.status}: ${removed.text.slice(0, 300)}`);
+            }
+        } else if (listed.status !== 404) {
+            throw new Error(`Listing the signing records of ${name} answered ${listed.status}: ${listed.text.slice(0, 300)}`);
+        }
         await removeUnlessGone(admin, `/api/v1/tspProfiles/${tspUuid}`);
     });
     await sendOk(admin, 'PATCH', `/api/v1/tspProfiles/${tspUuid}/enable`);
@@ -461,12 +457,6 @@ export async function createSigningRecord(admin: APIRequestContext, grant: APIRe
         const answer = await sendOk(admin, 'POST', `/api/v1/signingProfiles/${signing.uuid}/signingRecords`, { itemsPerPage: 100, pageNumber: 1, filters: [] });
         return ((answer.json as Json).items ?? []) as Json[];
     };
-    const releaseSigningProfile = async (): Promise<void> => {
-        const uuids = (await records()).map((r) => String(r.uuid));
-        if (uuids.length) await sendOk(admin, 'DELETE', '/api/v1/signingRecords', uuids);
-        await sendOk(admin, 'PATCH', `/api/v1/signingProfiles/${signing.uuid}/protocols/tsp/deactivate`);
-        await sendOk(admin, 'DELETE', `/api/v1/tspProfiles/${tspUuid}`);
-    };
     const answer = await grant.fetch(`/api/v1/protocols/tsp/signingProfiles/${name}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/timestamp-query', Authorization: `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}` },
@@ -475,5 +465,5 @@ export async function createSigningRecord(admin: APIRequestContext, grant: APIRe
     if (answer.status() !== 200) throw new Error(`The timestamp request answered ${answer.status()}: ${(await answer.text()).slice(0, 300)}`);
     await waitUntil(async () => (await records()).length > 0, `a signing record of ${name}`, 60_000);
     const record = (await records())[0];
-    return { uuid: String(record.uuid), signingProfileUuid: signing.uuid, releaseSigningProfile };
+    return { uuid: String(record.uuid), signingProfileUuid: signing.uuid };
 }
