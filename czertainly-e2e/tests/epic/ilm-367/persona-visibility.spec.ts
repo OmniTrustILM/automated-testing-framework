@@ -792,7 +792,7 @@ test.describe('enabled controls end in no refusal', () => {
         await useEnabledControls('P-update, certificate');
 
         expect(used.filter((u) => u.startsWith('P-owner')), 'P-owner uses at least the archive control').toContain('P-owner, C-own: archive-button');
-        expect(used, 'P-update uses Update Owner').toContain('P-update, certificate: Update Owner');
+        expect(used, 'P-update uses Update Owner').toContain('P-update, certificate: Update Owner zzz');
         expect(used.filter((u) => u.startsWith('P-update')), 'P-update uses at least one enabled control').not.toEqual([]);
         expect(used.filter((u) => u.startsWith('P-ro')), 'P-ro has no enabled changing control').toEqual([]);
         expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual([]);
