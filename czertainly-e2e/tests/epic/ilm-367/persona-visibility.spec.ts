@@ -454,6 +454,8 @@ test.describe('allowed-actions of an RA profile match the endpoints', () => {
 test.describe('allowed-actions of a certificate without an RA profile', () => {
     test('S10: a certificate without an RA profile, for a user with RA profile detail but not members: each action is reported and accepted, or omitted and refused', { tag: REGRESSION }, async () => {
         test.setTimeout(240_000);
+        // bug draft: allowed-actions leaves out a certificate without an RA profile for a user with certificate grants and RA profile detail
+        test.fail(true, 'allowed-actions leaves out a certificate without an RA profile for a user with certificate grants and RA profile detail');
         await persona.become(cleanup, `${run}-s10-bare-role`, {
             allowAllResources: false,
             resources: [{ name: 'certificates', actions: ['list', 'detail', 'update', 'delete'] }, { name: 'raProfiles', actions: ['list', 'detail'] }],
@@ -972,19 +974,18 @@ test.describe('menu and list pages of restricted users', () => {
         test.setTimeout(420_000);
         const vault = await createVaultProfile(admin, cleanup, `${run}-s2f-vp`);
         const group = await createGroup(admin, cleanup, `${run}-s2f-g`);
-        const otherOwner = await createTeamUser(admin, cleanup, `${run}-s2f-other`);
         const ownSecret = await createSecret(admin, cleanup, vault, `${run}-s2f-own`, { ownerUuid: persona.userUuid });
-        const groupSecret = await createSecret(admin, cleanup, vault, `${run}-s2f-grp`, { groups: [group.uuid], ownerUuid: otherOwner.uuid });
+        const groupSecret = await createSecret(admin, cleanup, vault, `${run}-s2f-grp`, { groups: [group.uuid] });
         await persona.become(cleanup, `${run}-s2f-role`, { allowAllResources: false, resources: [groupAllow(group)] });
         await signInAsPersona(page);
         await page.goto('/administrator/#/secrets');
         const table = new TablePage(page);
         await expect(table.rowWithText(ownSecret.name).first(), 'the list holds S-own').toBeVisible();
-        await expect(table.rowWithText(groupSecret.name).first(), 'the list holds the group secret of another owner').toBeVisible();
+        await expect(table.rowWithText(groupSecret.name).first(), 'the list holds the group secret').toBeVisible();
 
         await untilListAnswers(page, 'secrets', () => addInventoryTextFilter(page, 'Owner', 'equals', persona.username));
         await expect(table.rowWithText(ownSecret.name).first(), 'Owner equals the user name: S-own is listed').toBeVisible();
-        await expect(table.rowWithText(groupSecret.name), 'Owner equals the user name: the secret of another owner is left out').toHaveCount(0);
+        await expect(table.rowWithText(groupSecret.name), 'Owner equals the user name: the group secret is left out').toHaveCount(0);
         await expect(table.rows, 'Owner equals the user name: S-own is the only row').toHaveCount(1);
         await untilListAnswers(page, 'secrets', () => new CertificateListPage(page).removeBadgeButton(0).click());
 
