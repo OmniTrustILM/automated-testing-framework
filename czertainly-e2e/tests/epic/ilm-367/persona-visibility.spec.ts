@@ -1323,6 +1323,7 @@ test.describe('protocol and time quality detail pages', () => {
         const { discoveryProviderName, discoveryTarget } = env.smoke;
         if (!discoveryProviderName || !discoveryTarget) throw new Error('The discovery provider and target of the smoke environment are not configured');
         const name = `${run}-s25-discovery`;
+        const attribute = await createCustomAttribute(admin, cleanup, `${run}-s25-dnote`, ['discoveries']);
         await loginAsSmokeUser(page, env);
         const discoveries = new DiscoveryPage(page);
         await discoveries.goToPage();
@@ -1333,9 +1334,10 @@ test.describe('protocol and time quality detail pages', () => {
             await deleteDiscovery(admin, discoveryUuid);
         });
         await waitForDiscoveryCompletion(admin, discoveryUuid, 120_000);
+        await sendOk(admin, 'PATCH', `/api/v1/attributes/custom/resources/discoveries/objects/${discoveryUuid}/${attribute.uuid}`, [{ data: `${run}-value` }]);
         await persona.become(cleanup, `${run}-s25-discovery-role`, {
             allowAllResources: false,
-            resources: [{ name: 'discoveries', actions: ['list', 'detail'] }],
+            resources: [{ name: 'discoveries', actions: ['list', 'detail'] }, { name: 'attributes', actions: ['members'] }],
         });
 
         const ui = new PermissionPage(page);
@@ -1351,11 +1353,13 @@ test.describe('protocol and time quality detail pages', () => {
         await signInAsPersona(page);
         await open();
         await expectDisabledWithPermissionTooltip(page, trash, 'P-ro, discovery: Delete');
+        await expectAttributeEditingUnavailable(ui, attribute.name, 'P-ro, discovery');
 
         await page.context().clearCookies();
         await loginAsSmokeUser(page, env);
         await open();
         await expectEnabledWithoutPermissionTooltip(page, trash, 'administrator, discovery: Delete');
+        await expectEnabledWithoutPermissionTooltip(page, ui.row(attribute.name).getByTestId('edit-button'), 'administrator, discovery: custom attribute editing');
     });
 });
 
