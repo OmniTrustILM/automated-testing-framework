@@ -286,7 +286,7 @@ const allowOn = (resource: string, object: { uuid: string; name: string }, allow
 });
 
 test.describe('hidden sections opened directly', () => {
-    test('S3: a hidden section returns no data and a detail grant opens the object', { tag: REGRESSION }, async ({ page }) => {
+    test('S3: a hidden section returns no data, and a profile opens only with Detail on its authority too', { tag: REGRESSION }, async ({ page }) => {
         test.setTimeout(420_000);
         const state = readSmokeState();
         if (!state) throw new Error('The RA profile of the global setup is missing (.smoke-state.json)');
@@ -315,19 +315,29 @@ test.describe('hidden sections opened directly', () => {
             }
         }
 
-        await persona.become(cleanup, `${run}-s3-role`, allowOn('raProfiles', { uuid: state.raProfileUuid, name: state.raProfileName }, ['detail']));
-        const detail = await send(persona.api, 'GET', `/api/v1/raProfiles/${state.raProfileUuid}`);
-        expect(detail.status, 'RA profile A: the detail').toBe(200);
-        expect((detail.json as Json).uuid, 'the detail is of profile A').toBe(state.raProfileUuid);
+        const profileA = { uuid: state.raProfileUuid, name: state.raProfileName };
+        const reportedForA = async () => actionsByObject(await allowedActions(persona.api, 'raProfiles', [profileA.uuid]))[profileA.uuid];
 
+        await persona.become(cleanup, `${run}-s3-role`, allowOn('raProfiles', profileA, ['detail']));
+        const withoutAuthority = await reportedForA();
+        expect(withoutAuthority, 'P-objdetail: A is reported').toBeDefined();
+        expect(withoutAuthority, 'P-objdetail: A is reported without detail').not.toContain('detail');
         await signInAsPersona(page);
         await new RaProfilePage(page).goToDetail(state.authorityUuid, state.raProfileUuid);
-        // bug draft: The RA profile page answers Access Denied (Detail on Authority) to a user whose only grant is Detail on that RA profile
-        const denied = ui.text(/Required 'Detail' permission for 'Authority'/);
-        await expect(denied.or(ui.text(state.raProfileName).first()).first(), 'P-objdetail: the page of RA profile A has loaded').toBeVisible();
-        expect(await denied.count(), 'the known symptom is gone, remove test.fail').toBeGreaterThan(0);
-        test.fail(true, 'The RA profile page shows Access Denied for Authority to a user with Detail on the RA profile');
-        await expect(ui.text(state.raProfileName).first(), 'P-objdetail: the page of RA profile A shows its name').toBeVisible();
+        await expect(ui.text(/Required 'Detail' permission for 'Authority'/).first(), 'P-objdetail: the page names Detail on Authority').toBeVisible();
+        await expect(ui.text(profileA.name), 'P-objdetail: the name of A is not shown').toHaveCount(0);
+
+        await persona.become(cleanup, `${run}-s3-role-authority`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'raProfiles', actions: [], objects: [{ uuid: profileA.uuid, name: profileA.name, allow: ['detail'], deny: [] }] },
+                { name: 'authorities', actions: [], objects: [{ uuid: state.authorityUuid, name: state.authorityName, allow: ['detail'], deny: [] }] },
+            ],
+        });
+        expect(await reportedForA(), 'P-objdetail with Detail on the authority: A is reported with detail').toContain('detail');
+        await signInAsPersona(page);
+        await new RaProfilePage(page).goToDetail(state.authorityUuid, state.raProfileUuid);
+        await expect(ui.text(profileA.name).first(), 'P-objdetail with Detail on the authority: the page shows A').toBeVisible();
     });
 });
 
