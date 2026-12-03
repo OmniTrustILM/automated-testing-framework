@@ -5,7 +5,7 @@
 
 import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Locator, Page } from '@playwright/test';
 import { chooseOption } from '../../../pages/ui/select';
-import { addInventoryTextFilter } from '../../../pages/ui/list';
+import { addInventoryTextFilter, rowCheckbox } from '../../../pages/ui/list';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createCustomAttribute, createGroup, envFor, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
@@ -1174,36 +1174,35 @@ test.describe('locations tab of a certificate', () => {
     test('S23: Push to location and Remove follow each selected location', { tag: REGRESSION }, async ({ page }) => {
         test.setTimeout(600_000);
         const f = await locationFixture('s23');
-        const ui = new PermissionPage(page);
-        const locationsWidget = () => widgetTitled(ui.main, 'Certificate Locations');
-        const checkRow = (scope: Locator, name: string, checked: boolean) => ui.rowCheckbox(name, scope).setChecked(checked);
+        const certificatePage = new CertificateDetailPage(page);
+        const checkRow = (scope: Locator, name: string, checked: boolean) => rowCheckbox(scope, name).setChecked(checked);
         const expectEnabled = async (control: Locator, label: string) => expect(control, `${label} is enabled`).toBeEnabled();
         const expectDisabledByPermission = (control: Locator, label: string) => expectDisabledWithPermissionTooltip(control, label);
         const openLocations = async (certificateUuid: string) => {
-            await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
-            await ui.tab('Locations').click();
-            await expect(locationsWidget(), 'the Locations tab is shown').toBeVisible();
+            await certificatePage.goToDetail(certificateUuid);
+            await certificatePage.tab('Locations').click();
+            await expect(certificatePage.locationsWidget, 'the Locations tab is shown').toBeVisible();
             await dismissToasts(page);
         };
         const openPushDialog = async () => {
             await dismissToasts(page);
-            await locationsWidget().getByTestId('plus-button').click();
-            return ui.dialog();
+            await certificatePage.addLocationButton.click();
+            return certificatePage.locationsDialog;
         };
-        const pushButton = (dialog: Locator) => ui.dialogButton('Push', true, dialog);
+        const pushButton = () => certificatePage.locationsDialogButton('Push', true);
         const checkRemove = async (rows: KeystoreLocation[], label: string, allowed: boolean) => {
-            for (const location of [f.l1, f.l2]) await checkRow(locationsWidget(), location.name, rows.includes(location));
-            const remove = locationsWidget().getByTestId('trash-button');
+            for (const location of [f.l1, f.l2]) await checkRow(certificatePage.locationsWidget, location.name, rows.includes(location));
+            const remove = certificatePage.removeLocationButton;
             if (allowed) await expectEnabled(remove, label);
             else await expectDisabledByPermission(remove, label);
         };
         const checkPush = async (location: KeystoreLocation, label: string, allowed: boolean) => {
             const dialog = await openPushDialog();
             await checkRow(dialog, location.name, true);
-            if (allowed) await expectEnabled(pushButton(dialog), label);
-            else await expectDisabledByPermission(pushButton(dialog), label);
+            if (allowed) await expectEnabled(pushButton(), label);
+            else await expectDisabledByPermission(pushButton(), label);
             await dismissToasts(page);
-            await ui.dialogButton('Cancel', false, dialog).click();
+            await certificatePage.locationsDialogButton('Cancel').click();
         };
 
         try {
@@ -1235,19 +1234,19 @@ test.describe('locations tab of a certificate', () => {
             await openLocations(f.push.uuid);
             const pushDialog = await openPushDialog();
             await checkRow(pushDialog, f.l1.name, true);
-            const alias = ui.field('Alias', pushDialog);
+            const alias = certificatePage.locationsDialogField('Alias');
             await expect(alias, 'the Alias field is editable once the push attributes are loaded').toBeEnabled();
             await alias.click();
             await alias.fill(`${run}-s23-push`);
             await dismissToasts(page);
-            await pushButton(pushDialog).click();
+            await pushButton().click();
             await expect.poll(() => locationsOf(admin, f.push.uuid), 'P-loc: C-push is in L1').toEqual([f.l1.uuid]);
 
             await openLocations(f.own.uuid);
-            await checkRow(locationsWidget(), f.l1.name, true);
+            await checkRow(certificatePage.locationsWidget, f.l1.name, true);
             await dismissToasts(page);
-            await locationsWidget().getByTestId('trash-button').click();
-            await ui.dialogButton('Remove', true).click();
+            await certificatePage.removeLocationButton.click();
+            await certificatePage.locationsDialogButton('Remove', true).click();
             await expect.poll(() => locationsOf(admin, f.own.uuid), 'C-own is no longer in L1').toEqual([f.l2.uuid]);
         } finally {
             for (const c of [f.own, f.push]) await removeFromLocations(admin, [f.l1, f.l2], c.uuid);

@@ -41,6 +41,12 @@ export class CertificateDetailPage {
     readonly updateOwnerButton: Locator;
     readonly stateBadge: Locator;
 
+    // Locations tab: the widget with Push (plus) and Remove (trash), and the dialog of Push and Remove
+    readonly locationsWidget: Locator;
+    readonly addLocationButton: Locator;
+    readonly removeLocationButton: Locator;
+    readonly locationsDialog: Locator;
+
     // Registration
     readonly registrationWidget: Locator;
 
@@ -66,6 +72,19 @@ export class CertificateDetailPage {
         this.stateBadge = this.main.locator('tr[data-id="certState"] [data-testid="certificate-status"]');
 
         this.registrationWidget = widgetTitled(this.main, 'Registration');
+
+        this.locationsWidget = widgetTitled(this.main, 'Certificate Locations');
+        this.addLocationButton = this.locationsWidget.getByTestId('plus-button');
+        this.removeLocationButton = this.locationsWidget.getByTestId('trash-button');
+        this.locationsDialog = page.getByRole('dialog');
+    }
+
+    locationsDialogField(label: string): Locator {
+        return this.locationsDialog.getByLabel(label);
+    }
+
+    locationsDialogButton(name: string, exact = false): Locator {
+        return this.locationsDialog.getByRole('button', { name, exact });
     }
 
     tab(name: DetailTab): Locator {

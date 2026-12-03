@@ -51,6 +51,11 @@ export async function addInventoryTextFilter(page: Page, field: string, conditio
     await main.locator('#addFilter').click();
 }
 
+/** The checkbox of the table row that holds `name`, within `scope` (a list, a widget or a dialog). */
+export function rowCheckbox(scope: Locator, name: string): Locator {
+    return scope.getByRole('row').filter({ hasText: name }).getByRole('checkbox');
+}
+
 export interface ListBody {
     filters?: JsonObject[];
     itemsPerPage?: number;
