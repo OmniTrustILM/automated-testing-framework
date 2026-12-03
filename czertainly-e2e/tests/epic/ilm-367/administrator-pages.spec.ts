@@ -101,7 +101,7 @@ test.describe('administrator, detail pages', () => {
 
         await page.goto(`/administrator/#/secrets/detail/${secret.uuid}`);
         await expect(ui.control('pencil-button'), 'the secret page is shown').toBeVisible();
-        await expectEnabled('secret', ['pencil-button', 'trash-button', 'zzz-button']);
+        await expectEnabled('secret', ['pencil-button', 'trash-button', 'times-button']);
         const reportedForSecret = await reportedFor('secrets', secret.uuid);
         expect(reportedForSecret, 'the secret page is opened for the secret whose actions were asked for').toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
 
