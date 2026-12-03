@@ -6,9 +6,8 @@
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, adminApi, envFor } from '../../../utils/epicOwnership';
-import { LoginPage } from '../../../pages/LoginPage';
-import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
+import { Cleanup, adminApi } from '../../../utils/epicOwnership';
+import { signInAsAdministrator, signInAsPersona } from '../../../pages/ui/signIn';
 import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
 import { Persona } from '../../../utils/epicVisibility';
 
@@ -50,7 +49,7 @@ test('S24: the Appearance form is editable for the administrator and disabled fo
     const primary = settings.primaryColorInput;
     const save = settings.appearanceSaveButton;
 
-    await loginAsSmokeUser(page, env);
+    await signInAsAdministrator(page, env);
     await settings.openAppearance();
     await expect(primary, 'the Appearance form is shown').toBeVisible();
     await expect(primary, 'administrator: the colour is editable').toBeEnabled();
@@ -59,10 +58,7 @@ test('S24: the Appearance form is editable for the administrator and disabled fo
     await expect(save, 'administrator: a changed value can be saved').toBeEnabled();
     await page.reload();
 
-    await page.context().clearCookies();
-    const login = new LoginPage(page, envFor(env, 'P'));
-    await login.goto();
-    await login.login();
+    await signInAsPersona(page, env);
     await page.goto('/administrator/#/settings');
     await expect(settings.utilsTab, 'the settings page is shown to the read-only user').toBeVisible();
     // the build under test hides the Appearance tab from this user instead of disabling its form (reported in the PR notes)

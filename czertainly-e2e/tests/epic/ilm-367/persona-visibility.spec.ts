@@ -14,8 +14,7 @@ import { watchApiCall } from '../../../pages/ui/waitForResponse';
 import { expectDisabledWithPermissionTooltip, expectEnabledWithoutPermissionTooltip, expectNamesMissingPermission } from '../../../pages/ui/permissionTooltip';
 import { SigningProfileDetailPage } from '../../../pages/SigningProfileDetailPage';
 import { widgetTitled } from '../../../pages/ui/widget';
-import { LoginPage } from '../../../pages/LoginPage';
-import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
+import { signInAsPersona as signInPersona, signInAsAdministrator as signInAdministrator } from '../../../pages/ui/signIn';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { RolePage } from '../../../pages/RolePage';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
@@ -328,7 +327,7 @@ test.describe('menu listings', () => {
 
         await expectListings({ persona: 'P0', shown: shown(false, false, false) });
         await expectListings({ persona: 'P-create', shown: shown(true, false, false), doc: { allowAllResources: false, resources: [{ name: 'certificates', actions: ['create'] }] } });
-        await expectListings({ persona: 'P-group', shown: shown(false, false, true), doc: allowOn('groups', g, ['members']) });
+        await expectListings({ persona: 'P-group', shown: shown(false, false, true), doc: { allowAllResources: false, resources: [groupAllow(g)] } });
         await expectListings({
             // S-gd sits in the allowed group and in D, and that group holds no other secret: nothing is left to list
             persona: 'P-denied', shown: shown(false, false, false),
@@ -661,8 +660,7 @@ test.describe('allowed-actions request fails', () => {
         expect(aborted, 'the allowed-actions request was sent and aborted').toBeGreaterThan(0);
 
         const abortedForReadOnly = aborted;
-        await page.context().clearCookies();
-        await loginAsSmokeUser(page, env);
+        await signInAsAdministrator(page);
         await openDetail();
         for (const [testId, control] of Object.entries(changing)) {
             await expect(control, `administrator: ${testId} is enabled from the profile`).toBeEnabled();
@@ -921,12 +919,8 @@ async function expectAttributeEditingUnavailable(attributeRow: Locator, hint: Lo
     await expect(hint.first(), `${label}: the page names the missing permission`).toBeVisible();
 }
 
-async function signInAsPersona(page: Page): Promise<void> {
-    await page.context().clearCookies();
-    const login = new LoginPage(page, envFor(env, 'P'));
-    await login.goto();
-    await login.login();
-}
+const signInAsPersona = (page: Page) => signInPersona(page, env);
+const signInAsAdministrator = (page: Page) => signInAdministrator(page, env);
 
 test.describe('menu and list pages of restricted users', () => {
     test('S2: the menu hides the sections the user cannot open', { tag: REGRESSION }, async ({ page }) => {
@@ -1104,8 +1098,7 @@ test.describe('list pages follow the permission', () => {
         await page.goto('/administrator/#/certificates');
         await expect(ui.control('add-certificate-button'), 'P-create: Add on Certificates is enabled').toBeEnabled();
 
-        await page.context().clearCookies();
-        await loginAsSmokeUser(page, env);
+        await signInAsAdministrator(page);
         await page.goto('/administrator/#/certificates');
         const adminDelete = ui.control('delete-button').first();
         await expect(adminDelete, 'administrator: Delete is disabled with no row checked').toBeDisabled();
@@ -1305,8 +1298,7 @@ test.describe('protocol and time quality detail pages', () => {
             for (const control of await changing.all()) await expect(control, `P-ro, ${p.label}: every changing control is disabled`).toBeDisabled();
         }
 
-        await page.context().clearCookies();
-        await loginAsSmokeUser(page, env);
+        await signInAsAdministrator(page);
         for (const p of pages) {
             await open(p.url);
             for (const testId of p.controls) {
@@ -1358,8 +1350,7 @@ test.describe('protocol and time quality detail pages', () => {
         await expectDeniedFor(['check-button']);
         await sendOk(admin, 'PATCH', `${accountPath}/enable`);
 
-        await page.context().clearCookies();
-        await loginAsSmokeUser(page, env);
+        await signInAsAdministrator(page);
         await open();
         for (const testId of ['cross-circle-button', 'times-button']) {
             await expectEnabledWithoutPermissionTooltip(ui.control(testId).first(), `administrator: ${testId}`);
@@ -1391,8 +1382,7 @@ test.describe('protocol and time quality detail pages', () => {
         await open();
         await expectDisabledWithPermissionTooltip(remove, 'P-ro, signing record: Delete');
 
-        await page.context().clearCookies();
-        await loginAsSmokeUser(page, env);
+        await signInAsAdministrator(page);
         await open();
         await expectEnabledWithoutPermissionTooltip(remove, 'administrator, signing record: Delete');
     });
@@ -1403,7 +1393,7 @@ test.describe('protocol and time quality detail pages', () => {
         if (!discoveryProviderName || !discoveryTarget) throw new Error('The discovery provider and target of the smoke environment are not configured');
         const name = `${run}-s25-discovery`;
         const attribute = await createCustomAttribute(admin, cleanup, `${run}-s25-dnote`, ['discoveries']);
-        await loginAsSmokeUser(page, env);
+        await signInAsAdministrator(page);
         const discoveries = new DiscoveryPage(page);
         await discoveries.goToPage();
         const discoveryUuid = await discoveries.createDiscovery(name, discoveryProviderName, 'IP-Hostname', discoveryTarget);
@@ -1428,15 +1418,13 @@ test.describe('protocol and time quality detail pages', () => {
             await expect(ui.detailRow('status'), 'the discovery details load').toContainText(/completed/i);
         };
 
-        await page.context().clearCookies();
         await signInAsPersona(page);
         await open();
         await expectDisabledWithPermissionTooltip(trash, 'P-ro, discovery: Delete');
         await ui.tab('Attributes').click();
         await expectAttributeEditingUnavailable(ui.row(attribute.name), ui.text(/You need the Update permission/), 'P-ro, discovery');
 
-        await page.context().clearCookies();
-        await loginAsSmokeUser(page, env);
+        await signInAsAdministrator(page);
         await open();
         await expectEnabledWithoutPermissionTooltip(trash, 'administrator, discovery: Delete');
         await ui.tab('Attributes').click();
@@ -1461,8 +1449,7 @@ test.describe('key import', () => {
         await openKeys();
         await expectDisabledWithPermissionTooltip(add, 'P-ro: Add key (the way to import key material)');
 
-        await page.context().clearCookies();
-        await loginAsSmokeUser(page, env);
+        await signInAsAdministrator(page);
         await openKeys();
         await expect(add, 'administrator: Add key is enabled').toBeEnabled();
         await add.click();
