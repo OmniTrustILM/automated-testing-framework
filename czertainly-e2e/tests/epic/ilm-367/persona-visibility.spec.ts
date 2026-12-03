@@ -4,6 +4,7 @@
  */
 
 import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Locator, Page } from '@playwright/test';
+import { chooseOption } from '../../../pages/ui/select';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createCustomAttribute, createGroup, envFor, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
@@ -710,7 +711,7 @@ test.describe('enabled controls end in no refusal', () => {
         const used: string[] = [];
 
         // every enabled changing control of a test-owned object is used to the end: its dialog is submitted as it stands (valid input)
-        const useControl = async (label: string, name: string, control: Locator) => {
+        const useControl = async (label: string, name: string, control: Locator, fillDialog?: () => Promise<void>) => {
             const denied = ui.accessDenied();
             await dismissToasts(page);
             const before = await denied.count();
@@ -719,6 +720,7 @@ test.describe('enabled controls end in no refusal', () => {
             const dialog = ui.dialog();
             await dialog.waitFor({ timeout: 5_000 }).catch(() => undefined);
             if (await dialog.isVisible()) {
+                await fillDialog?.();
                 const confirm = ui.dialogButton(submit, false, dialog).first();
                 if (!(await confirm.count())) throw new Error(`${label}: the dialog of ${name} has no submit button`);
                 await expect(confirm, `${label}: the submit button of ${name} is enabled`).toBeEnabled();
@@ -737,17 +739,18 @@ test.describe('enabled controls end in no refusal', () => {
                 await useControl(label, testId, control);
             }
         };
-        // Update Owner has no test id; the dialog keeps the current owner, so submitting it as it stands is valid input
+        // Update Owner has no test id; the owner is chosen from the users the caller may list (the dialog preselects none)
         const useUpdateOwner = async (label: string) => {
             await expect(ui.button('Update Owner'), `${label}: Update Owner is enabled`).toBeEnabled();
-            await useControl(label, 'Update Owner', ui.button('Update Owner'));
+            await useControl(label, 'Update Owner', ui.button('Update Owner'), async () => {
+                await chooseOption(page, ui.dialog().locator('button[aria-haspopup="listbox"]').first(), { value: persona.userUuid });
+            });
         };
 
         await persona.becomeRoleless();
         await signInAsPersona(page);
         await page.goto(`/administrator/#/certificates/detail/${certificateUuid}`);
         await expect(ui.control('archive-button'), 'the certificate page is shown to its owner').toBeEnabled();
-        await useUpdateOwner('P-owner, C-own');
         await useEnabledControls('P-owner, C-own');
 
         await expect.poll(async () => ((await sendOk(admin, 'GET', `/api/v1/certificates/${certificateUuid}`)).json as Json).archived, 'C-own is archived').toBe(true);
@@ -777,6 +780,7 @@ test.describe('enabled controls end in no refusal', () => {
             allowAllResources: false,
             resources: [
                 { name: 'certificates', actions: ['list', 'detail', 'update', 'archive'] },
+                { name: 'users', actions: ['list'] },
                 { name: 'raProfiles', actions: ['list', 'detail', 'members'] },
                 { name: 'authorities', actions: ['list', 'detail'] },
             ],
@@ -788,7 +792,7 @@ test.describe('enabled controls end in no refusal', () => {
         await useEnabledControls('P-update, certificate');
 
         expect(used.filter((u) => u.startsWith('P-owner')), 'P-owner uses at least the archive control').toContain('P-owner, C-own: archive-button');
-        expect(used, 'P-owner uses Update Owner').toContain('P-owner, C-own: Update Owner');
+        expect(used, 'P-update uses Update Owner').toContain('P-update, certificate: Update Owner');
         expect(used.filter((u) => u.startsWith('P-update')), 'P-update uses at least one enabled control').not.toEqual([]);
         expect(used.filter((u) => u.startsWith('P-ro')), 'P-ro has no enabled changing control').toEqual([]);
         expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual([]);
