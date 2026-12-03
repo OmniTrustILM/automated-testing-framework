@@ -245,7 +245,11 @@ export async function createSecret(
         name, description: 'Epic test secret', secret: { type: 'generic', content: 'epic-367-content' }, attributes: [], customAttributes: [],
     });
     const uuid = String((created.json as Json).uuid);
-    cleanup.add('secret', name, () => sendOk(admin, 'DELETE', `/api/v1/secrets/${uuid}?deleteInVaults=true`));
+    cleanup.add('secret', name, async () => {
+        await sendOk(admin, 'DELETE', `/api/v1/secrets/${uuid}?deleteInVaults=true`);
+        // Core removes the secret asynchronously and refuses to delete its vault profile until it is gone
+        await waitUntil(async () => (await send(admin, 'GET', `/api/v1/secrets/${uuid}`)).status === 404, `the secret ${name} is gone`, 60_000);
+    });
     await waitForSecretState(admin, uuid, 'active');
     await sendOk(admin, 'PATCH', `/api/v1/secrets/${uuid}/enable`);
     await waitUntil(async () => ((await sendOk(admin, 'GET', `/api/v1/secrets/${uuid}`)).json as Json).enabled === true, `the secret ${name} is enabled`, 60_000);
