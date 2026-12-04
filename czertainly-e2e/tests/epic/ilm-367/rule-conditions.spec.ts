@@ -121,8 +121,12 @@ test.describe('rule condition values', () => {
         await condition.open(singleUuid);
         await condition.items.openItem('Key Size', 'equals');
         await expect(condition.items.selectedValue('2048'), 'the single-value condition opens with 2048 selected').toBeVisible();
+    });
 
-        // a value the field's catalogue does not offer
+    test('S38: a rule value the field\'s catalogue does not offer is kept when its operator is changed', { tag: ['@epic-367', '@regression'] }, async ({ page }) => {
+        // bug draft: Changing the operator of a compliance rule condition clears a value the field's catalogue does not offer
+        test.fail();
+        await signInAsAdministrator(page, env);
         const sameSize = await sendOk(admin, 'POST', '/api/v1/certificates', {
             itemsPerPage: 1, pageNumber: 1, filters: [propertyFilter('KEY_SIZE', 'EQUALS', [7680])],
         });
