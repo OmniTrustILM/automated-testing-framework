@@ -95,7 +95,7 @@ test.describe('filter value lists', () => {
         const caller = await fieldsOf(persona.api, CERTIFICATES_SEARCH);
         const administrator = await fieldsOf(admin, CERTIFICATES_SEARCH);
 
-        expect(valueNames(field(caller, 'RA Profile')), 'P-cert: the RA Profile field lists A').toContain(profileB.name);
+        expect(valueNames(field(caller, 'RA Profile')), 'P-cert: the RA Profile field lists A').toContain(profileA.name);
         expect(valueNames(field(caller, 'RA Profile')), 'P-cert: the RA Profile field does not list B').not.toContain(profileB.name);
         expect(valueNames(field(caller, 'RA Profile')).filter((n) => n !== profileA.name), 'P-cert: the RA Profile field lists A only').toEqual([]);
         for (const label of ['Owner', 'Groups', 'Locations']) expectTyped(field(caller, label), `P-cert: ${label}`);
@@ -116,7 +116,7 @@ test.describe('filter value lists', () => {
         await persona.become(cleanup, `${run}-s33-role`, certPersona(profileA));
 
         const caller = await fieldsOf(persona.api, CERTIFICATES_RULES);
-        expect(valueNames(field(caller, 'RA Profile')), 'P-cert: the RA Profile field lists A only').toEqual([profileB.name]);
+        expect(valueNames(field(caller, 'RA Profile')), 'P-cert: the RA Profile field lists A only').toEqual([profileA.name]);
         expect(valueNames(field(caller, 'RA Profile')), 'P-cert: B is not listed').not.toContain(profileB.name);
         for (const label of ['Groups', 'Locations']) expect(valueNames(field(caller, label)), `P-cert: ${label} has an empty value list`).toEqual([]);
         expect(valueNames(field(caller, 'Groups')), 'P-cert: the group is not named').not.toContain(group.name);
@@ -157,7 +157,7 @@ test.describe('filter value lists', () => {
             const administrator = await fieldsOf(admin, path);
             for (const label of storedFields) {
                 const values = (field(caller, label).value ?? []) as unknown[];
-                expect(values.length, `P-cert ${path}: ${label} lists stored values`).toBeGreaterThan(100000);
+                expect(values.length, `P-cert ${path}: ${label} lists stored values`).toBeGreaterThan(0);
                 expect([...values].map(String).sort(), `P-cert ${path}: ${label} the same as for the administrator`).toEqual(((field(administrator, label).value ?? []) as unknown[]).map(String).sort());
             }
         }
@@ -202,7 +202,7 @@ test.describe('filter value lists', () => {
         for (const path of [CERTIFICATES_SEARCH, CERTIFICATES_RULES]) {
             const names = valueNames(field(await fieldsOf(persona.api, path), 'RA Profile'));
             expect(names, `P-auth-x ${path}: lists A`).toContain(profileA.name);
-            expect(names, `P-auth-x ${path}: does not list B-y`).toContain(profileB.name);
+            expect(names, `P-auth-x ${path}: does not list B-y`).not.toContain(profileB.name);
         }
         const objects = ((await sendOk(persona.api, 'GET', '/api/v1/auth/resources/raProfiles/objects')).json as Json[]).map((o) => String(o.name));
         expect(objects, 'P-auth-x: the objects answer holds A').toContain(profileA.name);
