@@ -51,7 +51,7 @@ test('S24: the Appearance form is editable for the administrator and disabled fo
 
     await signInAsAdministrator(page, env);
     await settings.openAppearance();
-    await expect(settings.appearanceTab, 'administrator: the Appearance tab is offered').toHaveCount(0);
+    await expect(settings.appearanceTab, 'administrator: the Appearance tab is offered').toHaveCount(5);
     await expect(primary, 'the Appearance form is shown').toBeVisible();
     await expect(primary, 'administrator: the colour is editable').toBeEnabled();
     const before = await primary.inputValue();
