@@ -11,6 +11,7 @@ import { Cleanup, Json, adminApi, createGroup, send, sendOk } from '../../../uti
 import { createAuthority, deleteAuthority } from '../../../utils/authorityUtils';
 import { Persona, createKey, createRaProfileOfSetup, uploadCertificate } from '../../../utils/epicVisibility';
 import { newKeyMaterial } from '../../../utils/regression/pkiBuilders';
+import { L1_PATH, createKeystoreEntity, createKeystoreLocation } from '../../../utils/keystoreEntity';
 import { readSmokeState } from '../../../utils/smokeState';
 
 const REGRESSION = ['@epic-367', '@regression'];
@@ -90,6 +91,9 @@ test.describe('filter value lists', () => {
     test('S32: the filter dropdowns list only values the caller may list', { tag: REGRESSION }, async () => {
         const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s32-a`);
         const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s32-b`);
+        await createGroup(admin, cleanup, `${run}-s32-g`);
+        const entity = await createKeystoreEntity(admin, cleanup, env, `${run}-s32-e`);
+        await createKeystoreLocation(admin, cleanup, entity, `${run}-s32-l`, L1_PATH);
         await persona.become(cleanup, `${run}-s32-role`, certPersona(profileA));
 
         const caller = await fieldsOf(persona.api, CERTIFICATES_SEARCH);
@@ -100,12 +104,13 @@ test.describe('filter value lists', () => {
         expect(valueNames(field(caller, 'RA Profile')).filter((n) => n !== profileA.name), 'P-cert: the RA Profile field lists A only').toEqual([]);
         for (const label of ['Owner', 'Groups', 'Locations']) expectTyped(field(caller, label), `P-cert: ${label}`);
         for (const label of ['State', 'Validation status']) {
+            expect((field(administrator, label).value as unknown[]).length, `${label}: the administrator's list is not empty`).toBeGreaterThan(0);
             expect(field(caller, label).value, `${label}: the same enum list as for the administrator`).toEqual(field(administrator, label).value);
         }
 
         expect(valueNames(field(administrator, 'RA Profile')), 'administrator: every RA profile').toEqual(expect.arrayContaining([profileA.name, profileB.name]));
         for (const label of ['Owner', 'Groups', 'Locations']) {
-            expect(Array.isArray(field(administrator, label).value), `administrator: ${label} has a value list`).toBe(true);
+            expect(valueNames(field(administrator, label)).length, `administrator: ${label} has values`).toBeGreaterThan(0);
         }
     });
 
@@ -204,6 +209,8 @@ test.describe('filter value lists', () => {
             expect(names, `P-auth-x ${path}: lists A`).toContain(profileA.name);
             expect(names, `P-auth-x ${path}: does not list B-y`).not.toContain(profileB.name);
         }
+        const adminNames = valueNames(field(await fieldsOf(admin, CERTIFICATES_RULES), 'RA Profile'));
+        expect(adminNames, 'administrator: the rule filter fields list B-y').toContain(profileB.name);
         const objects = ((await sendOk(persona.api, 'GET', '/api/v1/auth/resources/raProfiles/objects')).json as Json[]).map((o) => String(o.name));
         expect(objects, 'P-auth-x: the objects answer holds A').toContain(profileA.name);
         expect(objects, 'P-auth-x: the objects answer does not hold B-y').not.toContain(profileB.name);
