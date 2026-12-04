@@ -185,9 +185,9 @@ test.describe('filter value lists', () => {
             name: `${run}-s36-y`, connectorUuid: String(setupAuthority.connectorUuid), wsUrl: env.smoke.ejbcaWsUrl!,
             credential: { uuid: state.credentialUuid, name: state.credentialName },
         });
-        const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s36-by`, authorityY.uuid);
-        // the authority is removed after its RA profile (the cleanup runs the last added step first)
+        // added before its RA profile: the cleanup runs the last added step first, so the authority goes after the profile
         cleanup.add('authority', authorityY.name, () => deleteAuthority(admin, authorityY.uuid));
+        const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s36-by`, authorityY.uuid);
         const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s36-ax`);
 
         const authorityX = { uuid: state.authorityUuid, name: state.authorityName };
