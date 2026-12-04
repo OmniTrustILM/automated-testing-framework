@@ -68,7 +68,7 @@ test.describe('allowed-actions request', () => {
             expect((await allowedActions(admin, resource, [certificateUuid])).status, `resource ${resource}`).toBe(422);
         }
 
-        expect((await allowedActions(admin, 'certificates', ['not-a-uuid'])).status, 'not-a-uuid').toBe(200);
+        expect((await allowedActions(admin, 'certificates', ['not-a-uuid'])).status, 'not-a-uuid').toBe(400);
         expect((await allowedActions(admin, 'certificates', [`urn:uuid:${certificateUuid}`])).status, 'the URN form').toBe(400);
 
         const upper = await allowedActions(admin, 'certificates', [certificateUuid.toUpperCase()]);
@@ -91,7 +91,7 @@ test.describe('allowed-actions answers', () => {
             const reported = actionsByObject(answer)[uuid];
             expect(reported, `${resource}: the object is reported to the administrator`).toBeDefined();
             expect(reported.length, `${resource}: the administrator is offered some actions`).toBeGreaterThan(0);
-            expect(reported, `${resource}: no create`).toContain('create');
+            expect(reported, `${resource}: no create`).not.toContain('create');
             expect(reported, `${resource}: no list`).not.toContain('list');
         }
     });

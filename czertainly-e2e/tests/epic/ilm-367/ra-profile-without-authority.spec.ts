@@ -51,7 +51,7 @@ test.describe('RA profile without an authority', () => {
             const stored = async () => (await sendOk(admin, 'GET', `/api/v1/raProfiles/${profile.uuid}`)).json as Json;
             expect((await stored()).authorityInstanceUuid ?? null, 'the profile has no authority').toBeNull();
             expect(customAttributeValue(await stored(), attribute.name), 'the attribute value is set').toBe(`${run}-before`);
-            expect((await stored()).enabled, 'the profile starts disabled').toBe(true);
+            expect((await stored()).enabled, 'the profile starts disabled').toBe(false);
 
             const reported = actionsByObject(await allowedActions(admin, 'raProfiles', [profile.uuid]))[profile.uuid];
             expect(reported, 'enable and update are reported').toEqual(expect.arrayContaining(['enable', 'update']));

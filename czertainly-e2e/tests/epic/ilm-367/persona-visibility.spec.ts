@@ -109,7 +109,7 @@ test.describe('certificate list contents', () => {
         expect(twoPerPage.pages[0].sort(), 'both certificates fit the first page of two').toEqual([certA.uuid, certB.uuid].sort());
 
         const statistics = (await sendOk(persona.api, 'GET', '/api/v1/statistics')).json as Json;
-        expect(statistics.totalCertificates, 'the dashboard statistics count').toBe(3);
+        expect(statistics.totalCertificates, 'the dashboard statistics count').toBe(2);
     });
 
     test('S5: members on every group shows every grouped object', { tag: REGRESSION }, async () => {
@@ -145,7 +145,7 @@ test.describe('certificate list contents', () => {
         let listed = (await listedCertificates(persona.api)).uuids;
         expect(listed, 'members on G, deny members on D: C-d is not listed').not.toContain(certD.uuid);
         expect(listed, 'members on G, deny members on D: C-g stays listed').toContain(certG.uuid);
-        expect((await send(persona.api, 'GET', `/api/v1/certificates/${certD.uuid}`)).status, 'the detail of C-d').toBe(200);
+        expect((await send(persona.api, 'GET', `/api/v1/certificates/${certD.uuid}`)).status, 'the detail of C-d').toBe(403);
 
         await persona.restore();
         await persona.become(cleanup, `${run}-s6-role-2`, {
@@ -167,7 +167,7 @@ test.describe('certificate list contents', () => {
             resources: [{ name: 'groups', actions: [], objects: [{ uuid: g.uuid, name: g.name, allow: ['members'], deny: [] }, denyD] }],
         });
         expect((await listedCertificates(persona.api)).uuids, 'the owner: C-d is listed').toContain(owned.uuid);
-        expect((await send(persona.api, 'GET', `/api/v1/certificates/${owned.uuid}`)).status, 'the owner: the detail of C-d').toBe(403);
+        expect((await send(persona.api, 'GET', `/api/v1/certificates/${owned.uuid}`)).status, 'the owner: the detail of C-d').toBe(200);
 
         await persona.restore();
         const foreign = await uploadCertificate(admin, cleanup, keys, `${run}-s29-foreign.example.com`, { groups: [g.uuid, d.uuid] });
@@ -204,7 +204,7 @@ test.describe('all-resources role with an object deny', () => {
         const editBody = (profile: { uuid: string; authorityUuid: string }) => raProfileEditBody(admin, profile, { description: `${run} changed` });
 
         const descriptionBefore = (await detail(profileA.uuid)).description ?? null;
-        expect((await send(persona.api, 'PUT', path(profileA.uuid), await editBody(profileA))).status, 'A: the PUT').toBe(200);
+        expect((await send(persona.api, 'PUT', path(profileA.uuid), await editBody(profileA))).status, 'A: the PUT').toBe(403);
         expect((await detail(profileA.uuid)).description ?? null, 'A is unchanged').toEqual(descriptionBefore);
         const putB = await send(persona.api, 'PUT', path(profileB.uuid), await editBody(profileB));
         expect(putB.status, `B: the PUT succeeds: ${putB.text}`).toBeLessThan(300);
@@ -225,7 +225,7 @@ test.describe('allowed-actions of an owner', () => {
 
         const answer = await allowedActions(persona.api, 'certificates', [hidden.uuid, randomUUID(), state.raProfileUuid, secret.uuid, visible.uuid, visible.uuid]);
         expect(answer.status, 'the answer').toBe(200);
-        expect(Object.keys(actionsByObject(answer)), 'only the visible certificate, once: the hidden one, the random uuid, the RA profile and the secret are left out').toEqual([hidden.uuid]);
+        expect(Object.keys(actionsByObject(answer)), 'only the visible certificate, once: the hidden one, the random uuid, the RA profile and the secret are left out').toEqual([visible.uuid]);
         const items = ((answer.json as { items: unknown[] }).items);
         expect(items, 'the visible certificate appears once').toHaveLength(1);
     });
