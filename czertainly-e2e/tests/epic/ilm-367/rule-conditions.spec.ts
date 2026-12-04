@@ -103,12 +103,15 @@ test.describe('rule condition values', () => {
         expect(afterUnchanged[0].value, 'the first condition is still [2048, 4096], not null').not.toBeNull();
         expect(sizes(afterUnchanged[0].value), 'the first condition keeps both values').toEqual(['2048', '4096']);
 
-        await condition.items.startItem('Key Size', 'equals');
-        await condition.items.typeValues('Key Size', ['2048', '4096']);
+        // the widget refuses a second item with the same field and operator, so the new item is on the field next to it
+        await condition.items.startItem('Alternative Key Size', 'equals');
+        await condition.items.typeValues('Alternative Key Size', ['2048', '4096']);
         const added = await actAndWaitForApi(page, savesCondition, () => condition.items.commit());
         expect(added.status(), 'the added condition item is accepted').toBe(200);
         const afterAdded = await storedItems(conditionUuid);
         expect(afterAdded.length, 'the condition now holds two items').toBe(2);
+        expect(afterAdded.map((i) => i.fieldIdentifier), 'the new item is on its own field').toContain('KEY_SIZE');
+        expect(new Set(afterAdded.map((i) => i.fieldIdentifier)).size, 'the two items are on different fields').toBe(2);
         for (const item of afterAdded) expect(sizes(item.value), `${JSON.stringify(item.value)}: both values are stored`).toEqual(['2048', '4096']);
 
         // the administrator: a single value, not a list; a certificate with an RSA 2048 key is in the inventory
