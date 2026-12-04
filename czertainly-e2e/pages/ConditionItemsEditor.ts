@@ -46,6 +46,7 @@ export class ConditionItemsEditor {
     async typeValues(values: readonly string[]): Promise<void> {
         const input = this.widget.getByRole('textbox', { name: 'Filter Value' });
         for (const value of values) {
+            await input.click();
             await input.fill(value);
             await this.widget.getByRole('button', { name: 'Add', exact: true }).click();
             await expect(this.selectedValue(value), `${value} is added to the item`).toBeVisible();
