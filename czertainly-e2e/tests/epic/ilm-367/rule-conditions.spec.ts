@@ -4,7 +4,7 @@
  * HOW: the shared persona account edits a condition through the UI; the administrator opens single-value conditions whose value the catalogue does not offer.
  */
 
-import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
+import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Page } from '@playwright/test';
 import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, sendOk } from '../../../utils/epicOwnership';
@@ -96,6 +96,7 @@ test.describe('rule condition values', () => {
         const savesCondition = { method: 'PUT', path: new RegExp(`/workflows/conditions/${conditionUuid}$`) };
 
         await condition.items.openItem('Key Size', 'equals');
+        await expect(condition.items.typedInput, 'P-cert-a is offered typed input, not a value list, for Key Size').toBeVisible();
         const unchanged = await actAndWaitForApi(page, savesCondition, () => condition.items.commit());
         expect(unchanged.status(), 'the unchanged save is accepted').toBe(200);
         const afterUnchanged = await storedItems(conditionUuid);
@@ -110,7 +111,7 @@ test.describe('rule condition values', () => {
         expect(added.status(), 'the added condition item is accepted').toBe(200);
         const afterAdded = await storedItems(conditionUuid);
         expect(afterAdded.length, 'the condition now holds two items').toBe(2);
-        expect(afterAdded.map((i) => i.fieldIdentifier), 'the new item is on its own field').toContain('KEY_SIZE');
+        expect(afterAdded.map((i) => i.fieldIdentifier), 'the first item stays on Key Size').toContain('KEY_SIZE');
         expect(new Set(afterAdded.map((i) => i.fieldIdentifier)).size, 'the two items are on different fields').toBe(2);
         for (const item of afterAdded) expect(sizes(item.value), `${JSON.stringify(item.value)}: both values are stored`).toEqual(['2048', '4096']);
 
@@ -123,9 +124,7 @@ test.describe('rule condition values', () => {
         await expect(condition.items.selectedValue('2048'), 'the single-value condition opens with 2048 selected').toBeVisible();
     });
 
-    test('S38: a rule value the field\'s catalogue does not offer is kept when its operator is changed', { tag: ['@epic-367', '@regression'] }, async ({ page }) => {
-        // bug draft: Changing the operator of a compliance rule condition clears a value the field's catalogue does not offer
-        test.fail();
+    async function openComplianceRule(page: Page): Promise<ComplianceProfileDetailPage> {
         await signInAsAdministrator(page, env);
         const sameSize = await sendOk(admin, 'POST', '/api/v1/certificates', {
             itemsPerPage: 1, pageNumber: 1, filters: [propertyFilter('KEY_SIZE', 'EQUALS', [7680])],
@@ -144,6 +143,18 @@ test.describe('rule condition values', () => {
         await profilePage.editInternalRule(ruleName);
         await profilePage.items.openItem('Key Size', 'equals');
         await expect(profilePage.items.selectedValue('7680'), 'the compliance rule opens with 7680 selected').toBeVisible();
+        return profilePage;
+    }
+
+    test('S38: a compliance rule on a value the field\'s catalogue does not offer opens with it selected', { tag: ['@epic-367', '@regression'] }, async ({ page }) => {
+        await openComplianceRule(page);
+    });
+
+    test('S38: a rule value the field\'s catalogue does not offer is kept when its operator is changed', { tag: ['@epic-367', '@regression'] }, async ({ page }) => {
+        // bug draft: Changing the operator of a compliance rule condition clears a value the field's catalogue does not offer
+        test.fail();
+        const ruleName = `${run}-s38-compliance`;
+        const profilePage = await openComplianceRule(page);
         await profilePage.items.chooseOperator('not equals');
         await profilePage.items.commit();
         await profilePage.save();

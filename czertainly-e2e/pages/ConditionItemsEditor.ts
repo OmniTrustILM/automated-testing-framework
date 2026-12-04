@@ -24,6 +24,10 @@ export class ConditionItemsEditor {
         return this.widget.getByRole('button', { name: /^(Apply|Update)$/ });
     }
 
+    get typedInput(): Locator {
+        return this.widget.getByRole('textbox', { name: 'Filter Value' });
+    }
+
     selectedValue(value: string): Locator {
         return this.widget.getByRole('button', { name: `Remove ${value}`, exact: true });
     }
@@ -44,7 +48,7 @@ export class ConditionItemsEditor {
     }
 
     async typeValues(field: string, values: readonly string[]): Promise<void> {
-        const input = this.widget.getByRole('textbox', { name: 'Filter Value' });
+        const input = this.typedInput;
         for (const value of values) {
             await input.click();
             await input.fill(value);
