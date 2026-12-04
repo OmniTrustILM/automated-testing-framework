@@ -721,7 +721,7 @@ test.describe('certificate without a location permission', () => {
 
         const locationsTab = certificatePage.tab('Locations');
         if (await locationsTab.count() > 0) await expect(locationsTab, 'the Locations tab is disabled').toBeDisabled();
-        expect(locationRequests, 'the certificate\'s locations are not requested').not.toEqual([]);
+        expect(locationRequests, 'the certificate\'s locations are not requested').toEqual([]);
     });
 });
 
@@ -856,7 +856,7 @@ test.describe('enabled controls end in no refusal', () => {
         expect(used.filter((u) => u.startsWith('P-owner')), 'P-owner uses at least the archive control').toContain('P-owner, C-own: archive-button');
         expect(used, 'P-update uses Update Owner').toContain('P-update, certificate: Update Owner');
         expect(used.filter((u) => u.startsWith('P-update')), 'P-update uses at least one enabled control').not.toEqual([]);
-        expect(used.filter((u) => u.startsWith('P-ro')), 'P-ro has no enabled changing control').not.toEqual([]);
+        expect(used.filter((u) => u.startsWith('P-ro')), 'P-ro has no enabled changing control').toEqual([]);
         expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual([]);
     });
 });
@@ -900,7 +900,7 @@ test.describe('owner and group member, secret and key detail', () => {
         const table = new TablePage(page);
         const expectListedButDenied = async (listUrl: string, detailUrl: string, name: string, who: string) => {
             await page.goto(listUrl);
-            await expect(table.rowWithText(`${name}-x`).first(), `${who}: ${name} is listed`).toBeVisible();
+            await expect(table.rowWithText(name).first(), `${who}: ${name} is listed`).toBeVisible();
             await dismissToasts(page);
             await page.goto(detailUrl);
             await expect(accessDenied(page).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
@@ -1028,7 +1028,7 @@ test.describe('menu and list pages of restricted users', () => {
 
         await untilListAnswers(page, 'certificates', () => addInventoryTextFilter(page, 'Owner', 'equals', owner.username));
         await expect(table.rowWithText(certificate.cn).first(), 'Owner equals the owner of C-g: C-g is listed').toBeVisible();
-        await expect(table.rowWithText(second.cn), 'Owner equals the owner of C-g: the certificate of the other owner is left out').toHaveCount(1);
+        await expect(table.rowWithText(second.cn), 'Owner equals the owner of C-g: the certificate of the other owner is left out').toHaveCount(0);
         await untilListAnswers(page, 'certificates', () => list.removeBadgeButton(0).click());
         await expect(table.rowWithText(second.cn).first(), 'the second certificate is listed again without the filter').toBeVisible();
 
