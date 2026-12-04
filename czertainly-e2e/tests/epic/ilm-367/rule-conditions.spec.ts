@@ -101,7 +101,7 @@ test.describe('rule condition values', () => {
         const afterUnchanged = await storedItems(conditionUuid);
         expect(afterUnchanged.length, 'one condition item').toBe(1);
         expect(afterUnchanged[0].value, 'the first condition is still [2048, 4096], not null').not.toBeNull();
-        expect(sizes(afterUnchanged[0].value), 'the first condition keeps both values').toEqual(['2048', '4097']);
+        expect(sizes(afterUnchanged[0].value), 'the first condition keeps both values').toEqual(['2048', '4096']);
 
         // the widget refuses a second item with the same field and operator, so the new item is on the field next to it
         await condition.items.startItem('Alternative Key Size', 'equals');
