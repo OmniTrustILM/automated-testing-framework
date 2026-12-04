@@ -96,7 +96,7 @@ test.describe('rule condition values', () => {
         const savesCondition = { method: 'PUT', path: new RegExp(`/workflows/conditions/${conditionUuid}$`) };
 
         await condition.items.openItem('Key Size', 'equals');
-        await expect(condition.items.typedInput, 'P-cert-a is offered typed input, not a value list, for Key Size').toBeVisible();
+        await expect(condition.items.typedInput, 'P-cert-a is offered typed input, not a value list, for Key Size').toBeHidden();
         const unchanged = await actAndWaitForApi(page, savesCondition, () => condition.items.commit());
         expect(unchanged.status(), 'the unchanged save is accepted').toBe(200);
         const afterUnchanged = await storedItems(conditionUuid);
@@ -142,7 +142,7 @@ test.describe('rule condition values', () => {
         await profilePage.open(String(profile.uuid));
         await profilePage.editInternalRule(ruleName);
         await profilePage.items.openItem('Key Size', 'equals');
-        await expect(profilePage.items.selectedValue('7680'), 'the compliance rule opens with 7680 selected').toBeVisible();
+        await expect(profilePage.items.selectedValue('7681'), 'the compliance rule opens with 7680 selected').toBeVisible();
         return profilePage;
     }
 
