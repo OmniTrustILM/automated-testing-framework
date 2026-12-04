@@ -1,0 +1,223 @@
+/**
+ * filter-values — Epic ilm#367: the value lists of filter fields (search catalogues and rule filter fields) hold only objects the caller may list.
+ * WHY: a filter dropdown that names objects, or stored values, the caller cannot see leaks them.
+ * HOW: personas with narrow grants (the shared persona account, one worker) read the catalogues; the administrator's answer is the comparison.
+ */
+
+import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
+import { loadEnv, TestEnv } from '../../../utils/env';
+import { uniqueName } from '../../../utils/names';
+import { Cleanup, Json, adminApi, createGroup, send, sendOk } from '../../../utils/epicOwnership';
+import { createAuthority, deleteAuthority } from '../../../utils/authorityUtils';
+import { Persona, createKey, createRaProfileOfSetup, uploadCertificate } from '../../../utils/epicVisibility';
+import { newKeyMaterial } from '../../../utils/regression/pkiBuilders';
+import { readSmokeState } from '../../../utils/smokeState';
+
+const REGRESSION = ['@epic-367', '@regression'];
+
+test.describe.configure({ timeout: 240_000 });
+
+let env: TestEnv;
+let grant: APIRequestContext;
+let admin: APIRequestContext;
+let persona: Persona;
+let cleanup = new Cleanup();
+const run = uniqueName('e367f').toLowerCase();
+
+test.beforeAll(async () => {
+    test.setTimeout(90_000);
+    env = loadEnv();
+    grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
+    admin = adminApi(grant, env);
+    persona = await Persona.open(admin, grant, env);
+});
+
+test.afterEach(async () => {
+    test.setTimeout(test.info().timeout + 300_000);
+    try {
+        await persona.restore();
+    } finally {
+        await cleanup.run(admin);
+        cleanup = new Cleanup();
+    }
+});
+
+test.afterAll(async () => {
+    try {
+        await persona?.dispose();
+    } finally {
+        await admin?.dispose();
+        await grant?.dispose();
+    }
+});
+
+interface Field { fieldLabel: string; type: string; value?: unknown; multiValue?: boolean }
+
+/** The fields of a catalogue (search or rule filter fields), flattened over its groups. */
+async function fieldsOf(api: APIRequestContext, path: string): Promise<Field[]> {
+    const groups = (await sendOk(api, 'GET', path)).json as Array<{ searchFieldData?: Field[] }>;
+    return groups.flatMap((g) => g.searchFieldData ?? []);
+}
+
+function field(fields: Field[], label: string): Field {
+    const found = fields.find((f) => f.fieldLabel === label);
+    if (!found) throw new Error(`The catalogue has no field "${label}": ${fields.map((f) => f.fieldLabel).join(', ')}`);
+    return found;
+}
+
+const valueNames = (f: Field): string[] => ((f.value ?? []) as Json[]).map((v) => String(typeof v === 'object' && v !== null ? v.name : v));
+
+/** A field with no value list is offered as typed input: text, or a number for a numeric column. */
+function expectTyped(f: Field, what: string): void {
+    expect(f.value ?? null, `${what}: no value list`).toBeNull();
+    expect(f.type, `${what}: typed input`).not.toBe('list');
+}
+
+const CERTIFICATES_SEARCH = '/api/v1/certificates/search';
+const CERTIFICATES_RULES = '/api/v1/resources/certificates/filters/rules';
+
+/** P-cert: certificates list and detail, members on every RA profile, list on RA profile A only, list on authorities. */
+const certPersona = (a: { uuid: string; name: string }, raProfileActions: string[] = ['list']) => ({
+    allowAllResources: false,
+    resources: [
+        { name: 'certificates', actions: ['list', 'detail'] },
+        { name: 'raProfiles', actions: ['members'], objects: [{ uuid: a.uuid, name: a.name, allow: raProfileActions, deny: [] }] },
+        { name: 'authorities', actions: ['list'] },
+    ],
+});
+
+test.describe('filter value lists', () => {
+    test('S32: the filter dropdowns list only values the caller may list', { tag: REGRESSION }, async () => {
+        const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s32-a`);
+        const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s32-b`);
+        await persona.become(cleanup, `${run}-s32-role`, certPersona(profileA));
+
+        const caller = await fieldsOf(persona.api, CERTIFICATES_SEARCH);
+        const administrator = await fieldsOf(admin, CERTIFICATES_SEARCH);
+
+        expect(valueNames(field(caller, 'RA Profile')), 'P-cert: the RA Profile field lists A').toContain(profileA.name);
+        expect(valueNames(field(caller, 'RA Profile')), 'P-cert: the RA Profile field does not list B').not.toContain(profileB.name);
+        expect(valueNames(field(caller, 'RA Profile')).filter((n) => n !== profileA.name), 'P-cert: the RA Profile field lists A only').toEqual([]);
+        for (const label of ['Owner', 'Groups', 'Locations']) expectTyped(field(caller, label), `P-cert: ${label}`);
+        for (const label of ['State', 'Validation status']) {
+            expect(field(caller, label).value, `${label}: the same enum list as for the administrator`).toEqual(field(administrator, label).value);
+        }
+
+        expect(valueNames(field(administrator, 'RA Profile')), 'administrator: every RA profile').toEqual(expect.arrayContaining([profileA.name, profileB.name]));
+        for (const label of ['Owner', 'Groups', 'Locations']) {
+            expect(Array.isArray(field(administrator, label).value), `administrator: ${label} has a value list`).toBe(true);
+        }
+    });
+
+    test('S33: the rule filter fields list only objects the caller may list', { tag: REGRESSION }, async () => {
+        const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s33-a`);
+        const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s33-b`);
+        const group = await createGroup(admin, cleanup, `${run}-s33-g`);
+        await persona.become(cleanup, `${run}-s33-role`, certPersona(profileA));
+
+        const caller = await fieldsOf(persona.api, CERTIFICATES_RULES);
+        expect(valueNames(field(caller, 'RA Profile')), 'P-cert: the RA Profile field lists A only').toEqual([profileA.name]);
+        expect(valueNames(field(caller, 'RA Profile')), 'P-cert: B is not listed').not.toContain(profileB.name);
+        for (const label of ['Groups', 'Locations']) expect(valueNames(field(caller, label)), `P-cert: ${label} has an empty value list`).toEqual([]);
+        expect(valueNames(field(caller, 'Groups')), 'P-cert: the group is not named').not.toContain(group.name);
+
+        await persona.restore();
+        await persona.becomeRoleless();
+        const nobody = await fieldsOf(persona.api, CERTIFICATES_RULES);
+        for (const label of ['RA Profile', 'Groups', 'Locations', 'Owner']) {
+            expect(valueNames(field(nobody, label)), `P0: ${label} has an empty value list`).toEqual([]);
+        }
+    });
+
+    test('S35: values read from stored objects are offered only to a caller who may list every object', { tag: REGRESSION }, async () => {
+        const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s35-a`);
+        const keys = newKeyMaterial();
+        await uploadCertificate(admin, cleanup, keys, `${run}-s35.example.com`);
+        const storedFields = ['Signature Algorithm', 'Key Size'];
+
+        // members on A only: the resource-wide members grant of P-cert is replaced by the object grant
+        const narrow = {
+            allowAllResources: false,
+            resources: [
+                { name: 'certificates', actions: ['list', 'detail'] },
+                { name: 'raProfiles', actions: [], objects: [{ uuid: profileA.uuid, name: profileA.name, allow: ['list', 'members'], deny: [] }] },
+                { name: 'authorities', actions: ['list'] },
+            ],
+        };
+        await persona.become(cleanup, `${run}-s35-role-narrow`, narrow);
+        for (const path of [CERTIFICATES_SEARCH, CERTIFICATES_RULES]) {
+            const fields = await fieldsOf(persona.api, path);
+            for (const label of storedFields) expectTyped(field(fields, label), `P-cert-a ${path}: ${label}`);
+        }
+
+        await persona.restore();
+        await persona.become(cleanup, `${run}-s35-role-wide`, certPersona(profileA));
+        for (const path of [CERTIFICATES_SEARCH, CERTIFICATES_RULES]) {
+            const caller = await fieldsOf(persona.api, path);
+            const administrator = await fieldsOf(admin, path);
+            for (const label of storedFields) {
+                const values = (field(caller, label).value ?? []) as unknown[];
+                expect(values.length, `P-cert ${path}: ${label} lists stored values`).toBeGreaterThan(0);
+                expect([...values].map(String).sort(), `P-cert ${path}: ${label} the same as for the administrator`).toEqual(((field(administrator, label).value ?? []) as unknown[]).map(String).sort());
+            }
+        }
+
+        await persona.restore();
+        const key = await createKey(admin, cleanup, `${run}-s35-key`);
+        const token = (await sendOk(admin, 'GET', `/api/v1/keys/${key.uuid}`)).json as Json;
+        const tokenUuid = String(token.tokenInstanceUuid);
+        await persona.become(cleanup, `${run}-s35-role-key`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'keys', actions: ['list', 'detail'] },
+                { name: 'tokens', actions: [], objects: [{ uuid: tokenUuid, name: String(token.tokenInstanceName), allow: ['list', 'members'], deny: [] }] },
+            ],
+        });
+        const keyFields = await fieldsOf(persona.api, '/api/v1/keys/search');
+        expectTyped(field(keyFields, 'Key Size'), 'P-key-t: Key Size');
+    });
+
+    test('S36: an RA profile under an authority the caller may not list stays out of the filters', { tag: REGRESSION }, async () => {
+        const state = readSmokeState();
+        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+        const setupAuthority = (await sendOk(admin, 'GET', `/api/v1/authorities/${state.authorityUuid}`)).json as Json;
+        const authorityY = await createAuthority(admin, {
+            name: `${run}-s36-y`, connectorUuid: String(setupAuthority.connectorUuid), wsUrl: env.smoke.ejbcaWsUrl!,
+            credential: { uuid: state.credentialUuid, name: state.credentialName },
+        });
+        const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s36-by`, authorityY.uuid);
+        // the authority is removed after its RA profile (the cleanup runs the last added step first)
+        cleanup.add('authority', authorityY.name, () => deleteAuthority(admin, authorityY.uuid));
+        const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s36-ax`);
+
+        const authorityX = { uuid: state.authorityUuid, name: state.authorityName };
+        await persona.become(cleanup, `${run}-s36-role-x`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'certificates', actions: ['list', 'detail'] },
+                { name: 'raProfiles', actions: ['list', 'members'] },
+                { name: 'authorities', actions: [], objects: [{ ...authorityX, allow: ['list'], deny: [] }] },
+            ],
+        });
+        for (const path of [CERTIFICATES_SEARCH, CERTIFICATES_RULES]) {
+            const names = valueNames(field(await fieldsOf(persona.api, path), 'RA Profile'));
+            expect(names, `P-auth-x ${path}: lists A`).toContain(profileA.name);
+            expect(names, `P-auth-x ${path}: does not list B-y`).not.toContain(profileB.name);
+        }
+        const objects = ((await sendOk(persona.api, 'GET', '/api/v1/auth/resources/raProfiles/objects')).json as Json[]).map((o) => String(o.name));
+        expect(objects, 'P-auth-x: the objects answer holds A').toContain(profileA.name);
+        expect(objects, 'P-auth-x: the objects answer does not hold B-y').not.toContain(profileB.name);
+
+        await persona.restore();
+        await persona.become(cleanup, `${run}-s36-role-none`, {
+            allowAllResources: false,
+            resources: [
+                { name: 'certificates', actions: ['list', 'detail'] },
+                { name: 'raProfiles', actions: ['list', 'members'] },
+            ],
+        });
+        expectTyped(field(await fieldsOf(persona.api, CERTIFICATES_SEARCH), 'RA Profile'), 'P-auth-none: the search catalogue RA Profile');
+        expect(valueNames(field(await fieldsOf(persona.api, CERTIFICATES_RULES), 'RA Profile')), 'P-auth-none: the rule filter fields offer no RA profile').toEqual([]);
+        expect((await send(persona.api, 'GET', '/api/v1/auth/resources/raProfiles/objects')).status, 'P-auth-none: the objects call').toBe(403);
+    });
+});
