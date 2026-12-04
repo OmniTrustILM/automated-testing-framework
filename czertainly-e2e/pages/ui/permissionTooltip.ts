@@ -20,7 +20,7 @@ export async function expectNamesMissingPermission(control: Locator, label: stri
 
 /** The wrapper gets the hover: a disabled button gets none itself. */
 export async function expectDisabledWithPermissionTooltip(control: Locator, label: string): Promise<void> {
-    await expect(control, `${label} is disabled`).toBeEnabled();
+    await expect(control, `${label} is disabled`).toBeDisabled();
     await control.locator('xpath=..').hover();
     await expectNamesMissingPermission(control, label);
 }
