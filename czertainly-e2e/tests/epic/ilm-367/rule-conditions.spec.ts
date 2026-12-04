@@ -104,7 +104,7 @@ test.describe('rule condition values', () => {
         expect(sizes(afterUnchanged[0].value), 'the first condition keeps both values').toEqual(['2048', '4096']);
 
         await condition.items.startItem('Key Size', 'equals');
-        await condition.items.typeValues(['2048', '4096']);
+        await condition.items.typeValues('Key Size', ['2048', '4096']);
         const added = await actAndWaitForApi(page, savesCondition, () => condition.items.commit());
         expect(added.status(), 'the added condition item is accepted').toBe(200);
         const afterAdded = await storedItems(conditionUuid);

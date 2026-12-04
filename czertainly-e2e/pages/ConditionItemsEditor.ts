@@ -43,13 +43,13 @@ export class ConditionItemsEditor {
         await chooseOption(this.page, this.widget.getByTestId('select-conditions-trigger'), operator);
     }
 
-    async typeValues(values: readonly string[]): Promise<void> {
+    async typeValues(field: string, values: readonly string[]): Promise<void> {
         const input = this.widget.getByRole('textbox', { name: 'Filter Value' });
         for (const value of values) {
             await input.click();
             await input.fill(value);
             await this.widget.getByRole('button', { name: 'Add', exact: true }).click();
-            await expect(this.selectedValue(value), `${value} is added to the item`).toBeVisible();
+            await expect(this.widget.getByRole('button', { name: `Remove ${value} from ${field}`, exact: true }), `${value} is added to the item`).toBeVisible();
         }
     }
 
