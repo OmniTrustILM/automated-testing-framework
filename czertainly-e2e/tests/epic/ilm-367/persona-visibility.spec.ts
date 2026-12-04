@@ -126,7 +126,7 @@ test.describe('certificate list contents', () => {
 
         const certificates = (await listedCertificates(persona.api)).uuids;
         expect(certificates, 'the certificate list holds C-a').toContain(certA.uuid);
-        expect(certificates, 'the certificate list does not hold the ungrouped C-n').toContain(certN.uuid);
+        expect(certificates, 'the certificate list does not hold the ungrouped C-n').not.toContain(certN.uuid);
         expect(await listedUuids(persona.api, 'keys'), 'the key list holds K-g').toContain(keyG.uuid);
         expect(await listedUuids(persona.api, 'secrets'), 'the secret list holds S-g').toContain(secretG.uuid);
     });
@@ -302,7 +302,7 @@ test.describe('hidden sections opened directly', () => {
         await persona.become(cleanup, `${run}-s3-role`, allowOn('raProfiles', profileA, ['detail']));
         const withoutAuthority = await reportedForA();
         expect(withoutAuthority, 'P-objdetail: A is reported').toBeDefined();
-        expect(withoutAuthority, 'P-objdetail: A is reported without detail').toContain('detail');
+        expect(withoutAuthority, 'P-objdetail: A is reported without detail').not.toContain('detail');
         await signInAsPersona(page);
         const raProfilePage = new RaProfilePage(page);
         await raProfilePage.goToDetail(state.authorityUuid, state.raProfileUuid);
@@ -354,7 +354,7 @@ test.describe('menu listings', () => {
         if (!state) throw new Error('The RA profile of the global setup is missing (.smoke-state.json)');
         const profileA = { uuid: state.raProfileUuid, name: state.raProfileName };
         await expectAccountOwnsOnly([]);
-        await expectListings({ persona: 'P-objlist', shown: { certificates: false, keys: false, secrets: false, raProfiles: false }, doc: allowOn('raProfiles', profileA, ['list']) });
+        await expectListings({ persona: 'P-objlist', shown: { certificates: false, keys: false, secrets: false, raProfiles: true }, doc: allowOn('raProfiles', profileA, ['list']) });
         await expectListings({ persona: 'P-objdetail', shown: shown(false, false, false), doc: allowOn('raProfiles', profileA, ['detail']) });
     });
 });
@@ -370,7 +370,7 @@ async function expectReportedAccepted(api: APIRequestContext, label: string, res
     for (const call of calls) {
         const result = await send(api, call.method, call.path, call.body);
         if (reported.includes(call.action)) expect(result.status, `${label}: ${call.action} is reported and accepted`).toBeLessThan(300);
-        else expect(result.status, `${label}: ${call.action} is not reported and refused`).toBe(200);
+        else expect(result.status, `${label}: ${call.action} is not reported and refused`).toBe(403);
         if (call.method === 'DELETE' && result.status < 300) onDeleted();
     }
 }
@@ -635,7 +635,7 @@ test.describe('read-only user, keyboard', () => {
             await page.keyboard.press('Tab');
         }
         await expect(remove, 'Delete receives focus with Tab').toBeFocused();
-        await expect(remove).toHaveAttribute('aria-disabled', 'false');
+        await expect(remove).toHaveAttribute('aria-disabled', 'true');
         await expect(page.getByRole('button', { name: 'Delete', exact: true }), 'Delete has the accessible name "Delete"').toHaveCount(1);
         await expect(remove).toHaveAccessibleName('Delete');
         await expectNamesMissingPermission(remove, 'Delete (focused by the keyboard)');
@@ -970,7 +970,7 @@ test.describe('menu and list pages of restricted users', () => {
         const table = new TablePage(page);
         await expect(table.rowWithText(ownSecret.name).first(), 'the list holds S-own').toBeVisible();
         await expect(table.rowWithText(foreignSecret.name), 'the list does not hold the secret of another user').toHaveCount(0);
-        await expect(table.rows, 'the list holds S-own only').toHaveCount(2);
+        await expect(table.rows, 'the list holds S-own only').toHaveCount(1);
         expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
         await page.waitForLoadState('networkidle');
         const alerts = await table.alerts.allTextContents();
@@ -1177,7 +1177,7 @@ test.describe('push to location and remove from location', () => {
         try {
             await persona.become(cleanup, `${run}-s31-role`, locationPersona(updateOnL1(f)));
 
-            expect((await removeCertificate(persona.api, f.l2, f.own.uuid)).status, 'remove C-own from L2').toBe(200);
+            expect((await removeCertificate(persona.api, f.l2, f.own.uuid)).status, 'remove C-own from L2').toBe(403);
             const pushL2 = await pushCertificate(persona.api, admin, f.l2, f.push.uuid, `${run}-s31-push`);
             expect(pushL2.status, `push C-push to L2: ${pushL2.text.slice(0, 200)}`).toBe(403);
             expect(await locationsOf(admin, f.own.uuid), 'C-own stays in L1 and L2').toEqual(expect.arrayContaining([f.l1.uuid, f.l2.uuid]));
