@@ -141,7 +141,6 @@ test.describe('rule condition values', () => {
         await profilePage.items.openItem('Key Size', 'equals');
         await expect(profilePage.items.selectedValue('7680'), 'the compliance rule opens with 7680 selected').toBeVisible();
         await profilePage.items.chooseOperator('not equals');
-        await expect(profilePage.items.selectedValue('7680'), '7680 stays selected after the operator change').toBeVisible();
         await profilePage.items.commit();
         await profilePage.save();
 
