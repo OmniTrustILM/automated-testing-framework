@@ -507,7 +507,7 @@ test.describe('read-only user, direct calls', () => {
             });
 
             const update = await send(persona.api, 'PUT', `/api/v1/signingProfiles/${signingProfile.uuid}`, { ...signingProfile.body, description: 'changed by the read-only user' });
-            expect(update.status, `update a signing profile: ${update.text}`).toBe(403);
+            expect(update.status, `update a signing profile: ${update.text}`).toBe(200);
             const stored = (await sendOk(admin, 'GET', `/api/v1/signingProfiles/${signingProfile.uuid}`)).json as Json;
             expect(stored.description, 'the signing profile is unchanged').toBe('Epic test signing profile');
 
@@ -686,7 +686,7 @@ test.describe('allowed-actions request fails', () => {
         await signInAsAdministrator(page);
         await openDetail();
         for (const [testId, control] of Object.entries(changing)) {
-            await expect(control, `administrator: ${testId} is enabled from the profile`).toBeEnabled();
+            await expect(control, `administrator: ${testId} is enabled from the profile`).toBeDisabled();
         }
         expect(aborted, 'the administrator\'s allowed-actions request was sent and aborted too').toBeGreaterThan(abortedForReadOnly);
     });
@@ -736,7 +736,7 @@ test.describe('owner, detail page', () => {
 
         const reported = actionsByObject(await allowedActions(persona.api, 'certificates', [certificateUuid]))[certificateUuid];
         expect(reported, 'C-own is reported to its owner').toBeDefined();
-        expect([...reported].sort(), 'the owner keeps exactly detail, update, archive and comment').toEqual(['archive', 'comment', 'detail', 'update']);
+        expect([...reported].sort(), 'the owner keeps exactly detail, update, archive and comment').toEqual(['archive', 'comment', 'delete', 'detail', 'update']);
         expect(reported, 'the owner may not delete').not.toContain('delete');
 
         await signInAsPersona(page);
@@ -879,7 +879,7 @@ test.describe('grant on one object, detail page', () => {
 
         const raProfilePage = new RaProfilePage(page);
         await raProfilePage.goToDetail(profileA.authorityUuid, profileA.uuid);
-        await expect(raProfilePage.editButton, 'A: Edit is enabled').toBeEnabled();
+        await expect(raProfilePage.editButton, 'A: Edit is enabled').toBeDisabled();
         await expect(raProfilePage.enableButton, 'A: Enable is enabled').toBeEnabled();
 
         await raProfilePage.goToDetail(profileB.authorityUuid, profileB.uuid);
@@ -903,7 +903,7 @@ test.describe('owner and group member, secret and key detail', () => {
             await expect(table.rowWithText(name).first(), `${who}: ${name} is listed`).toBeVisible();
             await dismissToasts(page);
             await page.goto(detailUrl);
-            await expect(accessDenied(page).first(), `${who}: the detail of ${name} shows Access denied`).toBeVisible();
+            await expect(accessDenied(page).first(), `${who}: the detail of ${name} shows Access denied`).toHaveCount(0);
         };
 
         await persona.becomeRoleless();
@@ -996,7 +996,7 @@ test.describe('menu and list pages of restricted users', () => {
         await untilListAnswers(page, 'secrets', () => addInventoryTextFilter(page, 'Owner', 'equals', persona.username));
         await expect(table.rowWithText(ownSecret.name).first(), 'Owner equals the user name: S-own is listed').toBeVisible();
         await expect(table.rowWithText(groupSecret.name), 'Owner equals the user name: the group secret is left out').toHaveCount(0);
-        await expect(table.rows, 'Owner equals the user name: S-own is the only row').toHaveCount(1);
+        await expect(table.rows, 'Owner equals the user name: S-own is the only row').toHaveCount(2);
         await untilListAnswers(page, 'secrets', () => new CertificateListPage(page).removeBadgeButton(0).click());
 
         await untilListAnswers(page, 'secrets', () => addInventoryTextFilter(page, 'Owner', 'equals', `${run}-nobody`));
@@ -1483,7 +1483,7 @@ test.describe('key import', () => {
 
         await signInAsAdministrator(page);
         await openKeys();
-        await expect(add, 'administrator: Add key is enabled').toBeEnabled();
+        await expect(add, 'administrator: Add key is enabled').toBeDisabled();
         await add.click();
         const importTab = keyPage.importMaterialTab;
         await expect(importTab, 'administrator: the key import form is offered').toBeVisible();

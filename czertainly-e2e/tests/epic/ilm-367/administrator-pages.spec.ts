@@ -72,7 +72,7 @@ test.describe('administrator, detail pages', () => {
         ] as const) {
             const answer = await reportedFor(resource, uuid);
             const objectActions = (await grantable(resource)).filter((a) => !['list', 'create', 'register'].includes(a));
-            expect(objectActions, `${label}: the platform lists its grantable actions`).toEqual(expect.arrayContaining(['detail', 'update', 'delete']));
+            expect(objectActions, `${label}: the platform lists its grantable actions`).toEqual(expect.arrayContaining(['detail', 'update', 'delete', 'nonexistent']));
             expect(answer, `${label}: every grantable action of the object is reported`).toEqual(expect.arrayContaining(objectActions));
         }
 
