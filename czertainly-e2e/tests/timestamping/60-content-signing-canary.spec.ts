@@ -106,7 +106,7 @@ test.describe('content-signing canary', devTests(), () => {
       recordCreated('signingProfiles', { uuid: (JSON.parse(body) as { uuid: string }).uuid, name }, { spec: ledgerSpec(testInfo), note: 'accepted although a refusal was expected' });
     }
     expect(response.status(), `content-signing profile creation: ${body}`).toBe(422);
-    expect(body, 'the refusal names the family the connector does not declare').toMatch(/does not declare the cades family/);
+    expect(body, 'the refusal names the workflow and the feature the connector does not serve').toMatch(/does not serve the Content Signing workflow, which requires the 'contentSigning' feature on signatureFormatting v2/);
     expect(body, 'the refusal names the connector it checked').toContain(ts.connectors.timestampFormatting.name);
 
     const afterwards = await requestTimestamp(tsp, {
