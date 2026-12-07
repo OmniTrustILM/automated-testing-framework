@@ -49,7 +49,7 @@ cli ra setendentitystatus --username ilm-ra -S 10 >/dev/null
 cli ra setclearpwd ilm-ra "$P" >/dev/null
 kubectl -n "$NS" exec "$POD" -- rm -rf /tmp/p12
 cli batch ilm-ra -dir /tmp/p12 | tail -1
-kubectl -n "$NS" exec "$POD" -- cat /tmp/p12/ilm-ra.p12 > "$OUT/ilm-ra.p12"
+( umask 077; kubectl -n "$NS" exec "$POD" -- cat /tmp/p12/ilm-ra.p12 > "$OUT/ilm-ra.p12" )
 grep -q '"ilm-ra"' <<<"$(cli roles listadmins --role "Super Administrator Role")" ||
   cli roles addrolemember --role "Super Administrator Role" --caname ManagementCA \
     --with CertificateAuthenticationToken:WITH_COMMONNAME --value ilm-ra | tail -1
