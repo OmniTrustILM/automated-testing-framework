@@ -14,14 +14,14 @@ import { KEY_FORM_OPTIONS, KeyFamily, KeyPage, KeyCreateWatch } from '../../../p
 import type { CreateAnswer } from '../../../pages/ui/createAnswer';
 import { waitForDetailRoute } from '../../../pages/ui/detailRoute';
 import { expectedItemUsages, FAMILIES, PROFILE_USAGES, sameUsages } from '../../../utils/regression/platform/cryptoAlgorithmCases';
-import { DESTROYED_KEY_STAYS, getKey, itemOf, keyAlias, KeyChain, liveKeysNamed } from '../../../utils/regression/platform/keys';
+import { getKey, itemOf, keyAlias, KeyChain, liveKeysNamed } from '../../../utils/regression/platform/keys';
 import { recordCleanupFailure } from '../../../utils/cleanupLedger';
 import { pollUntil } from '../../../utils/regression/wait';
 import type { OwnRef } from '../../../utils/regression/ledger/ledger';
 import { lookupKey, submitRecordingByNameOnFailure } from '../../../utils/regression/ledger/uiCreates';
 import { ownName } from '../../../utils/regression/ledger/runState';
+import { describeLocalOnly } from '../../../utils/regression/tier/localProof';
 import { testMeta, tags } from '../../../utils/regression/tags';
-import { isLocalTier } from '../../../utils/regression/tier/kind';
 import { PAGE_ROUTE_MS, UI_KEY_FLOW_MS } from '../../../utils/regression/timeouts';
 
 /** The bytes of a download (Playwright keeps it under the test output; the suite writes it nowhere else). */
@@ -263,22 +263,25 @@ test.describe('Keys in the admin UI', { tag: tags.regression }, () => {
             });
         });
 
-    test('only a compromised key item can be destroyed, and a destroyed item cannot sign',
-        testMeta({ id: 'REG-KEY-09', prio: 'P2', issue: 'ilm#431', needs: 'crypto-v2', rule: ['destroy from PRE_ACTIVE / DEACTIVATED / COMPROMISED only; COMPROMISED → DESTROYED_COMPROMISED; FE CryptographicKeyItem (Destroy disabled outside those states)'] }),
-        async ({ signedIn: page, api, live, ownKeys }) => {
-            test.skip(!isLocalTier(), DESTROYED_KEY_STAYS);
-            test.setTimeout(UI_KEY_FLOW_MS);
-            const { key, keys } = await openOwnKey({ page, live, ownKeys }, 'ui09', { family: 'rsa-2048', enabled: true });
-            await test.step('An active item cannot be destroyed; after Compromise it can', async () => {
-                await keys.openKeyItem('Private key');
-                await keys.assertItemButtons({ destroy: 'disabled' });
-                await keys.compromiseKeyItem();
-                await expectItemAfterChange(keys, 'Private key', /Compromised/, { destroy: 'enabled' });
+    test.describe('a row that destroys a key item (core#2455: a destroyed key on a v2 token cannot be deleted)', () => {
+        describeLocalOnly(test);
+
+        test('only a compromised key item can be destroyed, and a destroyed item cannot sign',
+            testMeta({ id: 'REG-KEY-09', prio: 'P2', issue: 'ilm#431', needs: 'crypto-v2', local: true, rule: ['destroy from PRE_ACTIVE / DEACTIVATED / COMPROMISED only; COMPROMISED → DESTROYED_COMPROMISED; FE CryptographicKeyItem (Destroy disabled outside those states)'] }),
+            async ({ signedIn: page, api, live, ownKeys }) => {
+                test.setTimeout(UI_KEY_FLOW_MS);
+                const { key, keys } = await openOwnKey({ page, live, ownKeys }, 'ui09', { family: 'rsa-2048', enabled: true });
+                await test.step('An active item cannot be destroyed; after Compromise it can', async () => {
+                    await keys.openKeyItem('Private key');
+                    await keys.assertItemButtons({ destroy: 'disabled' });
+                    await keys.compromiseKeyItem();
+                    await expectItemAfterChange(keys, 'Private key', /Compromised/, { destroy: 'enabled' });
+                });
+                await test.step('Destroy → Destroyed Compromised; the item can no longer sign, be destroyed or be compromised (API agrees)', async () => {
+                    await keys.destroyKeyItem();
+                    await expectItemAfterChange(keys, 'Private key', /Destroyed.*Compromised/i, { sign: 'disabled', destroy: 'disabled', compromise: 'disabled' });
+                    expect(String(itemOf(await getKey(api, key.uuid), 'private')!.state).toLowerCase()).toBe('destroyedcompromised');
+                });
             });
-            await test.step('Destroy → Destroyed Compromised; the item can no longer sign, be destroyed or be compromised (API agrees)', async () => {
-                await keys.destroyKeyItem();
-                await expectItemAfterChange(keys, 'Private key', /Destroyed.*Compromised/i, { sign: 'disabled', destroy: 'disabled', compromise: 'disabled' });
-                expect(String(itemOf(await getKey(api, key.uuid), 'private')!.state).toLowerCase()).toBe('destroyedcompromised');
-            });
-        });
+    });
 });
