@@ -3,6 +3,7 @@
  */
 import { expect, test } from '../../../fixtures/regressionFixtures';
 import { chooseAuthorityWithRequiredAttribute, AuthorityChoice } from '../../../utils/regression/inventory/raProfileSchema';
+import { requiredCustomAttributes } from '../../../utils/regression/customAttributes';
 import type { CreateRaProfileDialog, SubmitOutcome } from '../../../pages/CreateRaProfileDialog';
 import { RaProfilePage } from '../../../pages/RaProfilePage';
 import { answerFrom } from '../../../pages/ui/waitForResponse';
@@ -38,6 +39,14 @@ async function authorityChoice(api: GuardedApi, runAuthorityUuid: string | undef
         runAuthorityUuid,
     );
 }
+
+/**
+ * Whether a refusal names one of the required connector attributes: core's texts differ by interface and by missing / empty (the
+ * connector's "Required attribute <label> not found." / "… not set.", the engine's "Content for required Data attribute <name> …" or
+ * "Attribute is required …|Attribute[…, Name=<name>, …]"), but each says "required" and carries the label or the name.
+ */
+const namesRequiredAttribute = (messages: readonly string[], required: AuthorityChoice['required']): boolean =>
+    messages.some((m) => /required/i.test(m) && required.some((r) => m.includes(r.label) || m.includes(r.name)));
 
 /** The RA profile named `name` (the list is the authoritative read), adopted into the ledger when one exists (ledger before assertion). */
 async function leftOver(api: GuardedApi, own: OwnObjects, name: string, authorityUuid: string, note: string): Promise<Json | undefined> {
@@ -91,9 +100,10 @@ test.describe('RA profile form validation', { tag: tags.regression }, () => {
                     own.probe('raProfiles', answer, { name, note: 'accepted although a required connector attribute was empty', parents: { authority: authority!.uuid } });
                     const messages = expectRefused(answer, { status: 422, what: 'POST …/raProfiles with a required attribute empty' });
                     testInfo.annotations.push({ type: 'refusal-messages', description: JSON.stringify(messages).slice(0, 400) });
-                    // Core names the missing attribute by its label (AttributeDefinitionUtils): one of the connector's required ones.
-                    const missing = authority!.required.map((r) => `Required attribute ${r.label} not found.`);
-                    expect(messages.some((m) => missing.some((x) => String(m).includes(x))), `the refusal names a missing required connector attribute (${missing.join(' | ')})`).toBe(true);
+                    // Core checks required custom attributes first and stops there, so the connector attribute is named only without them.
+                    const customRequired = await requiredCustomAttributes(api, 'raProfiles', 'qa');
+                    if (customRequired.length) testInfo.annotations.push({ type: 'not-checked', description: `the refusal text: RA profiles have required custom attributes (${customRequired.map((a) => a.name).join(', ')}), which core refuses first` });
+                    else expect(namesRequiredAttribute(messages, authority!.required), `the refusal names a required connector attribute (${authority!.required.map((r) => r.label).join(', ')})`).toBe(true);
                     await form.assertRefusalShown(messages);
                 });
             } else {

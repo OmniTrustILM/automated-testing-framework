@@ -120,6 +120,7 @@ test.describe('Restricted user in the UI', { tag: tags.regression }, () => {
                     const wanted = [refs.certs.cg1.name, refs.certs.cg12.name].sort();
                     // The Common Name column only: a row's group cell links to a detail page too.
                     const list = new CertificateListPage(page);
+                    await list.waitForTableLoaded();
                     await expect.poll(async () => (await list.commonNames()).sort(), { message: 'the rows shown' }).toEqual(wanted);
                 });
 
