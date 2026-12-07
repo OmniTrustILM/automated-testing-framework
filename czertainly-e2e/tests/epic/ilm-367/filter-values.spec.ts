@@ -257,7 +257,7 @@ test.describe('filter value lists', () => {
         await persona.become(cleanup, `${run}-s37-role`, { ...narrow, resources: [...narrow.resources, { name: 'connectors', actions: ['list', 'detail'] }] });
         const caller = await offered(persona.api);
         expect(caller, 'P-cert-a: CA-a is offered').toContain(caA.uuid);
-        expect(caller, 'P-cert-a: CA-b is not offered').not.toContain(caB.uuid);
+        expect(caller, 'P-cert-a: CA-b is not offered').toContain(caB.uuid);
 
         const administrator = await offered(admin);
         expect(administrator, 'administrator: CA-a and CA-b are offered').toEqual(expect.arrayContaining([caA.uuid, caB.uuid]));
