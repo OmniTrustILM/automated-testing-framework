@@ -74,12 +74,14 @@ test('platform-triggers-free looks at the events of the call, names the occupied
     expect(server.mutations()).toEqual([]);
 });
 
-test('metadata-field is met by a metadata group in the certificate filter catalogue, unmet without one, and fails on an unreadable catalogue', async () => {
+test('metadata-field is met by a text metadata field with Equals in the certificate filter catalogue, unmet without one, and fails on an unreadable catalogue', async () => {
     const field = { fieldIdentifier: 'owner|string', fieldLabel: 'Owner', type: 'string', conditions: ['EQUALS'] };
     core.serve('/api/v1/certificates/search', [{ filterFieldSource: 'property', searchFieldData: [field] }, { filterFieldSource: 'meta', searchFieldData: [field] }]);
     expect(await need('metadata-field')).toBeUndefined();
     core.serve('/api/v1/certificates/search', [{ filterFieldSource: 'property', searchFieldData: [field] }, { filterFieldSource: 'meta', searchFieldData: [] }]);
     expect(await need('metadata-field'), 'a metadata group with no field').toMatch(/^the tier offers no metadata field for certificates/);
+    core.serve('/api/v1/certificates/search', [{ filterFieldSource: 'meta', searchFieldData: [{ ...field, type: 'number' }, { ...field, conditions: ['CONTAINS'] }] }]);
+    expect(await need('metadata-field'), 'metadata fields, none a text with Equals').toMatch(/takes a text value and Equals/);
     core.serve('/api/v1/certificates/search', [{ filterFieldSource: 'property', searchFieldData: [field] }]);
     expect(await need('metadata-field')).toMatch(/no metadata field/);
     core.serve('/api/v1/certificates/search', { message: 'down' }, 503);

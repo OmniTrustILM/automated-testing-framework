@@ -13,7 +13,7 @@ import { EVENT, type EventCode } from './events/eventVocabulary';
 import { findNotificationConnector, type NotificationKind } from './events/notificationConnector';
 import type { GuardedApi } from './guard/types';
 import { openapiSource } from './inventory/openapiValidator';
-import { fieldsOf, readCatalogue } from './inventory/searchApi';
+import { fieldsOf, readCatalogue, takesTextEquals } from './inventory/searchApi';
 import { readRunState } from './ledger/runState';
 import { registrationDefaults } from './lifecycle/preRegistration';
 import { noCryptoConnectorReason } from './platform/keyChain';
@@ -111,7 +111,9 @@ const RESOLVERS: Record<Needs, Resolver> = {
     'crypto-v2': async ({ api }) => ((await findCryptoConnector(api, 2)) ? undefined : noCryptoConnectorReason(2)),
     'platform-triggers-free': ({ api, options }) => getPlatformTriggerGate(api, options?.events ?? Object.values(EVENT)),
     'metadata-field': async ({ api }) =>
-        fieldsOf(await readCatalogue(api), 'meta').length ? undefined : 'the tier offers no metadata field for certificates (the row needs a metadata item the tier offers)',
+        fieldsOf(await readCatalogue(api), 'meta').some(takesTextEquals)
+            ? undefined
+            : 'the tier offers no metadata field for certificates that takes a text value and Equals (the row needs a metadata item the tier offers)',
     'scep-https': ({ api }) => scepHttpsProblem(api),
     'registration-settings': async ({ api, options }) => {
         const wanted = options?.minFailedAttempts ?? 1;

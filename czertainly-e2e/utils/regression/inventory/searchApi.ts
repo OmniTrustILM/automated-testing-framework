@@ -142,6 +142,9 @@ export function fieldsOf(catalogue: CatalogueGroup[], source: CatalogueGroup['fi
     return catalogue.filter((g) => g.filterFieldSource === source).flatMap((g) => g.searchFieldData ?? []);
 }
 
+/** A field a condition can match with Equals and a typed text value. */
+export const takesTextEquals = (f: CatalogueField): boolean => f.type === 'string' && (f.conditions ?? []).includes('EQUALS');
+
 export function findField(catalogue: CatalogueGroup[], fieldIdentifier: string, source?: CatalogueGroup['filterFieldSource']): CatalogueField | undefined {
     return catalogue
         .filter((g) => !source || g.filterFieldSource === source)

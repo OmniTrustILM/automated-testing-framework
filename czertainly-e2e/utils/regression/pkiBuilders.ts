@@ -337,7 +337,10 @@ export function selfSignedPem(commonName: string, days = 30, now: Date = new Dat
     cert.serialNumber = `01${forge.util.bytesToHex(forge.random.getBytesSync(15))}`;
     cert.validity.notBefore = now;
     cert.validity.notAfter = new Date(now.getTime() + days * 24 * 3600 * 1000);
-    const attrs = [{ name: 'commonName', value: commonName }];
+    const cn: forge.pki.CertificateField = { name: 'commonName', value: commonName };
+    // forge writes a PrintableString one byte per character; a non-ASCII name needs UTF8String (forge encodes it; the typings call the tag a Class)
+    if (/[^\x20-\x7e]/.test(commonName)) cn.valueTagClass = forge.asn1.Type.UTF8 as unknown as forge.asn1.Class;
+    const attrs = [cn];
     cert.setSubject(attrs);
     cert.setIssuer(attrs);
     cert.sign(keys.privateKey, forge.md.sha256.create());
