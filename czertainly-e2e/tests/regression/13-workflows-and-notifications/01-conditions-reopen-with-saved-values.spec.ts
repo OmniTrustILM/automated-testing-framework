@@ -212,7 +212,7 @@ test.describe('Conditions built in the form and reopened', { tag: tags.regressio
             await test.step('API read-back: the stored item equals what was typed', async () => {
                 const got = (await getKind(api, 'conditions', ref.uuid)).json as Json;
                 expect(got.items[0], 'the stored metadata item equals what was typed').toMatchObject({ fieldSource: 'meta', operator: 'EQUALS', value: 'qa-regression' });
-                expect(String(got.items[0].fieldIdentifier), 'a metadata identifier is name|CONTENTTYPE').toMatch(/\|/);
+                expect(String(got.items[0].fieldIdentifier), 'the stored identifier is the chosen field (name|CONTENTTYPE), not a namesake of another content type').toBe(field!.fieldIdentifier);
             });
 
             await test.step('The reopened detail page shows the item as entered', async () => {

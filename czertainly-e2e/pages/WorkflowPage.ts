@@ -197,7 +197,7 @@ export class WorkflowPage {
         await expect(this.itemSourceSelect.trigger).toBeEnabled();
     }
 
-    /** The labels the Field select offers for a source; an empty list when the source has no field. */
+    /** The field identifiers the Field select offers for a source; an empty list when the source has no field. */
     async conditionFieldIdentifiers(source: OptionChoice): Promise<string[]> {
         await chooseOption(this.page, this.itemSourceSelect, source);
         if (!(await this.itemFieldSelect.trigger.isEnabled())) return [];
