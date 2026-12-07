@@ -268,6 +268,7 @@ test.describe('error contract', { tag: tags.api }, () => {
                 const p = await sendCaseRequest(api, contentTypeReq(r));
                 if (r.resource === 'groups' && p.status >= 200 && p.status < 300) throw new Error(await recordAcceptedGroup(api, own, p, nameInBody(r.data), `API-GEN-06[${r.id}]`));
                 expect([415, 500], `${r.contentType} on ${r.url} answers the bug's 500 or the fixed 415: ${p.text.slice(0, 160)}`).toContain(p.status);
+                if (p.status !== 500) expect(checkResponse({ status: 415 }, p), 'a 415 keeps the error-contract shape').toEqual([]);
                 test.fail(true, 'core#2140: an unsupported Content-Type answers 500, expected 415');
                 expect(p.status, `${r.contentType} on ${r.url}: ${p.text.slice(0, 160)}`).toBe(415);
                 expect(checkResponse({ status: 415 }, p), 'the 415 keeps the error-contract shape').toEqual([]);

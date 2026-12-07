@@ -107,7 +107,7 @@ test.describe('Approval Status condition on the approval events (local stack)', 
 
     /** One own approvals trigger whose action sends to an own internal-only profile (own role without members: nothing is delivered). */
     async function approvalTrigger(api: GuardedApi, spec: string, suffix: string, event: EventCode, value: string, profile: OwnRef): Promise<OwnChain> {
-        return createOwnChain(api, spec, suffix, { event, resource: 'approvals', items: status(value), executionItems: [sendNotificationItem(profile.uuid)] });
+        return createOwnChain(api, spec, suffix, { event, resource: 'approvals', items: status(value), executionType: 'sendNotification', executionItems: [sendNotificationItem(profile.uuid)] });
     }
 
     async function silentProfile(api: GuardedApi, spec: string, suffix: string): Promise<OwnRef> {

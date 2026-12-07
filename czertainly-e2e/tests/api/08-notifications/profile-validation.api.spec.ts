@@ -105,10 +105,11 @@ test.describe('Notification profile validation (nothing created)', { tag: tags.a
         const group = await createOwnGroup(api, own.spec, 'wf22-k-group');
         const seed = await createOwnInternalProfile(api, own.spec, 'wf22-seed', { recipientType: 'group', recipients: [group] });
         const sent = await probeProfile(api, own.spec, profileBody(seed.name, { recipientType: 'group', recipients: [group], internal: true }));
+        const carrying = await recordNamed(api, 'profiles', seed.name, own.spec);
         expect(sent.status, sent.text.slice(0, 300)).toBe(409);
         expect(errorShapeOf(sent)).toBe('message');
         expect(sent.json.message).toBe(`Notification profile with name ${seed.name} already exists.`);
-        expect(await recordNamed(api, 'profiles', seed.name, own.spec), 'exactly the seed profile carries the name').toEqual([seed.uuid]);
+        expect(carrying, 'exactly the seed profile carries the name').toEqual([seed.uuid]);
     });
 
     test('a null entry in eventDataCategories is refused', rowMeta('l', 'Event data categories must not contain null entries'), async ({ api, own }) => {

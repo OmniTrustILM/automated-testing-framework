@@ -19,6 +19,7 @@ import { testMeta, tags } from '../../../utils/regression/tags';
 import type { GuardedApi } from '../../../utils/regression/guard/types';
 import { ApiAnswer } from '../../../utils/regression/apiReads';
 import { JsonObject } from '../../../utils/regression/json';
+import { contentWithData } from '../../../utils/regression/inventory/credentialsApi';
 
 const ISSUES = ['ilm#428', 'ilm#442'];
 const DAY_MS = 24 * 3600 * 1000;
@@ -191,8 +192,8 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                         problems.push(conformity(v, testInfo, `${r.name} #${i + 1} ${d.path}`, p, response(d.path)));
                         if (r.name === 'credential' && p.status === 200) {
                             // The secret masking: a SECRET attribute carries no `data` in any content item.
-                            const leak = JSON.stringify((p.json as JsonObject).attributes ?? []).match(/"contentType":"secret"[^}]*"data"/);
-                            expect(leak, 'a secret attribute of the credential carries no data').toBeNull();
+                            const attributes = ((p.json as JsonObject).attributes ?? []) as JsonObject[];
+                            for (const a of attributes.filter((x) => String(x?.contentType).toLowerCase() === 'secret')) expect(contentWithData(a), `secret attribute ${String(a.name)} carries no data`).toEqual([]);
                         }
                     }
                 }

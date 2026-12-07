@@ -148,6 +148,7 @@ export interface ChainOptions {
     event?: EventCode;
     items?: ConditionItem[];
     executionItems?: ExecutionItem[];
+    executionType?: ExecutionOptions['type'];
     ignore?: boolean;
     resource?: string;
 }
@@ -164,7 +165,7 @@ export async function createOwnChain(api: GuardedApi, spec: string, suffix: stri
         chain.rule = await createOwnRule(api, spec, `${suffix}-r`, { resource, conditions: [chain.condition] });
     }
     if (!o.ignore) {
-        chain.execution = await createOwnExecution(api, spec, `${suffix}-e`, { resource, items: o.executionItems ?? [] });
+        chain.execution = await createOwnExecution(api, spec, `${suffix}-e`, { resource, items: o.executionItems ?? [], ...(o.executionType ? { type: o.executionType } : {}) });
         chain.action = await createOwnAction(api, spec, `${suffix}-a`, { resource, executions: [chain.execution] });
     }
     chain.trigger = await createOwnTrigger(api, spec, `${suffix}-t`, {

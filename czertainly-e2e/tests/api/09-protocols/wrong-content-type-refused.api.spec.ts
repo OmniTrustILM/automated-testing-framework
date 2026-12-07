@@ -47,6 +47,7 @@ test.describe('protocol POSTs with the wrong Content-Type', { tag: tags.api }, (
             const body = JSON.stringify({ protected: 'e30', payload: 'e30', signature: 'AA' });
             const res = await test.step('POST new-account with Content-Type application/json', async () => protocolPost(url, { contentType: 'application/json', body }));
             expect([415, 500], `the JSON body answers the bug's 500 or the fixed 415: ${res.text.slice(0, 200)}`).toContain(res.status);
+            if (res.status !== 500) expect415(res);
             test.fail(true, 'core#2140: a wrong Content-Type on a protocol POST answers 500 instead of 415');
             await test.step('415 and a body without stack text', async () => expect415(res));
         });
@@ -60,6 +61,7 @@ test.describe('protocol POSTs with the wrong Content-Type', { tag: tags.api }, (
             const url = await test.step('Prerequisite: an own CMP profile activated on the dedicated RA profile', async () => cmpTarget(api, own.spec));
             const res = await test.step('POST the CMP URL with Content-Type application/json', async () => protocolPost(url, { contentType: 'application/json', body: '{}' }));
             expect([415, 500], `the JSON body answers the bug's 500 or the fixed 415: ${res.text.slice(0, 200)}`).toContain(res.status);
+            if (res.status !== 500) expect415(res);
             test.fail(true, 'core#2140: a wrong Content-Type on a protocol POST answers 500 instead of 415');
             await test.step('415 and a body without stack text', async () => expect415(res));
         });
