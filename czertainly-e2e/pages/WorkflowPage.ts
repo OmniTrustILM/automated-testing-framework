@@ -287,10 +287,8 @@ export class WorkflowPage {
     /** Clicks a saved badge and reads the raw codes it repopulates the three selects with. */
     async readConditionItemCodes(index: number): Promise<{ source: string; field: string; condition: string }> {
         await this.conditionItemBadgeTexts();
-        const badge = this.conditionItemBadges.nth(index);
-        // Since fe-administrator#2425 the badge opens through its first inner button, and list values are chips after it.
-        const toggle = badge.getByRole('button').filter({ hasNotText: 'Remove badge' }).first();
-        await ((await toggle.count()) ? toggle : badge).click();
+        // The badge opens through its first inner button (fe-administrator#2425); list-value chips and its remove button follow.
+        await this.conditionItemBadges.nth(index).getByRole('button').filter({ hasNotText: 'Remove badge' }).first().click();
         // The widget repopulates the selects in a useEffect AFTER the click: wait until each hidden select holds a code, then read.
         for (const input of [this.sourceCodeInput, this.fieldCodeInput, this.conditionCodeInput]) {
             await expect(input, 'the select is repopulated from the clicked badge').not.toHaveValue('');
