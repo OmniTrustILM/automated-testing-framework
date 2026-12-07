@@ -3,45 +3,15 @@
  * The Appearance form is opened, never saved (branding is global); the account takes a read-only settings role: files that use Persona run with one worker.
  */
 
-import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
-import { loadEnv, TestEnv } from '../../../utils/env';
+import { test, expect, env, persona, cleanup } from '../../../fixtures/personaFixtures';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, adminApi } from '../../../utils/epicOwnership';
 import { signInAsAdministrator, signInAsPersona } from '../../../pages/ui/signIn';
 import { PlatformSettingsPage } from '../../../pages/PlatformSettingsPage';
 import { Persona } from '../../../utils/epicVisibility';
 
-test.describe.configure({ mode: 'serial', timeout: 300_000 });
+test.describe.configure({ timeout: 300_000 });
 
-let env: TestEnv;
-let grant: APIRequestContext;
-let admin: APIRequestContext;
-let persona: Persona;
-const cleanup = new Cleanup();
 const run = uniqueName('e367x').toLowerCase();
-
-test.beforeAll(async () => {
-    test.setTimeout(90_000);
-    env = loadEnv();
-    grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
-    admin = adminApi(grant, env);
-    persona = await Persona.open(admin, grant, env);
-});
-
-test.afterAll(async () => {
-    test.setTimeout(300_000);
-    try {
-        await persona?.restore();
-    } finally {
-        try {
-            await cleanup.run(admin);
-        } finally {
-            await persona?.dispose();
-            await admin?.dispose();
-            await grant?.dispose();
-        }
-    }
-});
 
 test('S24: the Appearance form is editable for the administrator and disabled for a read-only user', { tag: ['@epic-367', '@regression', '@exclusive'] }, async ({ page }) => {
     await persona.become(cleanup, `${run}-s24-ro`, { allowAllResources: false, resources: [{ name: 'settings', actions: ['list', 'detail'] }] });

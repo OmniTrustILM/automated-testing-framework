@@ -3,12 +3,12 @@
  * The tests share one account that takes a persona's role per test: files that use Persona run with one worker.
  */
 
-import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Locator, Page } from '@playwright/test';
+import { expect as baseExpect, APIRequestContext, Locator, Page } from '@playwright/test';
+import { test, env, grant, admin, persona, cleanup } from '../../../fixtures/personaFixtures';
 import { chooseOption } from '../../../pages/ui/select';
 import { addInventoryTextFilter, rowCheckbox, untilListAnswers } from '../../../pages/ui/list';
-import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, createCustomAttribute, createGroup, createTeamUser, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
+import { Json, createCustomAttribute, createGroup, createTeamUser, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
 import { assertToast, dismissToasts } from '../../../pages/ui/toast';
 import { watchApiCall } from '../../../pages/ui/waitForResponse';
 import { expectDisabledWithPermissionTooltip, expectEnabledWithoutPermissionTooltip, expectNamesMissingPermission } from '../../../pages/ui/permissionTooltip';
@@ -53,40 +53,11 @@ const EPIC_ONLY = ['@epic-367', '@exclusive'];
 
 test.describe.configure({ timeout: 240_000 });
 
-let env: TestEnv;
-let grant: APIRequestContext;
-let admin: APIRequestContext;
-let persona: Persona;
 let keys: Keys;
-let cleanup = new Cleanup();
 const run = uniqueName('e367').toLowerCase();
 
-test.beforeAll(async () => {
-    test.setTimeout(90_000);
-    env = loadEnv();
-    grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
-    admin = adminApi(grant, env);
-    persona = await Persona.open(admin, grant, env);
+test.beforeAll(() => {
     keys = newKeyMaterial();
-});
-
-test.afterEach(async () => {
-    test.setTimeout(test.info().timeout + 300_000);
-    try {
-        await persona.restore();
-    } finally {
-        await cleanup.run(admin);
-        cleanup = new Cleanup();
-    }
-});
-
-test.afterAll(async () => {
-    try {
-        await persona?.dispose();
-    } finally {
-        await admin?.dispose();
-        await grant?.dispose();
-    }
 });
 
 const groupAllow = (...groups: Array<{ uuid: string; name: string }>) => ({

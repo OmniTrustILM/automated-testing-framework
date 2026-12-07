@@ -2,11 +2,11 @@
  * rule-conditions — Epic ilm#367: saving a rule condition does not break its values when the filter field has no value list for the caller.
  */
 
-import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Page } from '@playwright/test';
-import { loadEnv, TestEnv } from '../../../utils/env';
+import { expect as baseExpect, Page } from '@playwright/test';
+import { test, env, admin, persona, cleanup } from '../../../fixtures/personaFixtures';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, sendOk } from '../../../utils/epicOwnership';
-import { Persona, createRaProfileOfSetup, uploadCertificate } from '../../../utils/epicVisibility';
+import { Json, sendOk } from '../../../utils/epicOwnership';
+import { createRaProfileOfSetup, uploadCertificate } from '../../../utils/epicVisibility';
 import { newKeyMaterial } from '../../../utils/regression/pkiBuilders';
 import { signInAsPersona, signInAsAdministrator } from '../../../pages/ui/signIn';
 import { actAndWaitForApi } from '../../../pages/ui/waitForResponse';
@@ -21,39 +21,8 @@ const REGRESSION = ['@epic-367', '@regression', '@exclusive'];
 
 test.describe.configure({ timeout: 420_000 });
 
-let env: TestEnv;
-let grant: APIRequestContext;
-let admin: APIRequestContext;
-let persona: Persona;
-let cleanup = new Cleanup();
 const run = uniqueName('e367r').toLowerCase();
 
-test.beforeAll(async () => {
-    test.setTimeout(90_000);
-    env = loadEnv();
-    grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
-    admin = adminApi(grant, env);
-    persona = await Persona.open(admin, grant, env);
-});
-
-test.afterEach(async () => {
-    test.setTimeout(test.info().timeout + 300_000);
-    try {
-        await persona.restore();
-    } finally {
-        await cleanup.run(admin);
-        cleanup = new Cleanup();
-    }
-});
-
-test.afterAll(async () => {
-    try {
-        await persona?.dispose();
-    } finally {
-        await admin?.dispose();
-        await grant?.dispose();
-    }
-});
 
 const keySizeItem = (value: unknown) => ({ fieldSource: 'property', fieldIdentifier: 'KEY_SIZE', operator: 'EQUALS', value });
 

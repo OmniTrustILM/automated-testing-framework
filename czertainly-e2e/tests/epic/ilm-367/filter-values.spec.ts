@@ -2,14 +2,15 @@
  * filter-values — Epic ilm#367: the value lists of filter fields (search catalogues and rule filter fields) hold only objects the caller may list.
  */
 
-import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
-import { externalAuthorityProviderEnv, loadEnv, TestEnv } from '../../../utils/env';
+import { expect, APIRequestContext } from '@playwright/test';
+import { test, env, admin, persona, cleanup } from '../../../fixtures/personaFixtures';
+import { externalAuthorityProviderEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk } from '../../../utils/epicOwnership';
+import { Json, createGroup, issueThroughRaProfile, send, sendOk } from '../../../utils/epicOwnership';
 import { enableRaProfile } from '../../../utils/raProfileUtils';
 import { ensureConnectorRegistered, deleteConnector } from '../../../utils/connectorUtils';
 import { createAuthority, deleteAuthority } from '../../../utils/authorityUtils';
-import { Persona, createKey, createRaProfileOfSetup, uploadCertificate } from '../../../utils/epicVisibility';
+import { createKey, createRaProfileOfSetup, uploadCertificate } from '../../../utils/epicVisibility';
 import { newKeyMaterial } from '../../../utils/regression/pkiBuilders';
 import { L1_PATH, createKeystoreEntity, createKeystoreLocation } from '../../../utils/keystoreEntity';
 import { readSmokeState } from '../../../utils/smokeState';
@@ -18,39 +19,8 @@ const REGRESSION = ['@epic-367', '@regression', '@exclusive'];
 
 test.describe.configure({ timeout: 240_000 });
 
-let env: TestEnv;
-let grant: APIRequestContext;
-let admin: APIRequestContext;
-let persona: Persona;
-let cleanup = new Cleanup();
 const run = uniqueName('e367f').toLowerCase();
 
-test.beforeAll(async () => {
-    test.setTimeout(90_000);
-    env = loadEnv();
-    grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
-    admin = adminApi(grant, env);
-    persona = await Persona.open(admin, grant, env);
-});
-
-test.afterEach(async () => {
-    test.setTimeout(test.info().timeout + 300_000);
-    try {
-        await persona.restore();
-    } finally {
-        await cleanup.run(admin);
-        cleanup = new Cleanup();
-    }
-});
-
-test.afterAll(async () => {
-    try {
-        await persona?.dispose();
-    } finally {
-        await admin?.dispose();
-        await grant?.dispose();
-    }
-});
 
 interface Field { fieldLabel: string; type: string; value?: unknown; multiValue?: boolean }
 
