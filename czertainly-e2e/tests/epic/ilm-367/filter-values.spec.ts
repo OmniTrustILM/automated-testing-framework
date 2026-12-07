@@ -8,6 +8,7 @@ import { test, expect, request as playwrightRequest, APIRequestContext } from '@
 import { externalAuthorityProviderEnv, loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk } from '../../../utils/epicOwnership';
+import { enableRaProfile } from '../../../utils/raProfileUtils';
 import { ensureConnectorRegistered, deleteConnector } from '../../../utils/connectorUtils';
 import { createAuthority, deleteAuthority } from '../../../utils/authorityUtils';
 import { Persona, createKey, createRaProfileOfSetup, uploadCertificate } from '../../../utils/epicVisibility';
@@ -238,6 +239,7 @@ test.describe('filter value lists', () => {
 
         const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s37-a`);
         const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s37-b`);
+        for (const profile of [profileA, profileB]) await enableRaProfile(admin, profile.authorityUuid, profile.uuid);
         const caA = { uuid: await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: profileA.authorityUuid, raProfileUuid: profileA.uuid }, `${run}-s37-ca-a.example.com`) };
         const caB = { uuid: await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: profileB.authorityUuid, raProfileUuid: profileB.uuid }, `${run}-s37-ca-b.example.com`) };
 
