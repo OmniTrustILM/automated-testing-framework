@@ -155,8 +155,9 @@ export async function proveKind(env: NodeJS.ProcessEnv = process.env, seams: Par
 
     // 3. The node runs on the local docker daemon and publishes the API port.
     if (env.DOCKER_HOST && !/^unix:\/\//.test(env.DOCKER_HOST)) throw refuse('the docker daemon must be the local unix socket (DOCKER_HOST)');
+    // `docker context inspect` names the endpoint docker will really use, whichever of DOCKER_HOST, DOCKER_CONTEXT or the config wins.
     const endpoint = dockerContext(env);
-    if (!env.DOCKER_HOST && !/^unix:\/\//.test(endpoint.host ?? '')) throw refuse('the docker daemon must be the local unix socket (docker context)');
+    if (!/^unix:\/\//.test(endpoint.host ?? '')) throw refuse('the docker daemon must be the local unix socket (docker context)');
     const nodeName = `${cluster}-control-plane`;
     const inspected = await docker(['inspect', '--format', '{{json .}}', nodeName], { processEnv, timeoutMs: 30_000 });
     if (inspected.code !== 0) throw refuse(`no docker container ${nodeName} on this machine`);

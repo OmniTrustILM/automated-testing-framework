@@ -15,8 +15,11 @@ full() {
   row dev-blocks/kind-proof.setup.ts "the throw-away kind cluster is proven for this block run"
   row timestamping/00-environment.spec.ts "environment › every part of the stack is up"
   row timestamping/00-environment.spec.ts "environment › Core is subscribed to the time-quality exchange"
-  row timestamping/50-time-quality.spec.ts "time quality @slow › qualified timestamps stop while the NTP source is gone"
-  row timestamping/55-connector-outage.spec.ts "connector outage @slow › a timestamp-formatting-connector outage is a system failure"
+  row timestamping/00-environment.spec.ts "environment › Core answers its health probes"
+  row timestamping/50-time-quality.spec.ts "time quality @slow › qualified timestamps stop while the NTP source is gone and resume when it returns"
+  row timestamping/50-time-quality.spec.ts "time quality @slow › qualified timestamps stop while the time-quality monitor is gone and resume when it returns"
+  row timestamping/55-connector-outage.spec.ts "connector outage @slow › a software-cryptography-provider outage is a system failure and issuing resumes when it returns"
+  row timestamping/55-connector-outage.spec.ts "connector outage @slow › a timestamp-formatting-connector outage is a system failure and issuing resumes when it returns"
   row timestamping/20-issuance.spec.ts "an unrelated row" skipped
 }
 check() { # <name> <expected exit> [file]
@@ -30,6 +33,8 @@ if grep -q "the monitor row" "$T/log"; then echo "ok   the skipped row is named"
 full | grep -v 55-connector | junit; check "a spec file with no row fails" 1
 if grep -q "55-connector-outage" "$T/log"; then echo "ok   the missing file is named"; else echo "FAIL the missing file is not named"; fails=$((fails+1)); fi
 full | grep -v kind-proof | junit; check "no proof row fails" 1
+full | grep -v "monitor is gone" | junit; check "a required row missing while its file has others fails" 1
+if grep -q "time-quality monitor is gone" "$T/log"; then echo "ok   the missing row is named"; else echo "FAIL the missing row is not named"; fails=$((fails+1)); fi
 check "no JUnit file fails" 1 "$T/none.xml"
 echo '<testsuites><testsuite' > "$T/broken.xml"; check "a broken JUnit file fails" 1 "$T/broken.xml"
 exit $((fails > 0))

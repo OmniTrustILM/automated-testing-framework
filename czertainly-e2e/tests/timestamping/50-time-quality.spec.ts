@@ -1,5 +1,5 @@
 import { APIRequestContext } from '@playwright/test';
-import { bringBack, components, describeDisposableOnly, OUTAGE_TIMEOUTS, restoreBudgetMs, Role } from '../../utils/timestamping/components';
+import { bringBack, components, describeDisposableOnly, OUTAGE_TIMEOUTS, outageRowBudgetMs, restoreBudgetMs, Role } from '../../utils/timestamping/components';
 import { timestampingConfig } from '../../utils/timestamping/config';
 import { waitFor } from '../../utils/timestamping/docker';
 import { expect, test } from '../../utils/timestamping/fixtures';
@@ -16,12 +16,11 @@ import { describeOutcome, requestTimestamp, TimestampOutcome } from '../../utils
 describeDisposableOnly(test);
 
 test.describe('time quality @slow', devTests({ slow: true, disruptive: true, kind: true }), () => {
-  test.describe.configure({ timeout: 900_000 });
-  test.skip(!timestampingConfig().allowDisruption, 'disruptive: set TSA_ALLOW_DISRUPTION=true');
-
   const parts = components();
   const waits = OUTAGE_TIMEOUTS[parts.name];
   const requestWait = parts.name === 'kind' ? 300_000 : 180_000;
+  test.describe.configure({ timeout: outageRowBudgetMs(parts.name, 2 * requestWait) }); // degraded, then recovered
+  test.skip(!timestampingConfig().allowDisruption, 'disruptive: set TSA_ALLOW_DISRUPTION=true');
   test.skip(() => !parts.available(), `the ${parts.name} executor is not available`);
 
   const outageRoles: Role[] = ['ntp', 'timeQualityMonitor'];

@@ -33,6 +33,15 @@ export interface Components {
 export const OUTAGE_TIMEOUTS = { docker: { down: 60_000, up: 180_000 }, kind: { down: 300_000, up: 600_000 } } as const;
 
 /**
+ * The timeout of one outage row: the down- and up-wait of its part plus the row's own waits (`rowWaitsMs`) and a margin for the
+ * requests around them. Never below 900 s, the docker budget the rows always had.
+ */
+export function outageRowBudgetMs(executor: Components['name'], rowWaitsMs: number): number {
+    const { down, up } = OUTAGE_TIMEOUTS[executor];
+    return Math.max(900_000, down + up + rowWaitsMs + 180_000);
+}
+
+/**
  * The timeout an afterAll that restores `roles` needs: a hook gets the project timeout only (240 s for the timestamping block), not the
  * describe's, so it sets this itself. Each role's up-wait plus its start call, plus `extraMs` for what the hook does after.
  */
@@ -133,6 +142,7 @@ const CORE = 'app.kubernetes.io/name=core';
 const MONITOR = 'time-quality-monitor';
 
 type Obj = {
+    kind?: string;
     metadata?: { name?: string; generation?: number; deletionTimestamp?: string };
     spec?: { replicas?: number; selector?: { matchLabels?: Record<string, string> }; template?: { spec?: { containers?: Array<{ name: string }> } } };
     status?: {
@@ -230,7 +240,7 @@ function kindComponents(env: NodeJS.ProcessEnv, seams: ComponentSeams): Componen
             const what = 'reading the RabbitMQ queues';
             const pod = (await run([...NS, 'get', 'pods', '-l', 'app.kubernetes.io/component=rabbitmq', '-o', 'jsonpath={.items[0].metadata.name}'], what)).stdout.trim();
             if (!pod) throw new Error(`${what}: no RabbitMQ pod in namespace ilm`);
-            const vhosts = (await run(exec(pod, ['list_vhosts', '-q', 'name']), what)).stdout.split('\n').map((v) => v.trim()).filter(Boolean);
+            const vhosts = (await run(exec(pod, ['list_vhosts', '-q', '--no-table-headers', 'name']), what)).stdout.split('\n').map((v) => v.trim()).filter(Boolean);
             const queues: QueueInfo[] = [];
             for (const vhost of vhosts) {
                 queues.push(...parseQueues((await run(exec(pod, ['list_queues', '-q', '-p', vhost, 'name', 'messages', 'consumers']), what)).stdout, filter));
@@ -247,6 +257,16 @@ function kindComponents(env: NodeJS.ProcessEnv, seams: ComponentSeams): Componen
                     if (phase === 'Succeeded') continue;
                     const ready = (p.status?.conditions ?? []).some((x) => x.type === 'Ready' && x.status === 'True');
                     if (!ready) out.push({ name: `${ns}/${p.metadata?.name}`, state: `${phase}, not ready` });
+                }
+                // A workload scaled to 0 has no pod to be unready: read the workloads too.
+                const workloads = await getJson<{ items: Obj[] }>(['-n', ns, 'get', 'deployments,statefulsets', '-o', 'json'], `reading the workloads of ${ns}`);
+                if (workloads === 'missing' || workloads.items.length === 0) { out.push({ name: ns, state: 'no deployments or statefulsets' }); continue; }
+                for (const w of workloads.items) {
+                    const want = w.spec?.replicas ?? 1;
+                    const ready = w.status?.readyReplicas ?? 0;
+                    const name = `${ns}/${w.kind}/${w.metadata?.name}`;
+                    if (want === 0) out.push({ name, state: 'scaled to 0' });
+                    else if (ready < want) out.push({ name, state: `${ready}/${want} ready` });
                 }
             }
             return out;

@@ -70,13 +70,13 @@ timestamping block on it (`czertainly-e2e/tests/timestamping/README.md`):
 
 - by hand (Actions → Throw-away ILM → Run workflow);
 - on every pull request that changes `throwaway-ilm/`, the workflow itself, or the timestamping block, its components
-  helpers, the tier code or the dev-block runner.
+  helpers, the tier code and row filters, the kubectl runner or the dev-block runner.
 
 The env file sets `TIER_KIND=kind`, so the block's first project proves the cluster is this run's own kind cluster on
 a GitHub-hosted runner before any row stops a component; a failed proof fails the run. The rows that stop the NTP
 server, the time-quality monitor and the two connectors run here with `TSA_ALLOW_DISRUPTION=true`. After the block,
-`kind-rows-ran.py` fails the run when the report has no row, or a skipped row, of the kind proof, `00-environment`,
-`50-time-quality` or `55-connector-outage`.
+`kind-rows-ran.py` fails the run when the report misses the kind proof or one of the six rows by name, or skips a row of
+the proof, `00-environment`, `50-time-quality` or `55-connector-outage`.
 
 The pull login comes from the repository secrets `ILM_PRIVATE_PULL_USERNAME` and `ILM_PRIVATE_PULL_PASSWORD`, given to
 the bring-up step only. Pull requests from forks get no secrets, so their run stops at once with "No pull login for the

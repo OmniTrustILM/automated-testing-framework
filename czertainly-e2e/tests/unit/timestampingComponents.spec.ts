@@ -8,7 +8,7 @@ import * as path from 'path';
 import type { KubectlResult } from '../../utils/keyOnboarding/provision/kubectl';
 import { tierIdentity } from '../../utils/regression/tier/kind';
 import { kindProofFile, ToolRunner } from '../../utils/regression/tier/kindProof';
-import { bringBack, components, OUTAGE_TIMEOUTS, restoreBudgetMs, Role } from '../../utils/timestamping/components';
+import { bringBack, components, OUTAGE_TIMEOUTS, outageRowBudgetMs, restoreBudgetMs, Role } from '../../utils/timestamping/components';
 
 const ok = (stdout = ''): KubectlResult => ({ code: 0, stdout, stderr: '' });
 const SEL = { matchLabels: { app: 'x' } }; // every Deployment has one; a pods list read with it finds none in these fakes
@@ -134,7 +134,7 @@ test('kind: queues are read in every vhost of the RabbitMQ pod and parsed like d
     const c = components(f.env, { kubectl: f.runner });
     f.answer = (args) => {
         if (args.includes('pods')) return ok('ilm-messaging-server-0');
-        if (args.includes('list_vhosts')) return ok('/\nilm\n');
+        if (args.includes('list_vhosts')) return ok(args.includes('--no-table-headers') ? '/\nilm\n' : 'name\n/\nilm\n'); // -q alone keeps the header
         if (args.includes('list_queues') && args[args.indexOf('-p') + 1] === 'ilm') return ok('time-quality.config-request\t0\t1\ncore.events\t2\t1\n');
         if (args.includes('list_queues')) return ok('');
         return fail(`unexpected ${args.join(' ')}`);
@@ -142,6 +142,7 @@ test('kind: queues are read in every vhost of the RabbitMQ pod and parsed like d
     expect(await c.queues(/time-quality/)).toEqual([{ name: 'time-quality.config-request', messages: 0, consumers: 1 }]);
     expect(f.calls[0]).toEqual(['-n', 'ilm', 'get', 'pods', '-l', 'app.kubernetes.io/component=rabbitmq', '-o', 'jsonpath={.items[0].metadata.name}']);
     expect(f.calls).toContainEqual(['-n', 'ilm', 'exec', 'ilm-messaging-server-0', '-c', 'rabbitmq', '--', 'rabbitmqctl', 'list_queues', '-q', '-p', 'ilm', 'name', 'messages', 'consumers']);
+    expect(f.calls.filter((a) => a.includes('list_queues') && a[a.indexOf('-p') + 1] === 'name'), 'the header is not a vhost').toEqual([]);
     f.answer = () => fail('error: unable to upgrade connection');
     await expect(c.queues()).rejects.toThrow(/RabbitMQ/);
 });
@@ -150,10 +151,22 @@ test('kind: notUp lists pods of ilm and ejbca that are not ready, and ignores co
     const f = kindWorld(testInfo);
     const c = components(f.env, { kubectl: f.runner });
     const pod = (name: string, phase: string, ready: boolean) => ({ metadata: { name }, status: { phase, conditions: [{ type: 'Ready', status: ready ? 'True' : 'False' }] } });
-    f.answer = (args) => ok(JSON.stringify({ items: args.includes('ejbca')
-        ? [pod('ejbca-0', 'Running', true)]
-        : [pod('core-1', 'Running', true), pod('ntp-1', 'Pending', false), pod('migrate-1', 'Succeeded', false)] }));
+    const workload = (kind: string, name: string, replicas: number, ready: number) => ({ kind, metadata: { name }, spec: { replicas }, status: { readyReplicas: ready } });
+    let ilmWorkloads = [workload('Deployment', 'core', 1, 1), workload('StatefulSet', 'ilm-messaging-server', 1, 1)];
+    f.answer = (args) => {
+        if (args.includes('deployments,statefulsets')) return ok(JSON.stringify({ items: args.includes('ejbca') ? [workload('StatefulSet', 'ejbca', 1, 1)] : ilmWorkloads }));
+        return ok(JSON.stringify({ items: args.includes('ejbca')
+            ? [pod('ejbca-0', 'Running', true)]
+            : [pod('core-1', 'Running', true), pod('ntp-1', 'Pending', false), pod('migrate-1', 'Succeeded', false)] }));
+    };
     expect(await c.notUp()).toEqual([{ name: 'ilm/ntp-1', state: 'Pending, not ready' }]);
+    ilmWorkloads = [...ilmWorkloads, workload('Deployment', 'ntp', 0, 0), workload('Deployment', 'timestamp-formatting-connector', 1, 0)];
+    expect(await c.notUp(), 'a workload scaled to 0 or short of ready replicas is not up, even with no pod').toEqual(expect.arrayContaining([
+        { name: 'ilm/Deployment/ntp', state: 'scaled to 0' },
+        { name: 'ilm/Deployment/timestamp-formatting-connector', state: '0/1 ready' },
+    ]));
+    ilmWorkloads = [];
+    expect(await c.notUp(), 'a namespace without workloads is not up').toContainEqual({ name: 'ilm', state: 'no deployments or statefulsets' });
 });
 
 test('kind: waitFor polls until the wanted state and returns the last one when time runs out', async ({}, testInfo) => {
@@ -243,4 +256,10 @@ test('kind: the monitor is down only when no Core pod runs it, terminating ones 
     expect(await c.state('timeQualityMonitor'), 'the old pod still runs the monitor').toBe('starting');
     pods = pods.slice(0, 1);
     expect(await c.state('timeQualityMonitor')).toBe('down');
+});
+
+test('outageRowBudgetMs covers the down- and up-wait of one part plus the row\'s own waits, and never drops below 900 s', () => {
+    expect(outageRowBudgetMs('kind', 2 * 300_000)).toBeGreaterThanOrEqual(300_000 + 600_000 + 2 * 300_000);
+    expect(outageRowBudgetMs('kind', 120_000)).toBeGreaterThanOrEqual(300_000 + 600_000 + 120_000);
+    expect(outageRowBudgetMs('docker', 0)).toBe(900_000);
 });

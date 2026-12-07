@@ -121,6 +121,7 @@ const refusals: Array<[string, (w: World) => void, RegExp]> = [
     ['a cluster that is not a kind one', (w) => { w.view.clusters[0].name = 'shared'; w.view.contexts[0].context.cluster = 'shared'; }, /kind-/],
     ['a remote docker daemon', (w) => { w.dockerHost = 'tcp://127.0.0.1:2375'; }, /unix socket/],
     ['DOCKER_HOST over TCP', (w) => { w.env.DOCKER_HOST = 'tcp://10.0.0.5:2376'; }, /unix socket/],
+    ['a unix DOCKER_HOST with a remote DOCKER_CONTEXT selected', (w) => { w.env.DOCKER_HOST = 'unix:///var/run/docker.sock'; w.env.DOCKER_CONTEXT = 'remote'; w.dockerHost = 'ssh://builder@10.0.0.5'; }, /unix socket/],
     ['no node container', (w) => { w.node = undefined; }, /control-plane/],
     ['a stopped node', (w) => { w.node.State.Running = false; }, /not running/],
     ['a node without the kind label', (w) => { w.node.Config.Labels = {}; }, /io\.x-k8s\.kind\.cluster/],

@@ -138,6 +138,13 @@ for (const spec of specs) {
     }
 }
 
+test('the outage specs size their row timeout from outageRowBudgetMs (the kind waits add up past 900 s)', () => {
+    for (const file of ['50-time-quality.spec.ts', '55-connector-outage.spec.ts']) {
+        const src = fs.readFileSync(path.join(DIR, file), 'utf8');
+        expect(src, `${file}: describe timeout`).toMatch(/test\.describe\.configure\(\{\s*timeout:\s*outageRowBudgetMs\(/);
+    }
+});
+
 test('an afterAll that restores components sets its own timeout first and restores through bringBack (a hook gets the project timeout only)', () => {
     for (const file of ['50-time-quality.spec.ts', '55-connector-outage.spec.ts']) {
         const src = fs.readFileSync(path.join(DIR, file), 'utf8');

@@ -18,6 +18,8 @@ on:
       - 'czertainly-e2e/tests/dev-blocks/**'
       - 'czertainly-e2e/utils/devBlocks/**'
       - 'czertainly-e2e/playwright.devblock.config.ts'
+      - 'czertainly-e2e/utils/regression/projectFilters.ts'
+      - 'czertainly-e2e/utils/keyOnboarding/provision/kubectl.ts'
 
 permissions:
   contents: read
@@ -29,7 +31,7 @@ concurrency:
 jobs:
   up:
     runs-on: ubuntu-latest
-    timeout-minutes: 90 # bring-up ~11 min; the four outage rows may take 15 min each before their own timeout fires
+    timeout-minutes: 150 # bring-up ~11 min; the four outage rows may take 28 / 20 min each on kind before their own timeout fires
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
