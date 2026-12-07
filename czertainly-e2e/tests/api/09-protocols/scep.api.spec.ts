@@ -57,11 +57,11 @@ test.describe('SCEP endpoint answers', { tag: tags.api }, () => {
         return shared;
     }
 
-    /** GetCACert of a URL: the chain-case certificates, or a skip when the server answers the single-certificate form. */
-    async function getCaCert(url: string): Promise<{ res: ProtocolResponse; certificates: Pkcs7Certificate[] }> {
+    /** GetCACert of a URL: the chain-case certificates, or a skip when the expected chain has one certificate and the server answers the single form. */
+    async function getCaCert(url: string, expected: string[]): Promise<{ res: ProtocolResponse; certificates: Pkcs7Certificate[] }> {
         const res = await protocolGet(`${url}?operation=GetCACert`);
         expect(res.status, res.text.slice(0, 200)).toBe(200);
-        test.skip(SINGLE.test(res.contentType ?? ''), 'single-certificate GetCACert (application/x-x509-ca-cert): the chain has one certificate; the single arm is not covered here');
+        test.skip(SINGLE.test(res.contentType ?? '') && expected.length === 1, 'single-certificate GetCACert (application/x-x509-ca-cert) for a one-certificate chain; the single arm is not covered here');
         expect(res.contentType ?? '', 'application/x-x509-ca-ra-cert for a chain (RFC 8894 §4.2.1.2)').toMatch(CHAIN);
         return { res, certificates: parseDegeneratePkcs7(res.body) };
     }
@@ -81,7 +81,7 @@ test.describe('SCEP endpoint answers', { tag: tags.api }, () => {
                 test.setTimeout(ISSUE_MS);
                 const t = await test.step('Prerequisite: the protocol CA, the dedicated RA profile, SCEP profiles with the flags off (RA-profile URL) and on (profile URL)', async () => targets(api, own.spec, env));
                 const url = flags === 'off' ? t.raUrl : t.profileUrl;
-                const { certificates } = await test.step(`GET ${flags === 'off' ? 'RA-profile' : 'profile'} URL ?operation=GetCACert → 200 application/x-x509-ca-ra-cert`, async () => getCaCert(url));
+                const { certificates } = await test.step(`GET ${flags === 'off' ? 'RA-profile' : 'profile'} URL ?operation=GetCACert → 200 application/x-x509-ca-ra-cert`, async () => getCaCert(url, t.expectedFingerprints));
                 await test.step('The PKCS#7 parses and holds the protocol CA (by fingerprint) and exactly the chain core returns for it', async () => {
                     expect(certificates.length, 'chain of at least two certificates').toBeGreaterThanOrEqual(2);
                     expect(caChainProblems(certificates, t.ca.certificate.fingerprint)).toEqual([]);
@@ -89,7 +89,7 @@ test.describe('SCEP endpoint answers', { tag: tags.api }, () => {
                 });
                 if (flags === 'on') {
                     await test.step('Identical to the answer with the flags off (same certificate set)', async () => {
-                        const off = await getCaCert(t.raUrl);
+                        const off = await getCaCert(t.raUrl, t.expectedFingerprints);
                         expect(certificates.map((c) => c.fingerprint).sort()).toEqual(off.certificates.map((c) => c.fingerprint).sort());
                     });
                 }

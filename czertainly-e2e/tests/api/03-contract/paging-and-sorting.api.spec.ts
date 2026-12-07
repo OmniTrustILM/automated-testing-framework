@@ -7,7 +7,7 @@ import { expectRefused } from '../../../utils/regression/errorContract';
 import { CatalogueGroup, fieldsOf, readJsonOk, readAnswer } from '../../../utils/regression/inventory/searchApi';
 import { CATALOGUES, DISCOVERIES, expectationsOf, KEYS, SORT_REFUSING_LISTINGS } from '../../../utils/regression/inventory/oracles/listingTables';
 import { catalogueProblems } from '../../../utils/regression/inventory/oracles/catalogueContract';
-import { transportThroughGuard, ListingRun, ListingSpec, loadBaseline, RunLog, retryOnceWithReread } from '../../../utils/regression/inventory/oracles/listing';
+import { transportThroughGuard, ListingRun, ListingSpec, loadBaseline, RunLog, retryWithFreshBaseline } from '../../../utils/regression/inventory/oracles/listing';
 import { probeSort, runSortField, runTieBreak, sortOf, targetOf, unsupportedSortText } from '../../../utils/regression/inventory/oracles/sortOracles';
 import type { GuardedApi } from '../../../utils/regression/guard/types';
 import { EVENT_DELIVERY_MS } from '../../../utils/regression/timeouts';
@@ -107,7 +107,7 @@ test.describe('sort and catalogue contracts', { tag: tags.api }, () => {
                 ],
             }),
             async ({ api }, testInfo) => {
-                // About 20 reads per sortable field, two re-reads at most.
+                // About 20 reads per sortable field, two retries at most (each also reads the baseline again).
                 test.setTimeout(EVENT_DELIVERY_MS);
                 const t = transportThroughGuard(api);
                 const log = new RunLog();
@@ -122,13 +122,13 @@ test.describe('sort and catalogue contracts', { tag: tags.api }, () => {
                     if (!live.get(field.id)?.sortable || field.sort === 'none') continue;
                     sorted += 1;
                     try {
-                        await retryOnceWithReread(field.id, log, () => runSortField(run, targetOf(field)));
-                        await retryOnceWithReread(`${field.id} tie-break`, log, async () => void (await runTieBreak(run, targetOf(field))));
+                        await retryWithFreshBaseline(run, field.id, () => runSortField(run, targetOf(field)));
+                        await retryWithFreshBaseline(run, `${field.id} tie-break`, async () => void (await runTieBreak(run, targetOf(field))));
                     } catch (e) {
                         problems.push(`${field.id}: ${e instanceof Error ? e.message : String(e)}`);
                     }
                 }
-                testInfo.annotations.push({ type: 'sorted-fields', description: `${sorted} sortable field(s) over ${base.total} row(s)` });
+                testInfo.annotations.push({ type: 'sorted-fields', description: `${sorted} sortable field(s) over ${run.baseline.total} row(s)` });
                 for (const n of log.notes) testInfo.annotations.push({ type: 'note', description: n });
                 expect(sorted, `precondition: the ${spec.name} catalogue publishes sortable fields the table maps`).toBeGreaterThan(0);
                 expect(problems.join('\n'), 'sortable fields that break the sort contract').toBe('');

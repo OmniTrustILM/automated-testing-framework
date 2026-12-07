@@ -6,7 +6,7 @@ import { expect, test } from '../../../fixtures/regressionFixtures';
 import { CatalogueGroup, fieldsOf, readJsonOk, propertyFilter, send, readAnswer } from '../../../utils/regression/inventory/searchApi';
 import { activityFilters, ActivityQuery, auditGate, closedAuditWindow, disabledCustomAttributeNames, readLoggingSettings, waitForActivity } from '../../../utils/regression/inventory/oracles/auditLog';
 import { AUDIT_LOGS, DISCOVERIES, KEYS } from '../../../utils/regression/inventory/oracles/listingTables';
-import { Baseline, ListingRun, transportThroughGuard, ListingSpec, listingTotal, loadBaseline, RunLog, Transport, retryOnceWithReread } from '../../../utils/regression/inventory/oracles/listing';
+import { Baseline, ListingRun, transportThroughGuard, ListingSpec, listingTotal, loadBaseline, RunLog, Transport, retryWithFreshBaseline } from '../../../utils/regression/inventory/oracles/listing';
 import { findAndPairs, runAndOracle, runFieldOracles, runGenericFieldOracles } from '../../../utils/regression/inventory/oracles/fieldOracles';
 import { runSortComposition, targetOf } from '../../../utils/regression/inventory/oracles/sortOracles';
 import { LISTING_ORACLES_MS } from '../../../utils/regression/timeouts';
@@ -29,7 +29,7 @@ async function runListing(api: GuardedApi, testInfo: { annotations: Array<{ type
     const problems: string[] = [];
     const attempt = async (label: string, fn: () => Promise<unknown>): Promise<void> => {
         try {
-            await retryOnceWithReread(label, log, async () => void (await fn()));
+            await retryWithFreshBaseline(run, label, async () => void (await fn()));
         } catch (e) {
             problems.push(`${label}: ${e instanceof Error ? e.message : String(e)}`);
         }
@@ -58,7 +58,7 @@ async function runListing(api: GuardedApi, testInfo: { annotations: Array<{ type
         }
     }
 
-    for (const pair of findAndPairs(spec.fields, base.rows, new Set(live.keys()), 2)) await attempt(pair.describe, () => runAndOracle(run, pair));
+    for (const pair of findAndPairs(spec.fields, run.baseline.rows, new Set(live.keys()), 2)) await attempt(pair.describe, () => runAndOracle(run, pair));
 
     let sorted = 0;
     if (opts.sorts && spec.configurable) {
@@ -69,7 +69,7 @@ async function runListing(api: GuardedApi, testInfo: { annotations: Array<{ type
         }
     }
 
-    testInfo.annotations.push({ type: 'checked', description: `${base.total} row(s) (${base.complete ? 'all walked' : 'first rows only'}), ${log.steps.length} relation(s), ${sorted} sorted field(s)` });
+    testInfo.annotations.push({ type: 'checked', description: `${run.baseline.total} row(s) (${run.baseline.complete ? 'all walked' : 'first rows only'}), ${log.steps.length} relation(s), ${sorted} sorted field(s)` });
     for (const n of log.notes) testInfo.annotations.push({ type: 'note', description: n });
     expect(problems.join('\n'), `${spec.name}: fields whose oracles failed`).toBe('');
 }
@@ -120,17 +120,22 @@ test.describe('audit-log list', { tag: tags.api }, () => {
         });
 
     test('IN_PAST PT15M on the audit timestamp is non-empty (own calls are logged)',
-        testMeta({ id: 'API-GEN-15', row: 'in-past', prio: 'P1', issue: ISSUES, rule: ['IN_PAST = BETWEEN now - d AND now; core AuditLogAspect (writes only when the audit output is DATABASE / ALL)'] }),
+        testMeta({ id: 'API-GEN-15', row: 'in-past', prio: 'P1', issue: ISSUES, rule: ['IN_PAST = BETWEEN now - d AND now; core AuditLogAspect (writes only when the audit output is DATABASE / ALL, asynchronously)', 'core StatisticsControllerImpl (@AuditLogged CORE / DASHBOARD / STATISTICS)'] }),
         async ({ api }) => {
             await auditServedOrSkip(api);
             const t = transportThroughGuard(api);
             const settings = await readLoggingSettings(t);
             const gate = auditGate(settings, 'core', 'dashboard');
             test.skip(!gate.enabled, `audit logging is off for this call: ${gate.why}`);
-            // A read of our own just before: it is logged.
-            await readAnswer(api, '/api/v1/auth/profile');
-            const total = await listingTotal(t, AUDIT_LOGS, [propertyFilter('AUDIT_LOG_TIMESTAMP', 'IN_PAST', 'PT15M')]);
-            expect(total, 'liveness: the last 15 minutes of the audit log hold this suite\'s own requests').toBeGreaterThan(0);
+            // A read of our own the gate covers just before; the entry is written asynchronously.
+            const s = await send(api, 'GET', '/api/v1/statistics');
+            expect(s.status, s.text.slice(0, 200)).toBe(200);
+            await expect
+                .poll(() => listingTotal(t, AUDIT_LOGS, [propertyFilter('AUDIT_LOG_TIMESTAMP', 'IN_PAST', 'PT15M'), ...activityFilters({ resource: 'dashboard', operation: 'statistics', module: 'core' })]), {
+                    timeout: 10_000,
+                    message: 'liveness: the last 15 minutes of the audit log hold this suite\'s own GET /v1/statistics',
+                })
+                .toBeGreaterThan(0);
         });
 
     const OWN_ACTIVITY: Array<{ id: string; what: string; query: (groupUuid?: string) => ActivityQuery }> = [
