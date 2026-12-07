@@ -5,9 +5,10 @@
  */
 
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
-import { loadEnv, TestEnv } from '../../../utils/env';
+import { externalAuthorityProviderEnv, loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
 import { Cleanup, Json, adminApi, createGroup, send, sendOk } from '../../../utils/epicOwnership';
+import { ensureConnectorRegistered, deleteConnector } from '../../../utils/connectorUtils';
 import { createAuthority, deleteAuthority } from '../../../utils/authorityUtils';
 import { Persona, createKey, createRaProfileOfSetup, uploadCertificate } from '../../../utils/epicVisibility';
 import { newKeyMaterial } from '../../../utils/regression/pkiBuilders';
@@ -87,6 +88,16 @@ const certPersona = (a: { uuid: string; name: string }, raProfileActions: string
     ],
 });
 
+/** P-cert-a: members on RA profile A only; the resource-wide members grant of P-cert is replaced by the object grant. */
+const narrowCertPersona = (a: { uuid: string; name: string }) => ({
+    allowAllResources: false,
+    resources: [
+        { name: 'certificates', actions: ['list', 'detail'] },
+        { name: 'raProfiles', actions: [], objects: [{ uuid: a.uuid, name: a.name, allow: ['list', 'members'], deny: [] }] },
+        { name: 'authorities', actions: ['list'] },
+    ],
+});
+
 test.describe('filter value lists', () => {
     test('S32: the filter dropdowns list only values the caller may list', { tag: REGRESSION }, async () => {
         const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s32-a`);
@@ -140,15 +151,7 @@ test.describe('filter value lists', () => {
         await uploadCertificate(admin, cleanup, keys, `${run}-s35.example.com`);
         const storedFields = ['Signature Algorithm', 'Key Size'];
 
-        // members on A only: the resource-wide members grant of P-cert is replaced by the object grant
-        const narrow = {
-            allowAllResources: false,
-            resources: [
-                { name: 'certificates', actions: ['list', 'detail'] },
-                { name: 'raProfiles', actions: [], objects: [{ uuid: profileA.uuid, name: profileA.name, allow: ['list', 'members'], deny: [] }] },
-                { name: 'authorities', actions: ['list'] },
-            ],
-        };
+        const narrow = narrowCertPersona(profileA);
         await persona.become(cleanup, `${run}-s35-role-narrow`, narrow);
         for (const path of [CERTIFICATES_SEARCH, CERTIFICATES_RULES]) {
             const fields = await fieldsOf(persona.api, path);
@@ -226,5 +229,35 @@ test.describe('filter value lists', () => {
         expectTyped(field(await fieldsOf(persona.api, CERTIFICATES_SEARCH), 'RA Profile'), 'P-auth-none: the search catalogue RA Profile');
         expect(valueNames(field(await fieldsOf(persona.api, CERTIFICATES_RULES), 'RA Profile')), 'P-auth-none: the rule filter fields offer no RA profile').toEqual([]);
         expect((await send(persona.api, 'GET', '/api/v1/auth/resources/raProfiles/objects')).status, 'P-auth-none: the objects call').toBe(403);
+    });
+
+    test('S37: a connector picker lists only certificates the caller may list', { tag: REGRESSION }, async () => {
+        const connectorEnv = externalAuthorityProviderEnv();
+        const { connector, registered } = await ensureConnectorRegistered(admin, connectorEnv);
+        if (registered) cleanup.add('connector', connector.name, () => deleteConnector(admin, connector.uuid));
+
+        const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s37-a`);
+        const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s37-b`);
+        const caA = await uploadCertificate(admin, cleanup, newKeyMaterial(), `${run}-s37-ca-a.example.com`);
+        const caB = await uploadCertificate(admin, cleanup, newKeyMaterial(), `${run}-s37-ca-b.example.com`);
+        await sendOk(admin, 'PATCH', `/api/v1/certificates/${caA.uuid}`, { raProfileUuid: profileA.uuid });
+        await sendOk(admin, 'PATCH', `/api/v1/certificates/${caB.uuid}`, { raProfileUuid: profileB.uuid });
+
+        const attributes = (await sendOk(admin, 'GET', `/api/v1/connectors/${connector.uuid}/attributes/authorityProvider/External`)).json as Json[];
+        const labelOf = (a: Json): string => String(a.properties?.label ?? a.label ?? a.name);
+        const picker = attributes.find((a) => labelOf(a) === 'CA Certificates');
+        if (!picker) throw new Error(`The connector offers no "CA Certificates" attribute: ${attributes.map(labelOf).join(', ')}`);
+        const offered = async (api: APIRequestContext): Promise<string[]> => {
+            const answer = await sendOk(api, 'POST', `/api/v1/connectors/${connector.uuid}/authorityProvider/External/callback`, { uuid: picker.uuid, name: picker.name });
+            return (answer.json as Json[]).map((item) => String(item.data?.uuid));
+        };
+
+        await persona.become(cleanup, `${run}-s37-role`, narrowCertPersona(profileA));
+        const caller = await offered(persona.api);
+        expect(caller, 'P-cert-a: CA-a is offered').toContain(caA.uuid);
+        expect(caller, 'P-cert-a: CA-b is not offered').not.toContain(caB.uuid);
+
+        const administrator = await offered(admin);
+        expect(administrator, 'administrator: CA-a and CA-b are offered').toEqual(expect.arrayContaining([caA.uuid, caB.uuid]));
     });
 });
