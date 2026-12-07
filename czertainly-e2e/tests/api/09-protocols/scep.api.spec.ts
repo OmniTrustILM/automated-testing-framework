@@ -178,7 +178,7 @@ test.describe('SCEP endpoint answers', { tag: tags.api }, () => {
     // Known product bug core#2563: the intended answer is a SCEP failure `badRequest` "Unsupported Operation"
     // (ScepServiceImpl.service `default -> buildResponse(null, buildFailedResponse(…BAD_REQUEST…))`), but
     // `buildResponse(null, …)` dereferences the null request → NPE → 500 (ilm#430 table, both stacks). The rule is asserted as
-    // written; `test.fail()` sits right before the step the bug breaks, after the hard assertion that the request is refused.
+    // written; `test.fail()` sits right before the step the bug breaks, after the hard assertion that the answer is the bug's 500 or a fixed failure response.
     test('an unknown operation is a SCEP badRequest failure, never 5xx',
         testMeta({ id: 'API-PROT-37', row: 'unknown operation', prio: 'P1', needs: 'ca', issue: 'ilm#430', bug: 'core#2563', rule: ['a ScepException before the operation is HTTP 400 JSON "SCEP error occurred: <text>, failInfo=<name>" (the code builds an "Unsupported Operation" badRequest failure: ScepServiceImpl.service); known bug core#2563: the platform answers 500 today'] }),
         async ({ api, env, own }) => {
@@ -187,7 +187,8 @@ test.describe('SCEP endpoint answers', { tag: tags.api }, () => {
             const res = await test.step('POST ?operation=QaNoSuchOperation (application/x-pki-message, fixed bytes)', async () =>
                 protocolPost(`${t.raUrl}?operation=QaNoSuchOperation`, { contentType: 'application/x-pki-message', body: garbage() }));
             await test.step("the answer is the bug's 500 or the fixed 400 / 200 failure response", async () => {
-                expect([500, 400, 200], res.text.slice(0, 300)).toContain(res.status);
+                const pkiMessage = /^application\/x-pki-message\b/i.test(res.contentType ?? '');
+                expect(res.status === 500 || res.status === 400 || (res.status === 200 && pkiMessage), `${res.status} ${res.contentType ?? ''}: ${res.text.slice(0, 300)}`).toBe(true);
             });
             test.fail(true, 'core#2563: an unknown SCEP operation dereferences a null request and answers 500 instead of a badRequest failure');
             await test.step('a SCEP badRequest failure (400 JSON "…failInfo=badRequest" or a signed CertRep FAILURE as application/x-pki-message), never 5xx', async () => {

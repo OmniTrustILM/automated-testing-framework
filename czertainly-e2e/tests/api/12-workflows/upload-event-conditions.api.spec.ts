@@ -49,7 +49,7 @@ test.describe('Certificate uploaded: which conditions an association accepts', {
                 expect(errorTexts(sent)).toContain(refusal(t.name));
                 expect(await getPlatformAssociations(localApi, EVENT.uploaded), 'the platform list is unchanged').toEqual([]);
             } finally {
-                expect((await platformAssociate(localApi, own.spec, EVENT.uploaded, [])).status, 'the platform association is cleared').toBeLessThan(300);
+                expect.soft((await platformAssociate(localApi, own.spec, EVENT.uploaded, [])).status, 'the platform association is cleared').toBeLessThan(300);
             }
         });
     }
@@ -90,7 +90,7 @@ test.describe('Certificate uploaded: which conditions an association accepts', {
             expect(errorTexts(sent)).toContain(refusal(t.name));
             expect(await getPlatformAssociations(localApi, EVENT.uploaded), 'the platform list is unchanged').toEqual([]);
         } finally {
-            expect((await platformAssociate(localApi, own.spec, EVENT.uploaded, [])).status, 'the platform association is cleared').toBeLessThan(300);
+            expect.soft((await platformAssociate(localApi, own.spec, EVENT.uploaded, [])).status, 'the platform association is cleared').toBeLessThan(300);
         }
     });
 });
