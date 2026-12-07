@@ -252,9 +252,9 @@ test.describe('filter value lists', () => {
             return (answer.json as Json[]).map((item) => String(item.data?.uuid));
         };
 
-        // the callback endpoint itself needs a permission on connectors (any action)
+        // the callback endpoint itself needs a permission on connectors (list and detail)
         const narrow = narrowCertPersona(profileA);
-        await persona.become(cleanup, `${run}-s37-role`, { ...narrow, resources: [...narrow.resources, { name: 'connectors', actions: ['list'] }] });
+        await persona.become(cleanup, `${run}-s37-role`, { ...narrow, resources: [...narrow.resources, { name: 'connectors', actions: ['list', 'detail'] }] });
         const caller = await offered(persona.api);
         expect(caller, 'P-cert-a: CA-a is offered').toContain(caA.uuid);
         expect(caller, 'P-cert-a: CA-b is not offered').not.toContain(caB.uuid);
