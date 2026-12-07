@@ -109,7 +109,7 @@ test.describe('error contract', { tag: tags.api }, () => {
 
     test('a 400 for an unknown enum query value names no application class',
         testMeta({
-            id: 'API-GEN-01', row: 'leak.enum-query', prio: 'P3', issue: ISSUES,
+            id: 'API-GEN-01', row: 'leak.enum-query', prio: 'P3', issue: ISSUES, bug: 'core#2671',
             rule: [
                 'no class or package name in any error body is the rule (a path / query type error shows the JDK types only)',
                 'observed on the OID category, attribute content type and statistics period query parameters (ilm#442): the 400 message names com.otilm.api.model… and annotation types',
@@ -123,7 +123,7 @@ test.describe('error contract', { tag: tags.api }, () => {
                 expect(p.status, `${url}: an unknown enum value is a 400`).toBe(400);
                 if (/com\.otilm\.api\.model\./.test(p.text)) named.push(url.split('?')[0]);
             }
-            test.fail(true, 'the 400 body of an unknown enum query value names the application enum class instead of a neutral message');
+            test.fail(true, 'core#2671: the 400 body of an unknown enum query value names the application enum class instead of a neutral message');
             expect(named, 'no 400 body of a probed enum query parameter names the application enum class').toEqual([]);
         });
 
