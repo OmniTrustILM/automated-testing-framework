@@ -104,11 +104,13 @@ export function checkKindKubeconfig(view: Record<string, unknown>): { context: s
     if (!cluster['certificate-authority-data']) throw refuse('the cluster must carry its own certificate authority');
     const server = /^https:\/\/127\.0\.0\.1:(\d{1,5})$/.exec(String(cluster.server ?? ''));
     if (!server) throw refuse('the API server must be https://127.0.0.1:<port>');
+    const apiPort = Number(server[1]);
+    if (apiPort < 1 || apiPort > 65535) throw refuse(`the API server port ${server[1]} is not a TCP port (1-65535)`);
     const user = us.user ?? {};
     for (const key of Object.keys(user)) if (!USER_KEYS.includes(key)) throw refuse(`the user has ${key}`);
     if (!user['client-certificate-data'] || !user['client-key-data']) throw refuse('the user must authenticate with a client certificate and key only');
     if (!cl.name || !cl.name.startsWith('kind-') || cl.name.length <= 'kind-'.length) throw refuse('the cluster is not a kind cluster (its name does not start with kind-)');
-    return { context: ctx.name, cluster: cl.name.slice('kind-'.length), apiPort: Number(server[1]) };
+    return { context: ctx.name, cluster: cl.name.slice('kind-'.length), apiPort };
 }
 
 interface NodeInspect {

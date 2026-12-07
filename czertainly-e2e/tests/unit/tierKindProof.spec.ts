@@ -118,6 +118,8 @@ const refusals: Array<[string, (w: World) => void, RegExp]> = [
     ['a cluster that skips TLS verification', (w) => { w.view.clusters[0].cluster['insecure-skip-tls-verify'] = true; }, /cluster.*insecure-skip-tls-verify/],
     ['a cluster with tls-server-name', (w) => { w.view.clusters[0].cluster['tls-server-name'] = 'kubernetes'; }, /cluster.*tls-server-name/],
     ['a server named localhost', (w) => { w.view.clusters[0].cluster.server = `https://localhost:${API_PORT}`; }, /127\.0\.0\.1/],
+    ['a server port above 65535', (w) => { w.view.clusters[0].cluster.server = 'https://127.0.0.1:99999'; }, /server port .*1-65535/],
+    ['a server port 0', (w) => { w.view.clusters[0].cluster.server = 'https://127.0.0.1:0'; }, /server port .*1-65535/],
     ['a cluster that is not a kind one', (w) => { w.view.clusters[0].name = 'shared'; w.view.contexts[0].context.cluster = 'shared'; }, /kind-/],
     ['a remote docker daemon', (w) => { w.dockerHost = 'tcp://127.0.0.1:2375'; }, /unix socket/],
     ['DOCKER_HOST over TCP', (w) => { w.env.DOCKER_HOST = 'tcp://10.0.0.5:2376'; }, /unix socket/],

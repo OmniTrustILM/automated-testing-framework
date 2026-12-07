@@ -19,6 +19,7 @@ on:
       - 'czertainly-e2e/utils/devBlocks/**'
       - 'czertainly-e2e/playwright.devblock.config.ts'
       - 'czertainly-e2e/utils/regression/projectFilters.ts'
+      - 'czertainly-e2e/utils/regression/run/**'
       - 'czertainly-e2e/utils/keyOnboarding/provision/kubectl.ts'
 
 permissions:

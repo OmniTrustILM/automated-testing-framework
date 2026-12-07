@@ -70,7 +70,7 @@ timestamping block on it (`czertainly-e2e/tests/timestamping/README.md`):
 
 - by hand (Actions → Throw-away ILM → Run workflow);
 - on every pull request that changes `throwaway-ilm/`, the workflow itself, or the timestamping block, its components
-  helpers, the tier code and row filters, the kubectl runner or the dev-block runner.
+  helpers, the tier code and row filters, the run preparation, the kubectl runner or the dev-block runner.
 
 The env file sets `TIER_KIND=kind`, so the block's first project proves the cluster is this run's own kind cluster on
 a GitHub-hosted runner before any row stops a component; a failed proof fails the run. The rows that stop the NTP

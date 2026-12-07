@@ -198,7 +198,7 @@ function kindComponents(env: NodeJS.ProcessEnv, seams: ComponentSeams): Componen
         const st = d.status ?? {};
         const rolledOut = (st.observedGeneration ?? 0) >= (d.metadata?.generation ?? 0) && st.replicas === want && st.updatedReplicas === want && st.readyReplicas === want && st.availableReplicas === want;
         const inTemplate = (d.spec?.template?.spec?.containers ?? []).some((x) => x.name === MONITOR);
-        const live = pods.items.filter((p) => !p.metadata?.deletionTimestamp);
+        const live = pods.items.filter((p) => !p.metadata?.deletionTimestamp && serving(p)); // an evicted pod stays listed
         const monitorOf = (p: Obj) => (p.status?.containerStatuses ?? []).find((x) => x.name === MONITOR);
         if (enabled && rolledOut && inTemplate && live.length > 0 && live.every((p) => monitorOf(p)?.ready === true)) return 'up';
         // A terminating pod still runs (and publishes) until it is gone, so `down` looks at every pod, not only the live ones.

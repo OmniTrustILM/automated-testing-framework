@@ -111,15 +111,22 @@ test('kind: the monitor is up only when enabled, rolled out and its container re
     let containers = ['core', 'time-quality-monitor'];
     let status = { replicas: 1, updatedReplicas: 1, readyReplicas: 1, availableReplicas: 1, observedGeneration: 4 };
     let monitorReady = true;
+    let extraPods: object[] = [];
     f.answer = (args) => {
         if (args.includes('platform')) return ok(enabled);
         if (args.includes('deployment')) return ok(JSON.stringify({ items: [{ metadata: { generation: 4 }, spec: { replicas: 1, template: { spec: { containers: containers.map((name) => ({ name })) } } }, status }] }));
-        if (args.includes('pods')) return ok(JSON.stringify({ items: [{ metadata: {}, status: { containerStatuses: containers.map((name) => ({ name, ready: name === 'time-quality-monitor' ? monitorReady : true })) } }] }));
+        if (args.includes('pods')) return ok(JSON.stringify({ items: [{ metadata: {}, status: { containerStatuses: containers.map((name) => ({ name, ready: name === 'time-quality-monitor' ? monitorReady : true })) } }, ...extraPods] }));
         return fail(`unexpected ${args.join(' ')}`);
     };
     expect(await c.state('timeQualityMonitor')).toBe('up');
     monitorReady = false;
     expect(await c.state('timeQualityMonitor'), 'monitor container not ready').toBe('starting');
+    const evicted = { metadata: { name: 'core-evicted' }, status: { phase: 'Failed', containerStatuses: [{ name: 'core', ready: false }, { name: 'time-quality-monitor', ready: false }] } };
+    monitorReady = true;
+    extraPods = [evicted];
+    expect(await c.state('timeQualityMonitor'), 'an evicted Core pod left listed does not hold the monitor back from up').toBe('up');
+    extraPods = [];
+    monitorReady = false;
     enabled = 'false';
     expect(await c.state('timeQualityMonitor'), 'disabled but the old pod still runs it').toBe('starting');
     containers = ['core'];
