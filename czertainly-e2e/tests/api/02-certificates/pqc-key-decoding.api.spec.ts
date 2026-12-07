@@ -12,7 +12,7 @@ import { getCertificate, pollCertificateByFingerprint, serverCreatedAfter, type 
 import { requiredCustomAttributes } from '../../../utils/regression/customAttributes';
 import { readLedger, recordDerived } from '../../../utils/regression/ledger/ledger';
 import { checkOwnership } from '../../../utils/regression/ledger/ownership';
-import { runId, runName } from '../../../utils/regression/ledger/runState';
+import { runName } from '../../../utils/regression/ledger/runState';
 import { tierIdentity } from '../../../utils/regression/tier/kind';
 import { testMeta, tags } from '../../../utils/regression/tags';
 import type { GuardedApi } from '../../../utils/regression/guard/types';
@@ -45,13 +45,13 @@ const CASES: KeyCase[] = [
     { row: 'rsa-2048-control', file: 'rsa-2048', algorithm: 'RSA', bits: 2048, signatureAlgorithm: 'SHA256withRSA', control: true },
 ];
 
-/** The ledger line of this tier where an earlier run of this spec uploaded the fixture `uuid` and nobody deleted it, or undefined. */
-function olderRunLine(uuid: string) {
+/** The ledger line of this tier where this spec uploaded the fixture `uuid` before (an earlier run or attempt) and nobody deleted it. */
+function earlierUploadLine(uuid: string) {
     const tier = tierIdentity();
     if (!tier) return undefined;
     const lines = readLedger().filter((l) => l.type === 'certificates' && l.uuid === uuid && l.tier === tier);
     if (lines.some((l) => l.event === 'deleted')) return undefined;
-    return lines.find((l) => l.event === 'created' && l.derived && l.runId && l.runId !== runId());
+    return lines.find((l) => l.event === 'created' && l.derived && l.runId);
 }
 
 /** Uploads one fixture; a 201 is recorded at once (before any assertion) with its keys, bound by the server time read before it. */
@@ -69,18 +69,18 @@ async function uploadFixture(api: GuardedApi, own: OwnObjects, file: string): Pr
         await own.derivedKey(uuid, createdAfter);
     }
     if (answer.status === 409) {
-        // Already on the tier: a leftover of an older run of this spec (ledger, this tier) is checked read-only; anything else fails below.
+        // Already on the tier: an earlier upload in this tier's ledger (also a retry) is read only; anything else fails below.
         const existing = await pollCertificateByFingerprint(api, certificateFingerprint(pem.toString('utf8')), 10_000);
-        const older = existing?.uuid ? olderRunLine(String(existing.uuid)) : undefined;
+        const older = existing?.uuid ? earlierUploadLine(String(existing.uuid)) : undefined;
         if (older) {
-            test.info().annotations.push({ type: 'older run fixture', description: `${file} is on the tier from an earlier run (ledger line ${older.at}); its detail is checked read-only` });
+            test.info().annotations.push({ type: 'earlier upload', description: `${file} is on the tier from an earlier upload (ledger line ${older.at}, run ${older.runId}); its detail is checked read-only` });
             const detail = await getCertificate(api, String(existing!.uuid));
             expect(detail.fingerprint, 'the existing certificate').toBe(certificateFingerprint(pem.toString('utf8')));
             return detail;
         }
     }
     expect(answer.status, answer.status === 409
-        ? `the fixture ${file} is already on the tier (uploaded before this run, not this run's object, no older ledger line of this tier): remove it by hand (data/ml-dsa/README.md) or regenerate the fixtures`
+        ? `the fixture ${file} is already on the tier (no ledger line of this tier records its upload): remove it by hand (data/ml-dsa/README.md) or regenerate the fixtures`
         : `POST /v1/certificates/upload ${file}: ${answer.text.slice(0, 300)}`).toBe(201);
     const detail = await getCertificate(api, uuid!);
     expect(detail.fingerprint, 'the uploaded certificate').toBe(certificateFingerprint(pem.toString('utf8')));
