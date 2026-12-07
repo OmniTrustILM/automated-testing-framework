@@ -3,7 +3,7 @@
 # own secrets. Mode 600, never printed. The tests reach the edge at https://ilm.kind.local:30443: map the name to
 # 127.0.0.1 (/etc/hosts on a runner; a Node preload on a laptop).
 set -euo pipefail
-OUT="$1"; export KUBECONFIG="${KUBECONFIG:-$OUT/kubeconfig}"
+OUT="$1"; export KUBECONFIG="$OUT/kubeconfig" # never the shell's own: the tests stop pods on the cluster it names
 s() { kubectl -n ilm get secret "$1" -o jsonpath="{.data.$2}" | base64 -d; }
 # Read first: a failed read inside the echo below would not stop the script and would leave an empty value.
 CLIENT_SECRET=$(s ilm-oidc-client clientSecret); ADMIN_PASSWORD=$(s ilm-admin-password password)

@@ -83,5 +83,5 @@ bite first:
 - The kubelet's `NeverVerify` pull policy (`kind-config.yaml`): without it a recreated Core pod cannot get the private
   image back once the pull login is deleted.
 - Requests must reach the edge from outside the pod, never through `kubectl port-forward`: Core treats `127.0.0.1` as
-  its own system user (`bootstrap.py`).
+  its own system user (`kind-config.yaml`, `edge/traefik-values.yaml`).
 - Password logins need the workaround for OmniTrustILM/operator#74 (`bootstrap.py`); remove it when that is fixed.

@@ -31,9 +31,9 @@ jobs:
         run: |
           echo "OUT=$RUNNER_TEMP/throwaway-ilm" >> "$GITHUB_ENV"
           nproc; free -m; df -h / | tail -1
-          kind version || true; kubectl version --client; helm version --short
-      - name: Install kind when the image has none
-        run: command -v kind || { curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64 && sudo install kind /usr/local/bin/kind; }
+          kubectl version --client; helm version --short
+      - name: Install kind v0.33.0 (the runner image's own kind would move the Kubernetes version under the run)
+        run: curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64 && sudo install kind /usr/local/bin/kind && kind version
       - name: Script verdicts (fake curl and kubectl, no cluster)
         run: |
           bash throwaway-ilm/edge/edge-check.test.sh

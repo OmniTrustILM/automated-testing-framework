@@ -106,9 +106,12 @@ def kubectl_secret(name, key):
     return base64.b64decode(subprocess.check_output(["kubectl", "-n", "ilm", "get", "secret", name, "-o", f"jsonpath={{.data.{key}}}"])).decode()
 
 
+# Without the admin client certificate: the edge would forward it to Core next to the Bearer token, and the login check
+# must prove the token alone works, as ATF sends it.
+bare = ssl.create_default_context(cafile=os.path.join(OUT, "edge-ca.pem"))
 def kc(method, path, body=None, token=None, form=None):
-    c = http.client.HTTPSConnection(HOST, PORT, context=ctx)
-    c.sock = ctx.wrap_socket(socket.create_connection((ADDR, PORT), timeout=60), server_hostname=HOST)
+    c = http.client.HTTPSConnection(HOST, PORT, context=bare)
+    c.sock = bare.wrap_socket(socket.create_connection((ADDR, PORT), timeout=60), server_hostname=HOST)
     headers = {"host": HOST, **({"authorization": "Bearer " + token} if token else {})}
     if form is not None:
         data, headers["content-type"] = urllib.parse.urlencode(form), "application/x-www-form-urlencoded"
