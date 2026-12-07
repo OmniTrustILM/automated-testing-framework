@@ -48,7 +48,8 @@ import {
 // the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
 const expect = baseExpect.configure({ timeout: 30_000 });
 
-const REGRESSION = ['@epic-367', '@regression'];
+const REGRESSION = ['@epic-367', '@regression', '@exclusive'];
+const EPIC_ONLY = ['@epic-367', '@exclusive'];
 
 test.describe.configure({ timeout: 240_000 });
 
@@ -652,7 +653,7 @@ test.describe('read-only user, keyboard', () => {
 });
 
 test.describe('allowed-actions request fails', () => {
-    test('S21: a failed allowed-actions request falls back to the profile', { tag: ['@epic-367'] }, async ({ page }) => {
+    test('S21: a failed allowed-actions request falls back to the profile', { tag: EPIC_ONLY }, async ({ page }) => {
         test.setTimeout(300_000);
         const state = readSmokeState();
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
@@ -693,7 +694,7 @@ test.describe('allowed-actions request fails', () => {
 });
 
 test.describe('certificate without a location permission', () => {
-    test('S22: the Locations tab needs locations list', { tag: ['@epic-367'] }, async ({ page }) => {
+    test('S22: the Locations tab needs locations list', { tag: EPIC_ONLY }, async ({ page }) => {
         test.setTimeout(300_000);
         const state = readSmokeState();
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
@@ -754,7 +755,7 @@ test.describe('owner, detail page', () => {
 });
 
 test.describe('enabled controls end in no refusal', () => {
-    test('S14: no offered single-object action ends in Access denied', { tag: ['@epic-367'] }, async ({ page }) => {
+    test('S14: no offered single-object action ends in Access denied', { tag: EPIC_ONLY }, async ({ page }) => {
         test.setTimeout(600_000);
         const state = readSmokeState();
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
@@ -889,7 +890,7 @@ test.describe('grant on one object, detail page', () => {
 });
 
 test.describe('owner and group member, secret and key detail', () => {
-    test('S18: an owner and a group member see their secret and key listed, but not their detail', { tag: ['@epic-367'] }, async ({ page }) => {
+    test('S18: an owner and a group member see their secret and key listed, but not their detail', { tag: EPIC_ONLY }, async ({ page }) => {
         test.setTimeout(480_000);
         const groupSecret = await createGroup(admin, cleanup, `${run}-s18-g`);
         const groupKey = await createGroup(admin, cleanup, `${run}-s18-g2`);
@@ -974,7 +975,7 @@ test.describe('menu and list pages of restricted users', () => {
         expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
         await page.waitForLoadState('networkidle');
         const alerts = await table.alerts.allTextContents();
-        // bug draft: The Secrets page shows 403 error alerts to a user who owns a secret
+        // bug: https://github.com/OmniTrustILM/fe-administrator/issues/2541
         expect(alerts.length > 0 && alerts.every((a) => /403|forbidden|access denied/i.test(a)), `the known symptom is gone, remove test.fail: alerts were ${JSON.stringify(alerts)}`).toBe(true);
         test.fail(true, 'The Secrets page shows 403 error alerts to a user who owns a secret');
         expect(alerts, 'the Secrets page shows no error alert').toEqual([]);

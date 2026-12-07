@@ -1,7 +1,5 @@
 /**
  * rule-conditions — Epic ilm#367: saving a rule condition does not break its values when the filter field has no value list for the caller.
- * WHY: a caller without the right to list certificates is offered typed input, not the stored values; an unchanged save must not turn a stored list into null.
- * HOW: the shared persona account edits a condition through the UI; the administrator opens single-value conditions whose value the catalogue does not offer.
  */
 
 import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Page } from '@playwright/test';
@@ -18,6 +16,8 @@ import { ComplianceProfileDetailPage } from '../../../pages/ComplianceProfileDet
 
 // the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
 const expect = baseExpect.configure({ timeout: 30_000 });
+
+const REGRESSION = ['@epic-367', '@regression', '@exclusive'];
 
 test.describe.configure({ timeout: 420_000 });
 
@@ -76,7 +76,7 @@ const storedItems = async (conditionUuid: string): Promise<Json[]> =>
 const sizes = (value: unknown): string[] => (Array.isArray(value) ? value : [value]).map(String).sort();
 
 test.describe('rule condition values', () => {
-    test('S38: saving a rule condition does not break its values when the field has no value list', { tag: ['@epic-367', '@regression'] }, async ({ page }) => {
+    test('S38: saving a rule condition does not break its values when the field has no value list', { tag: REGRESSION }, async ({ page }) => {
         const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s38-a`);
         const conditionUuid = await createRuleWithCondition(`${run}-s38-rule`, [keySizeItem([2048, 4096])]);
 
@@ -146,16 +146,15 @@ test.describe('rule condition values', () => {
         return profilePage;
     }
 
-    test('S38: a compliance rule on a value the field\'s catalogue does not offer opens with it selected', { tag: ['@epic-367', '@regression'] }, async ({ page }) => {
+    test('S38: a compliance rule on a value the field\'s catalogue does not offer opens with it selected', { tag: REGRESSION }, async ({ page }) => {
         await openComplianceRule(page);
     });
 
-    test('S38: a rule value the field\'s catalogue does not offer is kept when its operator is changed', { tag: ['@epic-367', '@regression'] }, async ({ page }) => {
-        // bug draft: Changing the operator of a compliance rule condition clears a value the field's catalogue does not offer
-        test.fail();
+    test('S38: a rule value the field\'s catalogue does not offer is kept when its operator is changed', { tag: REGRESSION }, async ({ page }) => {
         const ruleName = `${run}-s38-compliance`;
         const profilePage = await openComplianceRule(page);
         await profilePage.items.chooseOperator('not equals');
+        test.fail(true, 'Changing the operator clears a value the catalogue does not offer');
         await profilePage.items.commit();
         await profilePage.save();
 

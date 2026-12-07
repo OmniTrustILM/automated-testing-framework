@@ -1,7 +1,5 @@
 /**
  * filter-values — Epic ilm#367: the value lists of filter fields (search catalogues and rule filter fields) hold only objects the caller may list.
- * WHY: a filter dropdown that names objects, or stored values, the caller cannot see leaks them.
- * HOW: personas with narrow grants (the shared persona account, one worker) read the catalogues; the administrator's answer is the comparison.
  */
 
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
@@ -16,7 +14,7 @@ import { newKeyMaterial } from '../../../utils/regression/pkiBuilders';
 import { L1_PATH, createKeystoreEntity, createKeystoreLocation } from '../../../utils/keystoreEntity';
 import { readSmokeState } from '../../../utils/smokeState';
 
-const REGRESSION = ['@epic-367', '@regression'];
+const REGRESSION = ['@epic-367', '@regression', '@exclusive'];
 
 test.describe.configure({ timeout: 240_000 });
 
@@ -77,6 +75,7 @@ function expectTyped(f: Field, what: string): void {
 }
 
 const CERTIFICATES_SEARCH = '/api/v1/certificates/search';
+const KEYS_SEARCH = '/api/v1/keys/search';
 const CERTIFICATES_RULES = '/api/v1/resources/certificates/filters/rules';
 
 /** P-cert: certificates list and detail, members on every RA profile, list on RA profile A only, list on authorities. */
@@ -173,6 +172,9 @@ test.describe('filter value lists', () => {
 
         await persona.restore();
         const key = await createKey(admin, cleanup, `${run}-s35-key`);
+        // Parameter Set is read from the stored keys; Key Size is a number field for every caller, so it cannot show the difference
+        const administratorKeyFields = await fieldsOf(admin, KEYS_SEARCH);
+        expect(valueNames(field(administratorKeyFields, 'Parameter Set')).length, 'administrator: Parameter Set lists the stored values').toBeGreaterThan(0);
         const token = (await sendOk(admin, 'GET', `/api/v1/keys/${key.uuid}`)).json as Json;
         const tokenUuid = String(token.tokenInstanceUuid);
         await persona.become(cleanup, `${run}-s35-role-key`, {
@@ -182,8 +184,7 @@ test.describe('filter value lists', () => {
                 { name: 'tokens', actions: [], objects: [{ uuid: tokenUuid, name: String(token.tokenInstanceName), allow: ['list', 'members'], deny: [] }] },
             ],
         });
-        const keyFields = await fieldsOf(persona.api, '/api/v1/keys/search');
-        expectTyped(field(keyFields, 'Key Size'), 'P-key-t: Key Size');
+        expectTyped(field(await fieldsOf(persona.api, KEYS_SEARCH), 'Parameter Set'), 'P-key-t: Parameter Set');
     });
 
     test('S36: an RA profile under an authority the caller may not list stays out of the filters', { tag: REGRESSION }, async () => {
