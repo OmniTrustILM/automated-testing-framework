@@ -456,7 +456,11 @@ export async function authenticatedApi(): Promise<Authenticated> {
         first = undefined;
         return opened;
     });
-    return { api, dispose: async () => { await api.dispose(); await base.dispose(); } };
+    return {
+        api,
+        // `first` is still open when no request ever reached the proxy.
+        dispose: async () => { await api.dispose(); await first?.context.dispose().catch(() => undefined); await base.dispose(); },
+    };
 }
 
 /** A reader that re-authenticates once and retries a request that answered 401 (a token that expired during a long snapshot). */
