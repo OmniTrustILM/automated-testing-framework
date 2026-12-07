@@ -15,10 +15,10 @@ export const SECONDARY_FLOW: readonly string[] = [
     'tests/api/02-certificates/pqc-key-decoding.api.spec.ts',
     'tests/api/02-certificates/search-filters.api.spec.ts',
     'tests/api/02-certificates/search-sort-paging.api.spec.ts',
-    'tests/api/04-credentials/kinds.api.spec.ts',
+    'tests/api/04-credentials/kinds-missing-required.api.spec.ts',
     'tests/api/04-credentials/validation.api.spec.ts',
     'tests/api/05-discovery/',
-    'tests/api/06-groups/crud.api.spec.ts',
+    'tests/api/06-groups/refusals.api.spec.ts',
     'tests/api/11-scheduler/',
     'tests/api/13-secrets/',
 ];

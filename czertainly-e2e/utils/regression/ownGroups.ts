@@ -15,6 +15,11 @@ export interface GroupOptions {
     name?: string;
 }
 
+/** The custom attributes a group request must carry on this tier (the required ones), plus the ones a caller adds. */
+export async function groupCustomAttributes(api: GuardedApi, extra: JsonObject[] = []): Promise<JsonObject[]> {
+    return [...(await requiredCustomAttributes(api, 'groups', runName('ca'))), ...extra];
+}
+
 export const groupBody = (name: unknown, fields: Omit<GroupOptions, 'note' | 'name'> = {}): JsonObject => ({ name, ...fields });
 
 /** `POST /v1/groups`: a NEW own group (2xx required, ledger first, required custom attributes filled). */

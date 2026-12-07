@@ -74,11 +74,11 @@ const line = (type: string, over: Partial<LedgerLine> = {}): LedgerLine => {
 
 useEnv(['REG_STATE_DIR', 'REG_RUN_ID', 'API_TEARDOWN_DRY_RUN'], (testInfo) => ({ REG_STATE_DIR: testInfo.outputPath('state') }));
 
-async function run(core: FakeCore, l: LedgerLine, ledger: LedgerLine[] = [l]): Promise<{ result?: string | void; warnings: string[]; error?: unknown }> {
+async function run(core: FakeCore, l: LedgerLine, ledger: LedgerLine[] = [l], extra: Partial<TeardownContext> = {}): Promise<{ result?: string | void; warnings: string[]; error?: unknown }> {
     const h = handlerOf(l.type) as TeardownHandler;
     expect(h, `handler for ${l.type}`).toBeTruthy();
     const warnings: string[] = [];
-    const ctx: TeardownContext = { api: core.api(), runId: RUN, ledger, seen: new Set(), tier: null, warn: (m) => void warnings.push(m), pollMs: 1 };
+    const ctx: TeardownContext = { api: core.api(), runId: RUN, ledger, seen: new Set(), tier: null, warn: (m) => void warnings.push(m), pollMs: 1, ...extra };
     try {
         return { result: await h.remove(ctx, l), warnings };
     } catch (error) {
@@ -581,6 +581,25 @@ function runningDiscovery(processingReads: number) {
         .route('GET', /\/certificates$/, () => ({ status: 200, body: { certificates: [], totalPages: 1 } }));
     return { d, core };
 }
+
+test('a token that expires during the discovery wait is renewed, and the wait and the delete go on the new context', async () => {
+    process.env.REG_RUN_ID = RUN;
+    const rig = runningDiscovery(3);
+    let staleReads = 0;
+    // The first context answers the guard's read, then every call with 401: an expired token.
+    const stale = new FakeCore().route('GET', new RegExp(`^/api/v1/discoveries/${rig.d.uuid}$`), () =>
+        (++staleReads === 1 ? { status: 200, body: { uuid: rig.d.uuid, name: rig.d.name, status: 'processing' } } : { status: 401 }));
+    let renewals = 0;
+    const renewApi = async () => {
+        renewals++;
+        return rig.core.api();
+    };
+    const result = await run(stale, rig.d, [rig.d], { renewApi });
+    expect(result.error).toBeUndefined();
+    expect(renewals, 'once on the 401, once before the delete').toBe(2);
+    expect(stale.mutations(), 'nothing is sent with the expired token').toEqual([]);
+    expect(rig.core.mutations()).toEqual([`DELETE /api/v1/discoveries/${rig.d.uuid}`]);
+});
 
 test('a discovery still processing is waited for and deleted once it ended; one that never ends is reported', async () => {
     process.env.REG_RUN_ID = RUN;

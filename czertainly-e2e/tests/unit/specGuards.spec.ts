@@ -135,6 +135,8 @@ test('the describeLocalOnly rule also covers specs that set the guard local opti
 
 const ID_IN_TWO_FILES: Record<string, string[]> = {
     'API-GEN-33': ['tests/api/tier-non-interference.api.spec.ts', 'tests/api/tier-snapshot.setup.ts'],
+    // The main flow keeps the positive group rows, the secondary flow the refusals (utils/regression/flows.ts).
+    'API-GEN-19': ['tests/api/06-groups/crud.api.spec.ts', 'tests/api/06-groups/refusals.api.spec.ts'],
 };
 
 test('every testMeta() id is defined in exactly one spec file, so a reader knows where an id lives', () => {

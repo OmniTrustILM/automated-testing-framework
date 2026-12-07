@@ -1,8 +1,7 @@
 /**
  * API-CERT-69 — The platform decodes and measures ML-DSA public keys (core#2642, fix core#2641): uploaded certificates, inspected requests
  * and a hybrid certificate's alternative key; the EC P-256 and RSA 2048 rows are classic controls.
- * The fixtures are public static files with fixed names (data/ml-dsa), so uploads are derived objects; the hybrid row reuses the keys of
- * the EC P-256 and ML-DSA-65 uploads of the same run.
+ * The fixtures are public static files with fixed names (data/ml-dsa), so uploads and the keys they bring are derived objects.
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -46,13 +45,7 @@ const CASES: KeyCase[] = [
     { row: 'rsa-2048-control', file: 'rsa-2048', algorithm: 'RSA', bits: 2048, signatureAlgorithm: 'SHA256withRSA', control: true },
 ];
 
-/** File stems this worker uploaded (201) in this run: the hybrid row needs the EC P-256 and ML-DSA-65 ones. */
-const uploadedThisRun = new Set<string>();
-
-/**
- * The older ledger line of THIS tier that records `uuid` as a derived certificate of another run (and no `deleted` line for it), or
- * undefined. Such a fixture is a leftover of an earlier run of this spec, not someone else's object.
- */
+/** The ledger line of this tier where an earlier run of this spec uploaded the fixture `uuid` and nobody deleted it, or undefined. */
 function olderRunLine(uuid: string) {
     const tier = tierIdentity();
     if (!tier) return undefined;
@@ -61,10 +54,7 @@ function olderRunLine(uuid: string) {
     return lines.find((l) => l.event === 'created' && l.derived && l.runId && l.runId !== runId());
 }
 
-/**
- * Uploads one fixture certificate. Ledger before assertion: a 201 is recorded at once as a derived certificate (fixed common name),
- * with the key and the alternative key the platform linked to it, all bound by the server time read before the upload.
- */
+/** Uploads one fixture; a 201 is recorded at once (before any assertion) with its keys, bound by the server time read before it. */
 async function uploadFixture(api: GuardedApi, own: OwnObjects, file: string): Promise<{ uuid: string; detail: Json; uploaded: boolean }> {
     const pem = fixture(file);
     const attributes = await requiredCustomAttributes(api, 'certificates', runName('ca'));
@@ -94,7 +84,6 @@ async function uploadFixture(api: GuardedApi, own: OwnObjects, file: string): Pr
         : `POST /v1/certificates/upload ${file}: ${answer.text.slice(0, 300)}`).toBe(201);
     const detail = await getCertificate(api, uuid!);
     expect(detail.fingerprint, 'the uploaded certificate').toBe(certificateFingerprint(pem.toString('utf8')));
-    uploadedThisRun.add(file.replace(/\.crt\.pem$/, ''));
     return { uuid: uuid!, detail, uploaded: true };
 }
 
@@ -109,8 +98,7 @@ async function publicItemOf(api: GuardedApi, keyUuid: string | undefined, what: 
 }
 
 test.describe('ML-DSA key decoding (core#2642)', { tag: tags.api }, () => {
-    // The upload rows and the hybrid row run in order in one worker: the hybrid reuses the keys the EC P-256 and ML-DSA-65 uploads bring.
-    test.describe.serial('upload (controls) and the hybrid certificate', () => {
+    test.describe('upload (controls) and the hybrid certificate', () => {
         for (const c of CASES) {
             test(`upload: a ${c.row} certificate reports ${c.algorithm} ${c.bits} bits on the certificate and its key`,
                 testMeta({ id: ID, row: `upload-${c.row}`, prio: 'P2', issue: ISSUE, rule: [RULE, `control (not revert-sensitive: the primary key of an uploaded certificate was never on the bug's path): ${c.file} certificate → ${c.algorithm} ${c.bits}, signature ${c.signatureAlgorithm}${c.control ? ' (classic key)' : ''}`] }),
@@ -132,8 +120,6 @@ test.describe('ML-DSA key decoding (core#2642)', { tag: tags.api }, () => {
         test('upload: a hybrid certificate reports its ML-DSA-65 alternative key with 15616 bits',
             testMeta({ id: ID, row: 'upload-hybrid-ec-p256-ml-dsa-65', prio: 'P2', issue: ISSUE, rule: [RULE, 'the original report: the ML-DSA alternative key of a hybrid certificate had altKeySize -1', 'X.509 alternative key and signature (2.5.29.72 / 73 / 74): primary EC P-256 256, alternative ML-DSA-65 15616'] }),
             async ({ api, own, needs }) => {
-                const missing = ['ec-p256', 'ml-dsa-65'].filter((f) => !uploadedThisRun.has(f));
-                test.skip(missing.length > 0, `the hybrid reuses the keys of ${missing.join(' and ')}, which were not uploaded in this run (failed, skipped or an older run's fixture): it would bring keys of its own`);
                 await needs.requiredAttributesFillable('certificates');
                 const { detail } = await uploadFixture(api, own, 'hybrid-ec-p256-ml-dsa-65.crt.pem');
 
@@ -168,7 +154,7 @@ test.describe('ML-DSA key decoding (core#2642)', { tag: tags.api }, () => {
         testMeta({
             id: ID, row: 'validate-signatures', prio: 'P2', issue: ISSUE,
             rule: [RULE, 'GET /v1/certificates/{uuid}/validate: signature check valid; for the hybrid "Self-signed alternative signature verification successful."'],
-            parked: 'GET …/validate stores its result, so the guard sends it for run-prefixed own objects only; the fixtures have a fixed name (no ML-DSA signer at run time) and are derived objects (verified by hand 2026-10-29: valid)',
+            parked: 'automated-testing-framework#181: GET …/validate stores its result, so the guard sends it for run-prefixed own objects only; the fixtures have a fixed name (no ML-DSA signer at run time) and are derived objects (verified by hand 2026-10-29: valid)',
         }),
         async () => {});
 });

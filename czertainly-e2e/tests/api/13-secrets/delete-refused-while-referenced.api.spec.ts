@@ -18,6 +18,7 @@ import { requestAttributesFrom, requiredCustomAttributes } from '../../../utils/
 import { createOwnSecret, enableOwnSecret, enableOwnVaultProfile, ensureOwnVaultProfile, waitForSecretState } from '../../../utils/regression/platform/secretsAndVaults';
 import type { AttributeDefinition } from '../../../utils/regression/platform/cryptoAlgorithmCases';
 import { settings } from '../../../utils/regression/run/settings';
+import { findConnector } from '../../../utils/regression/platform/connectorApi';
 import { pollUntil } from '../../../utils/regression/wait';
 import type { GuardedApi } from '../../../utils/regression/guard/types';
 import type { JsonObject } from '../../../utils/regression/json';
@@ -81,17 +82,14 @@ async function expectSecretDeletes(api: GuardedApi, own: Own, secret: OwnRef, no
     own.deleted('secrets', secret, note);
 }
 
-// ------------------------------------------------------------------ PKCS#11 token whose PIN references a secret
-
 interface Pkcs11 { connector: { uuid: string; name: string }; defs: AttributeDefinition[]; pinLabel: string }
 
 /** The connected PKCS#11 cryptography connector (the `pkcs11` need resolved it) with its token form and the PIN label. */
 async function pkcs11(api: GuardedApi): Promise<Pkcs11> {
     const wanted = settings().pkcs11Connector;
-    const rows = await apiJson<JsonObject[]>(api, 'GET', '/api/v1/connectors');
-    const row = rows.find((r) => r.name === wanted && r.status === 'connected');
-    expect(row, `the connected PKCS#11 cryptography connector (${wanted}) that the pkcs11 need resolved`).toBeTruthy();
-    const connector = { uuid: String(row!.uuid), name: String(row!.name) };
+    const row = await findConnector(api, wanted);
+    expect(row?.status, `the connected PKCS#11 cryptography connector (${wanted}) that the pkcs11 need resolved`).toBe('connected');
+    const connector = { uuid: row!.uuid, name: row!.name };
     const defs = await apiJson<AttributeDefinition[]>(api, 'GET', `/api/v1/tokens/${connector.uuid}/attributes`);
     const pin = defs.find((d) => d.name === 'pin');
     expect(pin, 'the PKCS#11 token form has a `pin` attribute').toBeTruthy();
@@ -126,8 +124,6 @@ async function createOwnPinToken(api: GuardedApi, spec: string, p: Pkcs11, suffi
 
 const tokenProfileAttributes = (api: GuardedApi, token: OwnRef): Promise<ApiAnswer> => readAnswer(api, `/api/v1/tokens/${token.uuid}/tokenProfiles/attributes`);
 const reloadToken = (api: GuardedApi, token: OwnRef): Promise<ApiAnswer> => send(api, 'PATCH', `/api/v1/tokens/${token.uuid}`);
-
-// ------------------------------------------------------------------ tests
 
 test.describe('Secret delete refused while referenced', { tag: tags.api }, () => {
     test('a secret a token PIN references refuses its delete with 422 and deletes once the token is gone',
@@ -233,7 +229,7 @@ test.describe('Secret delete refused while referenced', { tag: tags.api }, () =>
         testMeta({
             id: 'API-SEC-01', row: 'tsp-owned', prio: 'P1', issue: ISSUE,
             rule: [FIX, 'TspBasicCredentialReferenceSource: 422 "… still used by TSP Profile Basic Credential <username> (owns this secret; delete the credential from TSP Profile <profile>)."'],
-            parked: 'core names the credential secret tsp-basic-<profile uuid>-<username>-<suffix>, without the run prefix: the guard cannot prove it own and refuses the DELETE (verified by hand 2026-10-29: 422)',
+            parked: 'automated-testing-framework#181: core names the credential secret tsp-basic-<profile uuid>-<username>-<suffix>, without the run prefix: the guard cannot prove it own and refuses the DELETE (verified by hand 2026-10-29: 422)',
         }),
         async () => {});
 
