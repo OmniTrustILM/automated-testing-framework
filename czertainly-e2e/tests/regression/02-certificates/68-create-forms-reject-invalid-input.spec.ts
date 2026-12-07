@@ -23,12 +23,18 @@ const RULE = [
 
 const SKIP_NO_AUTHORITY = 'no connected authority whose RA-profile schema declares a required attribute; the tier needs one (a connected authority with a required RA-profile attribute)';
 
-/** The run's own authority when its RA-profile schema declares a required attribute, else the first connected one that does (reads only). */
+/**
+ * The run's own authority when its RA-profile schema declares a required attribute, else the first connected one that does (reads only).
+ * A failed schema read of the run's own authority fails the test; another authority's connector on the shared tier is only passed over.
+ */
 async function authorityChoice(api: GuardedApi, runAuthorityUuid: string | undefined): Promise<AuthorityChoice | undefined> {
     const authorities = await apiJson<Array<{ uuid: string; name: string; status?: string }>>(api, 'GET', '/api/v1/authorities');
     return chooseAuthorityWithRequiredAttribute(
         authorities,
-        async (uuid) => apiJson<Json[]>(api, 'GET', `/api/v1/authorities/${uuid}/attributes/raProfile`).catch(() => undefined),
+        async (uuid) => {
+            const read = apiJson<Json[]>(api, 'GET', `/api/v1/authorities/${uuid}/attributes/raProfile`);
+            return uuid === runAuthorityUuid ? read : read.catch(() => undefined);
+        },
         runAuthorityUuid,
     );
 }
@@ -85,6 +91,9 @@ test.describe('RA profile form validation', { tag: tags.regression }, () => {
                     own.probe('raProfiles', answer, { name, note: 'accepted although a required connector attribute was empty', parents: { authority: authority!.uuid } });
                     const messages = expectRefused(answer, { status: 422, what: 'POST …/raProfiles with a required attribute empty' });
                     testInfo.annotations.push({ type: 'refusal-messages', description: JSON.stringify(messages).slice(0, 400) });
+                    // Core names the missing attribute by its label (AttributeDefinitionUtils): one of the connector's required ones.
+                    const missing = authority!.required.map((r) => `Required attribute ${r.label} not found.`);
+                    expect(messages.some((m) => missing.some((x) => String(m).includes(x))), `the refusal names a missing required connector attribute (${missing.join(' | ')})`).toBe(true);
                     await form.assertRefusalShown(messages);
                 });
             } else {
