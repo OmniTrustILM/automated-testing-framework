@@ -12,6 +12,7 @@ import { lookupInList, submitRecordingByNameOnFailure } from '../../../utils/reg
 import { runId, ownName } from '../../../utils/regression/ledger/runState';
 import { getKind, kindPath } from '../../../utils/regression/events/workflowObjects';
 import { fieldsOf, readCatalogue, takesTextEquals } from '../../../utils/regression/inventory/searchApi';
+import { catalogueFieldLabel, PlatformLabels } from '../../../utils/regression/inventory/fieldLabels';
 import { testMeta, tags, type Needs } from '../../../utils/regression/tags';
 import { ISSUE_MS } from '../../../utils/regression/timeouts';
 
@@ -193,7 +194,8 @@ test.describe('Conditions built in the form and reopened', { tag: tags.regressio
             });
             // The need found a text metadata field with Equals in the catalogue; the form must offer it. Matched by identifier: the form
             // relabels fields whose labels repeat.
-            const textFields = fieldsOf(await readCatalogue(api), 'meta').filter(takesTextEquals);
+            const catalogue = await readCatalogue(api);
+            const textFields = fieldsOf(catalogue, 'meta').filter(takesTextEquals);
             const field = textFields.find((f) => offered.includes(f.fieldIdentifier));
             expect(field, `the Create Condition form offers a text metadata field the catalogue lists (form: ${JSON.stringify(offered)}, text fields: ${JSON.stringify(textFields.map((f) => f.fieldIdentifier))})`).toBeDefined();
             await workflow.cancelCreate('condition');
@@ -217,7 +219,7 @@ test.describe('Conditions built in the form and reopened', { tag: tags.regressio
 
             await test.step('The reopened detail page shows the item as entered', async () => {
                 await workflow.goToDetail('condition', ref.uuid);
-                await workflow.assertConditionItemBadge({ source: 'Metadata', field: field!.fieldLabel, condition: 'equals', value: 'qa-regression' });
+                await workflow.assertConditionItemBadge({ source: 'Metadata', field: catalogueFieldLabel(catalogue, await PlatformLabels.read(api), 'meta', field!.fieldIdentifier), condition: 'equals', value: 'qa-regression' });
             });
         });
 });
