@@ -4,7 +4,7 @@
  * the object absent.
  */
 import { openAuthenticatedApiContext } from '../../auth/apiContext';
-import { renewingContext, RENEW_MARGIN_MS } from '../../auth/renewingContext';
+import { renewingContext, RENEW_MARGIN_MS, type OpenedContext } from '../../auth/renewingContext';
 import { APIRequestContext, FullConfig, request as playwrightRequest } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -447,8 +447,15 @@ export async function authenticatedApi(): Promise<Authenticated> {
     const { loadEnv } = require('../../env') as typeof import('../../env');
     const env = loadEnv();
     const base = await playwrightRequest.newContext({ baseURL: env.baseUrl, ignoreHTTPSErrors: true });
+    const open = () => openAuthenticatedApiContext(base, env, { minLifetimeMs: RENEW_MARGIN_MS });
+    // The first grant here, so a refused login fails the teardown once and not every item.
+    let first: OpenedContext | undefined = await open();
     // A teardown outlasts one token (a discovery waits up to six minutes; a default realm issues 300 s tokens): renew before each request.
-    const api = renewingContext(() => openAuthenticatedApiContext(base, env, { minLifetimeMs: RENEW_MARGIN_MS }));
+    const api = renewingContext(async () => {
+        const opened = first ?? (await open());
+        first = undefined;
+        return opened;
+    });
     return { api, dispose: async () => { await api.dispose(); await base.dispose(); } };
 }
 
