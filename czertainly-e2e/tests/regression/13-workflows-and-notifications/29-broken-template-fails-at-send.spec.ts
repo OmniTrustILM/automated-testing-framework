@@ -13,7 +13,7 @@ import { findNotificationConnector, instanceDefinitions } from '../../../utils/r
 import { describeLocalOnly } from '../../../utils/regression/tier/localProof';
 import { assertHeldFor } from '../../../utils/regression/events/eventHistory';
 import { testMeta, tags } from '../../../utils/regression/tags';
-import { ABSENCE_READ_EVERY_MS, ABSENCE_WINDOW_MS, EVENT_DELIVERY_MS } from '../../../utils/regression/timeouts';
+import { ABSENCE_READ_EVERY_MS, ABSENCE_WINDOW_MS, EVENT_DELIVERY_MS, TRIGGER_EFFECT_WAIT_MS } from '../../../utils/regression/timeouts';
 import { ownName } from '../../../utils/regression/ledger/runState';
 
 test.describe('Template broken at send', { tag: tags.regression }, () => {
@@ -49,18 +49,22 @@ test.describe('Template broken at send', { tag: tags.regression }, () => {
                 expect(addressOf('wf29-owner'), 'the owner has an address, so only the template can fail').toBe(rig.ownerEmail);
                 const armed = await armGroup(api, own.spec, rig, 'wf29', profiles);
                 test.skip((await revokeAndValidate(api, rig)).blind, BLIND_REVOKE_SKIP);
-                const row = await firedRow(api, rig, armed);
+                await firedRow(api, rig, armed); // waits for the finished firing and the trigger row, so each re-read below is quick
 
                 await test.step('The trigger row: matched, actions NOT performed, Notification sent No, a WARN validation record per profile', async () => {
-                    expect(row.conditionsMatched, 'the trigger matched').toBe(true);
-                    expect(row.actionsPerformed, 'a failure record sets actionsPerformed false').toBe(false);
-                    expect(row.notificationsSent, 'Notification sent reads No').toBe(false);
-                    const texts = row.records.map((r) => String(r.message ?? ''));
-                    for (const p of profiles) {
-                        const mine = texts.filter((t) => t.includes(p.name));
-                        expect(mine.length, `at least one record for ${p.name}`).toBeGreaterThanOrEqual(1);
-                        expect(mine.some((t) => /^Validation error in sending notification to connector of notification instance /.test(t)), `the WARN validation sentence for ${p.name}, not "Error in external notification": ${JSON.stringify(mine)}`).toBe(true);
-                    }
+                    // the row can be read before every profile's record is written, so the row is read again until all of them are there
+                    await expect(async () => {
+                        const row = await firedRow(api, rig, armed);
+                        expect(row.conditionsMatched, 'the trigger matched').toBe(true);
+                        expect(row.actionsPerformed, 'a failure record sets actionsPerformed false').toBe(false);
+                        expect(row.notificationsSent, 'Notification sent reads No').toBe(false);
+                        const texts = row.records.map((r) => String(r.message ?? ''));
+                        for (const p of profiles) {
+                            const mine = texts.filter((t) => t.includes(p.name));
+                            expect(mine.length, `at least one record for ${p.name}`).toBeGreaterThanOrEqual(1);
+                            expect(mine.some((t) => /^Validation error in sending notification to connector of notification instance /.test(t)), `the WARN validation sentence for ${p.name}, not "Error in external notification": ${JSON.stringify(mine)}`).toBe(true);
+                        }
+                    }).toPass({ timeout: TRIGGER_EFFECT_WAIT_MS });
                 });
 
                 await test.step('Nothing was delivered', async () => {

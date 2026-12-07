@@ -7,7 +7,7 @@ import { groupUuidsOf } from '../../../utils/regression/ownGroups';
 import { readProfile } from '../../../utils/regression/rbac/identities';
 import { getCertificateDetail, eventCertificate } from '../../../utils/regression/events/workflowFixtures';
 import { associateTriggers } from '../../../utils/regression/events/eventAssociations';
-import { getFirings, getObjectHistory, waitForFinishedFirings } from '../../../utils/regression/events/eventHistory';
+import { getFirings, readObjectHistory, waitForFinishedFirings } from '../../../utils/regression/events/eventHistory';
 import { EVENT } from '../../../utils/regression/events/eventVocabulary';
 import { createOwnChain, setGroupsAction } from '../../../utils/regression/events/workflowObjects';
 import { testMeta, tags } from '../../../utils/regression/tags';
@@ -50,7 +50,7 @@ test.describe('RA profile without association: control', { tag: tags.regression 
                 const firings = await getFirings(api, { event: EVENT.actionPerformed, scope: { resource: 'raProfiles', objectUuid: raB.uuid } });
                 expect(firings.status, 'the firings of B can be read').toBe(200);
                 expect(firings.page?.totalItems, 'no firing in the scope of B').toBe(0);
-                expect((await getObjectHistory(api, 'certificates', certB.uuid)).rows.filter((r) => r.trigger.uuid === chain.trigger.uuid), 'the trigger of A never evaluated B\'s certificate').toEqual([]);
+                expect((await readObjectHistory(api, 'certificates', certB.uuid)).rows.filter((r) => r.trigger.uuid === chain.trigger.uuid), 'the trigger of A never evaluated B\'s certificate').toEqual([]);
             });
         });
 });

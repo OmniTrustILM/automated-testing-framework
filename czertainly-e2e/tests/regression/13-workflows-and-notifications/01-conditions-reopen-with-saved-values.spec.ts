@@ -11,6 +11,7 @@ import type { OwnObjects } from '../../../utils/regression/ownObjects';
 import { lookupInList, submitRecordingByNameOnFailure } from '../../../utils/regression/ledger/uiCreates';
 import { runId, ownName } from '../../../utils/regression/ledger/runState';
 import { getKind, kindPath } from '../../../utils/regression/events/workflowObjects';
+import { fieldsOf, readCatalogue, takesTextEquals } from '../../../utils/regression/inventory/searchApi';
 import { testMeta, tags, type Needs } from '../../../utils/regression/tags';
 import { ISSUE_MS } from '../../../utils/regression/timeouts';
 
@@ -190,16 +191,17 @@ test.describe('Conditions built in the form and reopened', { tag: tags.regressio
                 await workflow.waitForConditionCatalogue();
                 return workflow.conditionFieldLabels({ value: 'meta' });
             });
-            // The need read the catalogue before the test started; the condition form must offer the same fields.
-            expect(labels.length, 'the Create Condition form offers the metadata fields the certificate catalogue lists').toBeGreaterThan(0);
+            // The need found a text metadata field with Equals in the catalogue; the condition form must offer it by its label.
+            const textLabels = fieldsOf(await readCatalogue(api), 'meta').filter(takesTextEquals).map((f) => f.fieldLabel);
+            const field = labels.find((l) => textLabels.includes(l));
+            expect(field, `the Create Condition form offers a text metadata field the catalogue lists (form: ${JSON.stringify(labels)}, text fields: ${JSON.stringify(textLabels)})`).toBeDefined();
             await workflow.cancelCreate('condition');
 
-            // A metadata field exists: build the condition through the shared flow (it opens the list again) with the first offered field
-            // and a text value.
+            // Build the condition through the shared flow (it opens the list again) with that field and a text value.
             const name = ownName('wf01f-cond');
             const note = 'built in the UI form (row f, metadata)';
-            const ref = await test.step('Create Condition: the first metadata field equals a text', async () => {
-                const answer = await submitRecordingByNameOnFailure({ type: 'conditions', name, spec: own.spec, note, lookup: lookupInList(api, kindPath('conditions')) }, () => workflow.createCondition({ name, description: 'REG-WFL-01 row f', resource: 'certificates', items: [{ source: { value: 'meta' }, field: labels[0], condition: { value: 'EQUALS' }, text: 'qa-regression' }] }));
+            const ref = await test.step('Create Condition: a text metadata field equals a text', async () => {
+                const answer = await submitRecordingByNameOnFailure({ type: 'conditions', name, spec: own.spec, note, lookup: lookupInList(api, kindPath('conditions')) }, () => workflow.createCondition({ name, description: 'REG-WFL-01 row f', resource: 'certificates', items: [{ source: { value: 'meta' }, field: field!, condition: { value: 'EQUALS' }, text: 'qa-regression' }] }));
                 // the ledger line comes from the form's answer, before the redirect is waited for
                 const recorded = own.record('conditions', answer, { name, note });
                 await workflow.waitForDetailRoute('condition');

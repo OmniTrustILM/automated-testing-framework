@@ -53,7 +53,7 @@ test.describe('Webhook raw body, headers, no signature', { tag: tags.regression 
                         expect(d.headers['content-type'], 'the raw body is sent as JSON').toMatch(/^application\/json/);
                         const ts = Number(d.headers['x-webhook-timestamp']);
                         expect(Number.isFinite(ts), 'X-Webhook-Timestamp is epoch milliseconds').toBe(true);
-                        expect(Math.abs(Date.now() - ts), 'the timestamp is within the clock tolerance of now').toBeLessThan(WEBHOOK_CLOCK_TOLERANCE_MS);
+                        expect(Math.abs(d.receivedAt - ts), 'the timestamp is within the clock tolerance of the moment the receiver got the request').toBeLessThan(WEBHOOK_CLOCK_TOLERANCE_MS);
                         const nonce = Buffer.from(String(d.headers['x-webhook-nonce'] ?? ''), 'base64').toString('utf8');
                         expect(nonce, 'X-Webhook-Nonce is the Base64 of a UUID string').toMatch(UUID_RE);
                         nonces.add(d.headers['x-webhook-nonce']);
