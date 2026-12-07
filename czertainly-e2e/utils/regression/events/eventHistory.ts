@@ -66,6 +66,13 @@ export async function getObjectHistory(api: GuardedApi, resource: string, uuid: 
     return { ...sent, rows, totalItems: Number(sent.json?.totalItems ?? rows.length) };
 }
 
+/** getObjectHistory that throws unless the read answered 200: the empty rows of a failed read prove no absence. */
+export async function readObjectHistory(api: GuardedApi, resource: string, uuid: string, opts: { page?: number; pageSize?: number } = {}): Promise<{ rows: ObjectHistoryRow[]; totalItems: number }> {
+    const h = await getObjectHistory(api, resource, uuid, opts);
+    if (h.status !== 200) throw new Error(`event history of ${resource} ${uuid} answered ${h.status}`);
+    return h;
+}
+
 export async function waitForFinishedFirings(api: GuardedApi, o: FiringsOptions, count: number, opts: WaitOptions = {}): Promise<FiringPage> {
     return pollUntil(
         async () => {
