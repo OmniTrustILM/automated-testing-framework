@@ -1,6 +1,6 @@
 /**
  * REG-CONN-14 — an own Basic credential used on an own authority (ilm#436).
- * A refusal that names a logon failure of the own credential at the CA skips with the reason; any other refusal fails.
+ * The PyADCS variant is parked (ilm#457); on the local EJBCA-NG variant a refusal naming a logon failure skips, any other refusal fails.
  */
 import { expect, test } from '../../../fixtures/regressionFixtures';
 import { findCredentialConnector } from '../../../utils/regression/platform/connectorLookup';

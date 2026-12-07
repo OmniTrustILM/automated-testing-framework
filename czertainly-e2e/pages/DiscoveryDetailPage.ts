@@ -136,7 +136,7 @@ export class DiscoveryDetailPage {
         await expect(this.tab(name)).toHaveAttribute('aria-selected', 'true');
     }
 
-/** The Fingerprint column of the result rows, colons and case ignored, sorted; waits for the busy overlay and the rows (`expectedCount` pins their number). */
+    /** The Fingerprint column of the result rows, colons and case ignored, sorted; waits for the overlay and the rows (`expectedCount`). */
     async readResultFingerprints(expectedCount?: number): Promise<string[]> {
         await expect(this.discoveredCertificatesWidget).toBeVisible();
         await expect(this.resultsBusyOverlay).toHaveCount(0);

@@ -236,7 +236,7 @@ export class KeyPage {
         });
     }
 
-/** Collects EVERY key-pair create request of the page and its answer (register before the click): a double click may send two. */
+    /** Collects EVERY key-pair create request of the page and its answer (register before the click): a double click may send two. */
     watchCreates(): KeyCreateWatch {
         let sent = 0;
         let failed = 0;
@@ -299,7 +299,7 @@ export class KeyPage {
         await expect(this.itemRow('keyAlgorithm')).toContainText(algorithm);
     }
 
-/** Sign Data on the shown private item: types `data` (the UI base64-encodes it), chooses the signature attributes, returns the download. */
+    /** Sign Data on the shown private item: types `data` (the UI base64-encodes it), chooses the signature attributes, returns the download. */
     async signWithKey(data: string, signatureOption?: string | RegExp): Promise<Download> {
         await this.itemButton('sign').click();
         await this.signDataDialog.waitFor({ state: 'visible' });
@@ -332,7 +332,7 @@ export class KeyPage {
         return file;
     }
 
-/** Chooses an option in every select still showing "Select …" once the number of selects holds still (the connector answers seconds after the dialog). */
+    /** Chooses an option in every select still showing "Select …" once their count holds still (the connector answers late). */
     private async chooseEmptySelects(triggers: Locator, option?: string | RegExp): Promise<void> {
         const start = Date.now();
         let count = -1;

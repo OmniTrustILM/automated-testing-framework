@@ -66,7 +66,7 @@ export class TokenProfilePage {
         await expect(this.nameInput).toBeVisible();
     }
 
-/** Name, the token and the usages (by option value: the text runs the label into a description); sets Enabled when asked (the form starts with it on). */
+    /** Name, token and usages (by option value, the text runs label and description together); sets Enabled when asked. */
     async fillProfile(opts: { name: string; tokenName: string; usages: string[]; enabled?: boolean }): Promise<void> {
         await fillText(this.nameInput, opts.name);
         if (opts.enabled !== undefined) await setSwitch(this.createTokenProfileDialog, this.enabledSwitch, opts.enabled);

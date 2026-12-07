@@ -190,11 +190,11 @@ export const STATUS_CHANGE_MS = MINUTE_MS;
 /** A run over two /24 ranges to reach the second chunk of 256 targets, and the untouched control run to complete: 10 minutes. */
 export const DISCOVERY_CHUNK_MS = 10 * MINUTE_MS;
 
-/** REG-DISC-03: its waits add up to 40 minutes (10 + 4 x 1 + 15 + 1 + 10), plus 5 minutes of setup: 45 minutes. */
-export const DISCOVERY_STOP_RESUME_TEST_MS = 45 * MINUTE_MS;
+/** REG-DISC-03: its waits add up to 42 minutes (10 + 6 x 1 + 15 + 1 + 10), plus 5 minutes of setup: 47 minutes. */
+export const DISCOVERY_STOP_RESUME_TEST_MS = 47 * MINUTE_MS;
 
-/** REG-DISC-09: three runs waited 5 + 4 + 5 minutes, plus 4 minutes of setup and the trigger chain: 18 minutes. */
-export const DISCOVERY_TRIGGER_TEST_MS = 18 * MINUTE_MS;
+/** REG-DISC-09: waits add up to about 17 minutes (5 + 4 + 5 and two polls of 90 s), plus 4 minutes of setup: 21 minutes. */
+export const DISCOVERY_TRIGGER_TEST_MS = 21 * MINUTE_MS;
 
 /** REG-DISC-07: two runs waited 4 + 4 minutes, plus 4 minutes of setup and the trigger chain: 12 minutes. */
 export const DISCOVERY_TWO_RUNS_TEST_MS = 12 * MINUTE_MS;

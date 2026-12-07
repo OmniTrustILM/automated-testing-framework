@@ -49,7 +49,7 @@ function expectSignatureSize(family: KeyFamily, sig: Buffer): void {
     else expect(sig.length, 'a non-empty signature').toBeGreaterThan(0);
 }
 
-/** The item tab after a compromise or destroy: the detail re-selects its first tab at an unannounced moment, so the tab is chosen until it shows `state` and `buttons`. */
+/** The item tab after a compromise or destroy: the detail re-selects its first tab at an unannounced moment, so retry until it shows `state`. */
 async function expectItemAfterChange(keys: KeyPage, tab: 'Private key' | 'Public key', state: RegExp, buttons: Parameters<KeyPage['assertItemButtons']>[0]): Promise<void> {
     await expect(async () => {
         await keys.openKeyItem(tab);
@@ -175,10 +175,10 @@ test.describe('Keys in the admin UI', { tag: tags.regression }, () => {
         async ({ signedIn: page, api, own, live, ownKeys }, testInfo) => {
             test.setTimeout(UI_KEY_FLOW_MS);
             const { creates, refusals } = await createKeyThroughForm({ page, api, own, live, ownKeys }, testInfo, 'rsa-2048', true);
-            // Judged after every create was recorded; the second create of a double click may be refused as a concurrent change of the token.
+            // A refused single create is a failure of its own; the second create of a double click may be refused as a concurrent change of the token.
+            if (creates.requests() <= 1 && refusals.length) throw new Error(refusals[0]);
             test.fail(true, 'the Create Key form sends two create requests on a double click (the second submit cancels the first request, whose key still lands)');
             expect(creates.requests(), 'at most one create request on a double click').toBeLessThanOrEqual(1);
-            if (refusals.length) throw new Error(refusals[0]);
         });
 
     test('enabling a key enables Sign and Verify on its items, and disabling turns them off again',

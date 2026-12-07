@@ -90,7 +90,7 @@ export class TokenPage {
         await expect(this.nameInput).toBeVisible();
     }
 
-/** A software token: name, provider, (the kind on a v1 provider), then action `new`, the provider-side name and the activation code; returns the fields it filled. */
+    /** A software token: name, provider, (v1: kind), action `new`, provider-side name and activation code; returns the filled fields. */
     async fillSoftwareToken(opts: { name: string; connectorName: string; alias: string; activationCode: string; kind?: string }): Promise<string[]> {
         const filled: string[] = [];
         await fillText(this.nameInput, opts.name);
