@@ -9,6 +9,7 @@ import devBlockGlobalTeardown from '../../utils/devBlocks/globalTeardown';
 import { basicPassword, ensureRunSecret } from '../../utils/timestamping/secrets';
 import { DEV_BLOCKS, DEV_BLOCK_NAMES, devBlockProjects, LOCAL_PROOF_FILE, selectedDevBlock } from '../../utils/devBlocks/registry';
 import { resolveProjectFilters, selectsTest } from '../../utils/regression/projectFilters';
+import { kindProofFile } from '../../utils/regression/tier/kindProof';
 import { projectsSelectingFile, regressionProjects } from '../../utils/regression/regressionProjects';
 
 const TITLE = 'a block test @dev-tests @local';
@@ -133,4 +134,27 @@ test('ensureRunSecret: set once, never replaced; the passwords of one secret agr
     const worker: NodeJS.ProcessEnv = { ...env };
     expect(ensureRunSecret(worker), 'a worker inherits the runner\'s environment').toBe(a);
     expect(basicPassword('00000000-0000-4000-8000-000000000001', 'user', worker)).toBe(basicPassword('00000000-0000-4000-8000-000000000001', 'user', env));
+});
+
+test('the proof project also runs the kind proof, and nothing else in tests/dev-blocks', () => {
+    const projects = devBlockProjects('timestamping', {});
+    const sel = (f: string) => projectsSelectingFile(projects.filter((x) => x.name === 'timestamping-proof'), f, './tests');
+    expect(sel('tests/dev-blocks/kind-proof.setup.ts')).toEqual(['timestamping-proof']);
+    expect(sel('tests/dev-blocks/local-proof.setup.ts')).toEqual(['timestamping-proof']);
+    expect(sel('tests/dev-blocks/other.setup.ts')).toEqual([]);
+    expect(fs.existsSync(path.join(__dirname, '..', 'dev-blocks', 'kind-proof.setup.ts')), 'the kind proof setup exists').toBe(true);
+});
+
+test('TIER_KIND=kind: the four projects select an @kind @local row, never an @local row without @kind', () => {
+    const kind = resolveProjectFilters({ projects: devBlockProjects('timestamping', { TIER_KIND: 'kind' }) });
+    expect(kind.map((p) => selectsTest(p, 'a block test @dev-tests @kind @local'))).toEqual([true, true, true, true]);
+    expect(kind.map((p) => selectsTest(p, TITLE))).toEqual([false, false, false, false]);
+});
+
+test('the global teardown removes the kind proof too', async ({}, testInfo) => {
+    const env = { DEV_BLOCK: 'timestamping', TIER_KIND: 'kind', REG_RUN_ID: 'qa-reg-20260101-000000-abcd', REG_STATE_DIR: testInfo.outputPath('state') };
+    fs.mkdirSync(env.REG_STATE_DIR, { recursive: true });
+    fs.writeFileSync(kindProofFile(env), '{}');
+    await devBlockGlobalTeardown(undefined, { env, teardown: async () => undefined, liveLines: () => 0, leftover: () => false });
+    expect(fs.existsSync(kindProofFile(env))).toBe(false);
 });
