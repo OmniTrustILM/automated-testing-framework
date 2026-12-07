@@ -31,11 +31,19 @@ export class EventHistoryWidget {
         await expect(this.widget).toBeVisible();
     }
 
-    /** `true` = met / performed. The cells hold an unnamed lucide icon only, so the check icon's class is the one hook there is. */
+    /**
+     * `true` = met / performed (check icon), `false` = not (X icon). The cells hold an unnamed lucide icon only, so the icon's class
+     * is the one hook there is; a cell with neither icon fails, so a missing icon never reads as `false`.
+     */
     async readObjectRowFlags(triggerName: string): Promise<{ conditions: boolean; actions: boolean }> {
         const row = this.triggerRow(triggerName);
         await expect(row, `an object history row for ${triggerName}`).toBeVisible();
-        const met = async (headerId: string) => (await (await cellByHeader(this.table, row, headerId, 'the Event History table')).locator('svg.lucide-check').count()) > 0;
-        return { conditions: await met('conditions'), actions: await met('actions') };
+        const flag = async (headerId: string): Promise<boolean> => {
+            const cell = await cellByHeader(this.table, row, headerId, 'the Event History table');
+            const [yes, no] = [await cell.locator('svg.lucide-check').count(), await cell.locator('svg.lucide-x').count()];
+            expect(yes + no, `the ${headerId} cell of ${triggerName} shows exactly one check or X icon`).toBe(1);
+            return yes === 1;
+        };
+        return { conditions: await flag('conditions'), actions: await flag('actions') };
     }
 }
