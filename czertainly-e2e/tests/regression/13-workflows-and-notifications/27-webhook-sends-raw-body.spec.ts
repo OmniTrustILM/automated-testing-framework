@@ -65,7 +65,7 @@ test.describe('Webhook raw body, headers, no signature', { tag: tags.regression 
                         expect(body.eventType, 'legacy event type').toBe('certificate_status_changed');
                         expect(body.event, 'the event code').toBe('certificate_status_changed');
                         expect(Array.isArray(body.recipients), 'recipients is a list').toBe(true);
-                        expect(typeof body.notificationData, 'notificationData is an object').toBe('object');
+                        expect(body.notificationData !== null && typeof body.notificationData === 'object' && !Array.isArray(body.notificationData), `notificationData is a JSON object: ${JSON.stringify(body.notificationData)?.slice(0, 200)}`).toBe(true);
                         test.info().annotations.push({ type: `resource-type-${i + 1}`, description: typeof body.resource });
                     });
                 }
