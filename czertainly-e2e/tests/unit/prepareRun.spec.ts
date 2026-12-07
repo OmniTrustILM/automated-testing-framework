@@ -8,6 +8,7 @@ import { envFileFor, loadDotenv } from '../../utils/envFile';
 import { assertSingleWorker, prepareRun, workersFromArgv, resetPinnedEnvFileForTests } from '../../utils/regression/run/prepareRun';
 import { runLockFile } from '../../utils/regression/run/runId';
 import { isLocalTier } from '../../utils/regression/tier/kind';
+import { kindProofFile } from '../../utils/regression/tier/kindProof';
 import { localProofFile, HttpProbe } from '../../utils/regression/tier/localProof';
 
 test.afterEach(() => resetPinnedEnvFileForTests());
@@ -125,7 +126,7 @@ test('REG_ENV_FILE_PINNED is honoured inside a worker only; in the runner it nev
     expect(() => prepareRun({ configDir: cwd, env: { ...env }, lock: false }), 'the same runner process, same pin').not.toThrow();
 });
 
-test('the runner removes a stale local-backend proof of its run id; a worker keeps it', ({}, testInfo) => {
+test('the runner removes a stale local-backend and kind proof of its run id; a worker keeps them', ({}, testInfo) => {
     const cwd = dirWith(testInfo, {});
     const state = testInfo.outputPath('state');
     const runId = 'qa-reg-20261014-100000-ab12';
@@ -133,10 +134,14 @@ test('the runner removes a stale local-backend proof of its run id; a worker kee
     fs.mkdirSync(state, { recursive: true });
     const stale = localProofFile(env);
     fs.writeFileSync(stale, '{}');
+    const staleKind = kindProofFile(env); // a crashed run with the same id must prove the cluster again (no --no-deps shortcut)
+    fs.writeFileSync(staleKind, '{}');
     prepareRun({ configDir: cwd, env: { ...env, TEST_WORKER_INDEX: '0' } });
     expect(fs.existsSync(stale), 'a worker leaves it').toBe(true);
+    expect(fs.existsSync(staleKind), 'a worker leaves the kind proof').toBe(true);
     prepareRun({ configDir: cwd, env: { ...env }, lock: false });
     expect(fs.existsSync(stale), 'the runner removes it').toBe(false);
+    expect(fs.existsSync(staleKind), 'the runner removes the kind proof').toBe(false);
 });
 
 test('the smoke config reads its env through loadDotenv, so REG_ENV_FILE wins over the .env next to it', () => {

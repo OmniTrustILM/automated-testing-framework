@@ -31,7 +31,7 @@ concurrency:
 jobs:
   up:
     runs-on: ubuntu-latest
-    timeout-minutes: 150 # bring-up ~11 min; the four outage rows may take 28 / 20 min each on kind before their own timeout fires
+    timeout-minutes: 180 # bring-up ~11 min + the block's own 120 min cap + the check and diagnostics after it
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -76,6 +76,9 @@ jobs:
       - name: Timestamping block (kind proof first; stops and restarts NTP, the monitor and two connectors)
         id: timestamping
         working-directory: czertainly-e2e
+        # A passing block takes ~6 min. The cap is for a part that never comes back; the two steps below run after a failure or
+        # a cancellation alike (the docs do not say which a step timeout counts as).
+        timeout-minutes: 120
         run: |
           echo "127.0.0.1 ilm.kind.local" | sudo tee -a /etc/hosts
           npm ci --ignore-scripts --no-audit --no-fund
@@ -84,10 +87,10 @@ jobs:
           REG_ENV_FILE="$OUT/atf.env" DEV_BLOCK=timestamping TSA_ALLOW_DISRUPTION=true NODE_EXTRA_CA_CERTS="$OUT/edge-ca.pem" \
             npx playwright test -c playwright.devblock.config.ts
       - name: No kind row was skipped (a skip there means a broken proof or executor)
-        if: ${{ !cancelled() && steps.timestamping.conclusion != 'skipped' }}
+        if: ${{ always() && steps.timestamping.conclusion != 'skipped' }}
         run: python3 -I throwaway-ilm/kind-rows-ran.py czertainly-e2e/test-results/dev-timestamping-junit.xml
       - name: Diagnostics when a step failed (pod states, events, Platform conditions; no logs)
-        if: failure()
+        if: ${{ failure() || cancelled() }}
         run: |
           export KUBECONFIG="$OUT/kubeconfig"
           [ -f "$KUBECONFIG" ] || { echo "no cluster was created"; exit 0; }
