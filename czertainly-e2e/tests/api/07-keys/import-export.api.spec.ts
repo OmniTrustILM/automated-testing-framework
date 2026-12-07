@@ -159,7 +159,7 @@ test.describe('Key import and export', { tag: tags.api }, () => {
             const c = await ownKeys.chain();
             const exportable = await ownKeys.make('k23', { chain: c, family: 'rsa-2048', enabled: false, exportable: true });
             const plain = await ownKeys.make('k23p', { chain: c, family: 'rsa-2048', enabled: true, exportable: false });
-            const pass12 = 'Qa-passphrase';
+            const pass12 = 'Qa-pass-word';
             const expect422 = async (res: Awaited<ReturnType<typeof exportKeyItem>>, text: string | RegExp) => {
                 expect(res.status()).toBe(422);
                 expect(expect422Messages(await res.text()).join(' ')).toMatch(text);

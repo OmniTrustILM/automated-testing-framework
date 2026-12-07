@@ -179,8 +179,8 @@ test.describe('Key creation', { tag: tags.api }, () => {
             ownKeys.record({ status: p.status, uuid: (p.json as JsonObject)?.uuid, text: p.text }, { name, note: 'AES create accepted (observation)', parents: { token: c.token.uuid, tokenProfile: c.tokenProfile.uuid }, track: true });
             testInfo.annotations.push({ type: 'refusal', description: `AES create: ${p.status} ${p.text.slice(0, 120)}` });
             expect([502, 400, 422], p.text.slice(0, 300)).toContain(p.status);
+            expect(await liveKeysNamed(api, name), `no key named ${name} was left behind`).toEqual([]);
             test.fail(true, 'software-cryptography-provider#147: an algorithm the connector cannot create answers 502 (connector 500) instead of a 4xx');
             expect([400, 422], p.text.slice(0, 300)).toContain(p.status);
-            expect(await liveKeysNamed(api, name), `no key named ${name} was left behind`).toEqual([]);
         });
 });

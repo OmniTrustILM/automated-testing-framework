@@ -116,6 +116,19 @@ test('keyRequestAttributes takes the live callback options of every spec field: 
     expect(keyRequestAttributes(defs, 'ml-kem-768', 'k')[2]).toMatchObject({ name: 'data_mlkemLevel', contentType: 'integer', content: [{ reference: 'CATEGORY_3', data: 3 }] });
 });
 
+test('keyRequestAttributes: a v3 spec field carries contentType in each content item, for a live option, the fallback and an override', () => {
+    const alg = { name: 'data_keyAlgorithm', uuid: 'alg', content: [{ reference: 'RSA', data: 'RSA' }] };
+    const live = [alg, { name: 'data_rsaKeySize', uuid: 'size', version: 3, contentType: 'integer', content: [{ reference: 'RSA_2048', data: 2048 }] }];
+    expect(keyRequestAttributes(live, 'rsa-2048', 'k')[2]).toEqual({ name: 'data_rsaKeySize', uuid: 'size', version: 'v3', contentType: 'integer', content: [{ contentType: 'integer', reference: 'RSA_2048', data: 2048 }] });
+    const noOptions = [alg, { name: 'data_rsaKeySize', uuid: 'size', version: 3, contentType: 'integer' }];
+    expect(keyRequestAttributes(noOptions, 'rsa-2048', 'k')[2].content).toEqual([{ contentType: 'integer', reference: 'RSA_2048', data: 2048 }]);
+    expect(keyRequestAttributes(live, 'rsa-2048', 'k', 1000)[2].content).toEqual([{ contentType: 'integer', reference: '1000', data: 1000 }]);
+    expect(keyRequestAttributes([alg], 'rsa-2048', 'k')[2].content, 'v2 (no definition) keeps the item as it is').toEqual([{ reference: 'RSA_2048', data: 2048 }]);
+    const own = (contentType: string | null) => [alg, { name: 'data_rsaKeySize', uuid: 'size', version: 3, contentType: 'integer', content: [{ contentType, reference: 'RSA_2048', data: 2048 }] }];
+    expect((keyRequestAttributes(own('string'), 'rsa-2048', 'k')[2].content as JsonObject[])[0].contentType, 'the live option\'s own contentType wins').toBe('string');
+    expect((keyRequestAttributes(own(null), 'rsa-2048', 'k')[2].content as JsonObject[])[0].contentType, 'a null one falls back to the definition').toBe('integer');
+});
+
 test('the v2 split selection: RSA scheme + digest, ECDSA digest, a post-quantum selector; RSA encryption PKCS#1 or OAEP with hash and MGF', () => {
     const sign = [
         { name: 'data_rsaSigScheme', uuid: 's', version: 3, contentType: 'string', content: [{ reference: 'PKCS#1 v1.5', data: 'PKCS1-v1_5' }, { reference: 'PSS', data: 'PSS' }] },

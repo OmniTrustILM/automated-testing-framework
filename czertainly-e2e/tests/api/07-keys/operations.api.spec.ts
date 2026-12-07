@@ -86,8 +86,10 @@ test.describe('Key operations', { tag: tags.api }, () => {
                 const wrong = await signWithItem(api, pub, data, sig);
                 expect(wrong.status(), 'sign with the PUBLIC item is refused').toBeGreaterThanOrEqual(400);
                 expect(wrong.status()).toBeLessThan(500);
-                const mixed = await signWithItem(api, { ...priv, itemUuid: pub.itemUuid, keyUuid: api.probeUuid() }, data, sig);
-                expect(mixed.status()).toBeLessThan(500);
+                // The PRIVATE item, which signs under its own key: only the path association can refuse it.
+                const mixed = await signWithItem(api, { ...priv, keyUuid: api.probeUuid() }, data, sig);
+                expect(mixed.status(), 'the private item under another key uuid is refused (core requirePathAssociation)').toBe(422);
+                expect(expect422Messages(await mixed.text()).join(' ')).toContain('are not associated');
                 // Core checks the FIELD, not its content (`request.getData() == null`): the body goes without it.
                 const empty = await send(api, 'POST', operationUrl(priv, 'sign'), { data: { signatureAttributes: sig } });
                 expect(empty.status, empty.text.slice(0, 300)).toBe(422);

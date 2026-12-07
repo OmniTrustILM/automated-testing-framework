@@ -61,7 +61,9 @@ export function keyRequestAttributes(defs: AttributeDefinition[], family: Family
         const override = i === 0 ? sizeOverride : undefined;
         const live = override === undefined ? (def?.content ?? []).find((c) => String(c.reference) === choice.reference) : undefined;
         const content = live ?? (override === undefined ? { reference: choice.reference, data: choice.data } : { reference: String(override), data: override });
-        out.push({ name: attr.name, uuid: def?.uuid ?? attr.uuid, version: requestVersion(def), contentType: def?.contentType ?? choice.contentType, content: [content] });
+        const version = requestVersion(def);
+        const contentType = def?.contentType ?? choice.contentType;
+        out.push({ name: attr.name, uuid: def?.uuid ?? attr.uuid, version, contentType, content: [version === 'v3' ? { ...content, contentType: (content as { contentType?: unknown }).contentType ?? contentType } : content] });
     });
     return out;
 }
