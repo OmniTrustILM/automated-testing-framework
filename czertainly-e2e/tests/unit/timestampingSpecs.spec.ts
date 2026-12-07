@@ -68,28 +68,37 @@ test('the block has its eleven specs, in file order', () => {
 });
 
 const LOCAL_ONLY_SPECS = ['50-time-quality.spec.ts', '55-connector-outage.spec.ts'];
-const DOCKER_USES = /\b(dockerAvailable|containerState|listQueues|stopContainer|startContainer|waitForContainerState)\(/;
+/** A row that switches or reads the stack's parts: the role API (`parts.…`, utils/timestamping/components.ts). */
+const COMPONENT_USES = /\bparts\.(stop|start|state|waitFor|queues|notUp|available|label)\(/;
+/** The docker helpers a spec may no longer call directly: the role API runs them on docker and their kind versions on kind. */
+const DOCKER_DIRECT = /\b(dockerAvailable|containerState|listQueues|stopContainer|startContainer|waitForContainerState)\b/;
 
 for (const spec of specs) {
     const src = fs.readFileSync(path.join(DIR, spec), 'utf8');
 
     if (LOCAL_ONLY_SPECS.includes(spec)) {
-        test(`${spec}: calls describeLocalOnly(test) before any test`, () => {
-            const at = src.indexOf('describeLocalOnly(test)');
-            expect(at, 'describeLocalOnly(test) is called').toBeGreaterThan(-1);
+        test(`${spec}: calls describeDisposableOnly(test) before any test`, () => {
+            const at = src.indexOf('describeDisposableOnly(test)');
+            expect(at, 'describeDisposableOnly(test) is called').toBeGreaterThan(-1);
             expect(at, "before the first test or describe").toBeLessThan(src.search(/(?<![.\w])test(\.describe)?\(/));
         });
     } else {
-        test(`${spec}: has no file-wide describeLocalOnly (its rows run on a shared tier); a local row skips itself`, () => {
-            expect(src, 'a file-wide local skip would keep the shared-tier rows off a shared tier').not.toContain('describeLocalOnly(');
+        test(`${spec}: has no file-wide local skip (its rows run on a shared tier); a local row skips itself`, () => {
+            expect(src, 'a file-wide local skip would keep the shared-tier rows off a shared tier').not.toMatch(/describe(Local|Disposable)Only\(/);
             const localRows = calls(src, TEST_CALLS).filter((c) => c.name === 'test' && /\blocal:\s*true|disruptive:\s*true/.test(HEADER(c)));
-            for (const row of localRows) expect(row.args, `${row.args.slice(0, 60)}… skips itself off a proven local stack`).toContain('skipUnlessLocalStack()');
+            for (const row of localRows) expect(row.args, `${row.args.slice(0, 60)}… skips itself off a proven local stack or kind ILM`).toContain('skipUnlessDisposableStack()');
         });
     }
 
-    test(`${spec}: a test that reads docker or stops a container is a local row`, () => {
+    test(`${spec}: calls no docker helper directly; the role API is used instead`, () => {
+        const imports = src.split('\n').filter((l) => /from '\.\.\/\.\.\/utils\/timestamping\/docker'/.test(l) || /^\s+\w+,?$/.test(l));
+        expect(src.replace(/^import[\s\S]*?;$/gm, ''), 'no direct docker helper call').not.toMatch(DOCKER_DIRECT);
+        expect(imports.join(' ')).not.toMatch(DOCKER_DIRECT);
+    });
+
+    test(`${spec}: a test that reads or switches the stack's parts is a local row that also runs on kind`, () => {
         const rows = calls(src, TEST_CALLS).filter((c) => c.name === 'test');
-        const unlabelled = rows.filter((c) => DOCKER_USES.test(c.args) && !/\blocal:\s*true|disruptive:\s*true/.test(HEADER(c))).map((c) => src.slice(c.start, c.start + 80).split('\n')[0]);
+        const unlabelled = rows.filter((c) => COMPONENT_USES.test(c.args) && !(/\blocal:\s*true|disruptive:\s*true/.test(HEADER(c)) && /\bkind:\s*true/.test(HEADER(c)))).map((c) => src.slice(c.start, c.start + 80).split('\n')[0]);
         expect(unlabelled).toEqual([]);
         if (LOCAL_ONLY_SPECS.includes(spec)) expect(rows.every((c) => /disruptive:\s*true|local:\s*true/.test(HEADER(c))), 'every row of a local-only spec is a local row').toBe(true);
     });
@@ -119,8 +128,8 @@ for (const spec of specs) {
         expect(literal.test(src), 'a password is generated (crypto.randomBytes) or read from the summary').toBe(false);
     });
 
-    if (src.includes('stopContainer(')) {
-        test(`${spec}: stops containers only in tests tagged disruptive and gated by TSA_ALLOW_DISRUPTION`, () => {
+    if (src.includes('parts.stop(')) {
+        test(`${spec}: stops parts of the stack only in tests tagged disruptive and gated by TSA_ALLOW_DISRUPTION`, () => {
             const tests = calls(src, TEST_CALLS);
             const notDisruptive = tests.filter((c) => !/disruptive:\s*true/.test(HEADER(c))).map((c) => src.slice(c.start, c.start + 80).split('\n')[0]);
             expect(notDisruptive).toEqual([]);
