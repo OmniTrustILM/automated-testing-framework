@@ -11,6 +11,7 @@ import { kindProofFile, ToolRunner } from '../../utils/regression/tier/kindProof
 import { bringBack, components, OUTAGE_TIMEOUTS, restoreBudgetMs, Role } from '../../utils/timestamping/components';
 
 const ok = (stdout = ''): KubectlResult => ({ code: 0, stdout, stderr: '' });
+const SEL = { matchLabels: { app: 'x' } }; // every Deployment has one; a pods list read with it finds none in these fakes
 const fail = (stderr: string, code = 1): KubectlResult => ({ code, stdout: '', stderr });
 
 interface Fake {
@@ -85,7 +86,7 @@ test('kind: without a kind proof every call throws and nothing reaches kubectl',
 test('kind: NTP and connector states from replicas; a missing object is missing; another error throws', async ({}, testInfo) => {
     const f = kindWorld(testInfo);
     const c = components(f.env, { kubectl: f.runner });
-    const deployment = (replicas: number, ready?: number) => ok(JSON.stringify({ spec: { replicas }, status: ready === undefined ? {} : { readyReplicas: ready } }));
+    const deployment = (replicas: number, ready?: number) => ok(JSON.stringify({ spec: { replicas, selector: SEL }, status: ready === undefined ? {} : { readyReplicas: ready } }));
     f.answer = () => deployment(1, 1);
     expect(await c.state('ntp')).toBe('up');
     f.answer = () => deployment(0);
@@ -158,7 +159,7 @@ test('kind: notUp lists pods of ilm and ejbca that are not ready, and ignores co
 test('kind: waitFor polls until the wanted state and returns the last one when time runs out', async ({}, testInfo) => {
     const f = kindWorld(testInfo);
     const c = components(f.env, { kubectl: f.runner, pollMs: 1 });
-    const answers = [JSON.stringify({ spec: { replicas: 0 }, status: { readyReplicas: 1 } }), JSON.stringify({ spec: { replicas: 0 }, status: {} })];
+    const answers = [JSON.stringify({ spec: { replicas: 0, selector: SEL }, status: { readyReplicas: 1 } }), JSON.stringify({ spec: { replicas: 0, selector: SEL }, status: {} })];
     f.answer = () => ok(answers.length > 1 ? answers.shift()! : answers[0]);
     expect(await c.waitFor('ntp', 'down', 1000)).toBe('down');
     f.answer = () => ok(JSON.stringify({ spec: { replicas: 1 }, status: {} }));
@@ -194,7 +195,7 @@ test('bringBack restores every role that is not up, even after one start throws,
         }
         const name = args.includes('deployment/ntp') ? 'deployment/ntp' : args[args.indexOf('connector') + 1];
         const r = replicas[name];
-        return ok(JSON.stringify({ spec: { replicas: r }, status: { readyReplicas: r } }));
+        return ok(JSON.stringify({ spec: { replicas: r, selector: SEL }, status: { readyReplicas: r } }));
     };
     const left = await bringBack(c, ['ntp', 'cryptographyProvider', 'timestampFormatting'], 50);
     expect(left).toHaveLength(1);
@@ -206,4 +207,40 @@ test('bringBack restores every role that is not up, even after one start throws,
 test('restoreBudgetMs covers the up-wait of every role plus the given extra', () => {
     expect(restoreBudgetMs('kind', 2, 300_000)).toBeGreaterThanOrEqual(2 * 600_000 + 300_000);
     expect(restoreBudgetMs('docker', 2)).toBeGreaterThanOrEqual(2 * 180_000);
+});
+
+test('kind: a scaled-down part is down only when no pod of its Deployment is left, terminating ones included (they still serve)', async ({}, testInfo) => {
+    const f = kindWorld(testInfo);
+    const c = components(f.env, { kubectl: f.runner });
+    let pods: object[] = [{ metadata: { name: 'tfc-1', deletionTimestamp: '2026-12-07T17:33:00Z' } }];
+    f.answer = (args) => {
+        if (args.includes('connector')) return ok(JSON.stringify({ spec: { replicas: 0 }, status: {} }));
+        if (args.includes('deployment')) return ok(JSON.stringify({ spec: { replicas: 0, selector: { matchLabels: { 'app.kubernetes.io/instance': 'timestamp-formatting-connector', 'app.kubernetes.io/name': 'connector' } } } }));
+        if (args.includes('pods')) return ok(JSON.stringify({ items: pods }));
+        return fail(`unexpected ${args.join(' ')}`);
+    };
+    expect(await c.state('timestampFormatting'), 'a terminating pod still serves').toBe('starting');
+    expect(f.calls).toContainEqual(['-n', 'ilm', 'get', 'deployment', 'timestamp-formatting-connector', '-o', 'json']);
+    expect(f.calls).toContainEqual(['-n', 'ilm', 'get', 'pods', '-l', 'app.kubernetes.io/instance=timestamp-formatting-connector,app.kubernetes.io/name=connector', '-o', 'json']);
+    pods = [];
+    expect(await c.state('timestampFormatting')).toBe('down');
+});
+
+test('kind: the monitor is down only when no Core pod runs it, terminating ones included', async ({}, testInfo) => {
+    const f = kindWorld(testInfo);
+    const c = components(f.env, { kubectl: f.runner });
+    const status = { replicas: 1, updatedReplicas: 1, readyReplicas: 1, availableReplicas: 1, observedGeneration: 5 };
+    let pods = [
+        { metadata: { name: 'core-new' }, status: { containerStatuses: [{ name: 'core', ready: true }] } },
+        { metadata: { name: 'core-old', deletionTimestamp: '2026-12-07T17:33:00Z' }, status: { containerStatuses: [{ name: 'core', ready: true }, { name: 'time-quality-monitor', ready: true }] } },
+    ];
+    f.answer = (args) => {
+        if (args.includes('platform')) return ok('false');
+        if (args.includes('deployment')) return ok(JSON.stringify({ items: [{ metadata: { generation: 5 }, spec: { replicas: 1, template: { spec: { containers: [{ name: 'core' }] } } }, status }] }));
+        if (args.includes('pods')) return ok(JSON.stringify({ items: pods }));
+        return fail(`unexpected ${args.join(' ')}`);
+    };
+    expect(await c.state('timeQualityMonitor'), 'the old pod still runs the monitor').toBe('starting');
+    pods = pods.slice(0, 1);
+    expect(await c.state('timeQualityMonitor')).toBe('down');
 });

@@ -134,7 +134,7 @@ const MONITOR = 'time-quality-monitor';
 
 type Obj = {
     metadata?: { name?: string; generation?: number; deletionTimestamp?: string };
-    spec?: { replicas?: number; template?: { spec?: { containers?: Array<{ name: string }> } } };
+    spec?: { replicas?: number; selector?: { matchLabels?: Record<string, string> }; template?: { spec?: { containers?: Array<{ name: string }> } } };
     status?: {
         replicas?: number; updatedReplicas?: number; readyReplicas?: number; availableReplicas?: number; observedGeneration?: number; phase?: string;
         containerStatuses?: Array<{ name: string; ready?: boolean }>; conditions?: Array<{ type: string; status: string }>;
@@ -188,15 +188,32 @@ function kindComponents(env: NodeJS.ProcessEnv, seams: ComponentSeams): Componen
         const live = pods.items.filter((p) => !p.metadata?.deletionTimestamp);
         const monitorOf = (p: Obj) => (p.status?.containerStatuses ?? []).find((x) => x.name === MONITOR);
         if (enabled && rolledOut && inTemplate && live.length > 0 && live.every((p) => monitorOf(p)?.ready === true)) return 'up';
-        if (!enabled && rolledOut && !inTemplate && live.every((p) => !monitorOf(p))) return 'down';
+        // A terminating pod still runs (and publishes) until it is gone, so `down` looks at every pod, not only the live ones.
+        if (!enabled && rolledOut && !inTemplate && pods.items.every((p) => !monitorOf(p))) return 'down';
         return 'starting';
+    };
+
+    // A scaled-down Deployment reports 0 ready at once, but its terminating pod keeps serving through its grace period (the Service
+    // falls back to terminating endpoints when no ready one is left): down only when no pod of the Deployment is left at all.
+    const podsLeft = async (deployment: string, what: string): Promise<number> => {
+        const d = await getJson<Obj>([...NS, 'get', 'deployment', deployment, '-o', 'json'], what);
+        if (d === 'missing') return 0;
+        const match = d.spec?.selector?.matchLabels ?? {};
+        if (Object.keys(match).length === 0) throw new Error(`${what}: deployment ${deployment} has no matchLabels selector`);
+        const selector = Object.entries(match).map(([k, v]) => `${k}=${v}`).join(',');
+        const pods = await getJson<{ items?: Obj[] }>([...NS, 'get', 'pods', '-l', selector, '-o', 'json'], what);
+        return pods === 'missing' ? 0 : (pods.items ?? []).length;
     };
 
     const state = async (role: Role): Promise<RoleState> => {
         if (role === 'timeQualityMonitor') return monitorState();
-        const args = role === 'ntp' ? [...NS, 'get', 'deployment', 'ntp', '-o', 'json'] : [...NS, 'get', 'connector', connector(role)!, '-o', 'json'];
-        const o = await getJson<Obj>(args, `reading ${label(role)}`);
-        return o === 'missing' ? 'missing' : replicasState(o);
+        const deployment = role === 'ntp' ? 'ntp' : connector(role)!; // the operator names a Connector's Deployment after it
+        const args = role === 'ntp' ? [...NS, 'get', 'deployment', 'ntp', '-o', 'json'] : [...NS, 'get', 'connector', deployment, '-o', 'json'];
+        const what = `reading ${label(role)}`;
+        const o = await getJson<Obj>(args, what);
+        if (o === 'missing') return 'missing';
+        const s = replicasState(o);
+        return s === 'down' && (await podsLeft(deployment, what)) > 0 ? 'starting' : s;
     };
 
     const exec = (pod: string, command: string[]): string[] => [...NS, 'exec', pod, '-c', 'rabbitmq', '--', 'rabbitmqctl', ...command];
