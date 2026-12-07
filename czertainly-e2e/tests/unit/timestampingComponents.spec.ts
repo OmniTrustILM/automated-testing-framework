@@ -8,7 +8,7 @@ import * as path from 'path';
 import type { KubectlResult } from '../../utils/keyOnboarding/provision/kubectl';
 import { tierIdentity } from '../../utils/regression/tier/kind';
 import { kindProofFile, ToolRunner } from '../../utils/regression/tier/kindProof';
-import { components, OUTAGE_TIMEOUTS, Role } from '../../utils/timestamping/components';
+import { bringBack, components, OUTAGE_TIMEOUTS, restoreBudgetMs, Role } from '../../utils/timestamping/components';
 
 const ok = (stdout = ''): KubectlResult => ({ code: 0, stdout, stderr: '' });
 const fail = (stderr: string, code = 1): KubectlResult => ({ code, stdout: '', stderr });
@@ -179,4 +179,31 @@ test('docker stays the executor for TIER_KIND=local and unset; a failed docker s
 test('outage timeouts: kind waits longer than docker (the monitor switch recreates Core)', () => {
     expect(OUTAGE_TIMEOUTS.docker).toEqual({ down: 60_000, up: 180_000 });
     expect(OUTAGE_TIMEOUTS.kind).toEqual({ down: 300_000, up: 600_000 });
+});
+
+test('bringBack restores every role that is not up, even after one start throws, and names each one left down', async ({}, testInfo) => {
+    const f = kindWorld(testInfo);
+    const c = components(f.env, { kubectl: f.runner, pollMs: 1 });
+    const replicas: Record<string, number> = { 'deployment/ntp': 0, 'software-cryptography-provider': 1, 'timestamp-formatting-connector': 0 };
+    f.answer = (args) => {
+        if (args.includes('scale')) return fail('Error from server (Forbidden): ntp');
+        if (args.includes('patch')) {
+            const name = args[args.indexOf('connector') + 1];
+            if (name === 'timestamp-formatting-connector') replicas[name] = 1;
+            return ok();
+        }
+        const name = args.includes('deployment/ntp') ? 'deployment/ntp' : args[args.indexOf('connector') + 1];
+        const r = replicas[name];
+        return ok(JSON.stringify({ spec: { replicas: r }, status: { readyReplicas: r } }));
+    };
+    const left = await bringBack(c, ['ntp', 'cryptographyProvider', 'timestampFormatting'], 50);
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatch(/deployment\/ntp.*Forbidden/s);
+    expect(replicas['timestamp-formatting-connector'], 'the role after the failed one was still restored').toBe(1);
+    expect(f.calls.filter((a) => a.includes('software-cryptography-provider') && a.includes('patch')), 'an up role is left alone').toEqual([]);
+});
+
+test('restoreBudgetMs covers the up-wait of every role plus the given extra', () => {
+    expect(restoreBudgetMs('kind', 2, 300_000)).toBeGreaterThanOrEqual(2 * 600_000 + 300_000);
+    expect(restoreBudgetMs('docker', 2)).toBeGreaterThanOrEqual(2 * 180_000);
 });

@@ -1,4 +1,4 @@
-import { components, describeDisposableOnly, OUTAGE_TIMEOUTS, Role } from '../../utils/timestamping/components';
+import { bringBack, components, describeDisposableOnly, OUTAGE_TIMEOUTS, restoreBudgetMs, Role } from '../../utils/timestamping/components';
 import { timestampingConfig } from '../../utils/timestamping/config';
 import { waitFor } from '../../utils/timestamping/docker';
 import { expect, test } from '../../utils/timestamping/fixtures';
@@ -64,16 +64,12 @@ test.describe('connector outage @slow', devTests({ slow: true, disruptive: true,
     });
   }
 
-  // The next spec file must find every connector serving again, whatever happened above.
+  // The next spec file must find every connector serving again, whatever happened above. A hook gets the project timeout only
+  // (not the describe's 900 s): size it to the restores.
   test.afterAll(async () => {
+    test.setTimeout(restoreBudgetMs(parts.name, outages.length));
     if (!timestampingConfig().allowDisruption || !parts.available()) return; // no test ran, nothing was stopped
-    const leftDown: string[] = [];
-    for (const { role } of outages) {
-      if ((await parts.state(role)) === 'up') continue;
-      await parts.start(role);
-      const state = await parts.waitFor(role, 'up', waits.up);
-      if (state !== 'up') leftDown.push(`${parts.label(role)} (${state})`);
-    }
+    const leftDown = await bringBack(parts, outages.map((o) => o.role), waits.up);
     expect(leftDown, 'connectors left down after the outage rows').toEqual([]);
   });
 });

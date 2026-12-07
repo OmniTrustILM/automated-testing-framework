@@ -1,5 +1,5 @@
 import { APIRequestContext } from '@playwright/test';
-import { components, describeDisposableOnly, OUTAGE_TIMEOUTS, Role } from '../../utils/timestamping/components';
+import { bringBack, components, describeDisposableOnly, OUTAGE_TIMEOUTS, restoreBudgetMs, Role } from '../../utils/timestamping/components';
 import { timestampingConfig } from '../../utils/timestamping/config';
 import { waitFor } from '../../utils/timestamping/docker';
 import { expect, test } from '../../utils/timestamping/fixtures';
@@ -136,16 +136,12 @@ test.describe('time quality @slow', devTests({ slow: true, disruptive: true, kin
   });
 
   // Whatever happened above, the next spec file must find an environment that can issue qualified timestamps.
+  // A hook gets the project timeout only (not the describe's 900 s): size it to the restores and the qualified-issuance wait.
   test.afterAll(async ({ tsp }) => {
+    test.setTimeout(restoreBudgetMs(parts.name, outageRoles.length, requestWait));
     if (!timestampingConfig().allowDisruption || !parts.available() || readSummary().status !== 'ready') return;
     const [leading] = provisionedFamilies();
-    const leftDown: string[] = [];
-    for (const role of outageRoles) {
-      if ((await parts.state(role)) === 'up') continue;
-      await parts.start(role);
-      const state = await parts.waitFor(role, 'up', waits.up);
-      if (state !== 'up') leftDown.push(`${parts.label(role)} (${state})`);
-    }
+    const leftDown = await bringBack(parts, outageRoles, waits.up);
     expect(leftDown, 'parts of the stack left down after the time-quality rows').toEqual([]);
     const restored: TimestampOutcome = await waitFor(
       () =>

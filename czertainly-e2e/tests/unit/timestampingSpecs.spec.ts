@@ -138,6 +138,19 @@ for (const spec of specs) {
     }
 }
 
+test('an afterAll that restores components sets its own timeout first and restores through bringBack (a hook gets the project timeout only)', () => {
+    for (const file of ['50-time-quality.spec.ts', '55-connector-outage.spec.ts']) {
+        const src = fs.readFileSync(path.join(DIR, file), 'utf8');
+        const hook = src.slice(src.indexOf('test.afterAll('));
+        expect(hook, `${file}: afterAll`).not.toBe('');
+        const setAt = hook.search(/\b(?:testInfo|test)\.setTimeout\(\s*restoreBudgetMs\(/);
+        const restoreAt = hook.indexOf('bringBack(');
+        expect(setAt, `${file}: afterAll sets its timeout from restoreBudgetMs`).toBeGreaterThan(-1);
+        expect(restoreAt, `${file}: afterAll restores through bringBack`).toBeGreaterThan(setAt);
+        expect(/parts\.start\(/.test(hook), `${file}: afterAll starts roles only through bringBack`).toBe(false);
+    }
+});
+
 test('the scanner understands the shapes the specs use', () => {
     const sample = "test(`a (${x}) 'q'`, devTests(), async ({ a }) => { f(')'); /* ) */ });\ntest.skip(true, 'r');";
     const found = calls(sample, TEST_CALLS);

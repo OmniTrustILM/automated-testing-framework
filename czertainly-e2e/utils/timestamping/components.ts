@@ -32,6 +32,33 @@ export interface Components {
 /** How long a role may take to go down and to come back. On kind a monitor switch recreates Core (its API is down ~2 min). */
 export const OUTAGE_TIMEOUTS = { docker: { down: 60_000, up: 180_000 }, kind: { down: 300_000, up: 600_000 } } as const;
 
+/**
+ * The timeout an afterAll that restores `roles` needs: a hook gets the project timeout only (240 s for the timestamping block), not the
+ * describe's, so it sets this itself. Each role's up-wait plus its start call, plus `extraMs` for what the hook does after.
+ */
+export function restoreBudgetMs(executor: Components['name'], roles: number, extraMs = 0): number {
+    return roles * (OUTAGE_TIMEOUTS[executor].up + 30_000) + extraMs + 30_000;
+}
+
+/**
+ * Starts every role that is not up and waits for it, each in its own try, so one failure never stops the next restore.
+ * Returns one line per role left not up, naming the component and its state or error.
+ */
+export async function bringBack(parts: Components, roles: Role[], upMs: number): Promise<string[]> {
+    const left: string[] = [];
+    for (const role of roles) {
+        try {
+            if ((await parts.state(role)) === 'up') continue;
+            await parts.start(role);
+            const state = await parts.waitFor(role, 'up', upMs);
+            if (state !== 'up') left.push(`${parts.label(role)} (${state})`);
+        } catch (e) {
+            left.push(`${parts.label(role)} (${e instanceof Error ? e.message : String(e)})`);
+        }
+    }
+    return left;
+}
+
 export interface ComponentSeams {
     kubectl?: ToolRunner;
     pollMs?: number;
