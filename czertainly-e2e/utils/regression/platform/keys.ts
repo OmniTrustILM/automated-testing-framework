@@ -279,5 +279,3 @@ export async function liveKeysNamed(api: GuardedApi, name: string, since?: numbe
     return [...found.values()];
 }
 
-/** Why a row that destroys a key runs on a local stack only: core refuses to delete a destroyed v2 key (core#2455). */
-export const DESTROYED_KEY_STAYS = 'core#2455: a destroyed key on a v2 token cannot be deleted and would stay on the shared tier; the row runs on a local stack';

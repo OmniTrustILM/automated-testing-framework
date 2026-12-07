@@ -1,6 +1,6 @@
 /**
  * API-KEY-25, API-KEY-26 — a certificate issued for the run token key carries its public key; the PKCS#11 token matrix (ilm#431).
- * API-KEY-26 is test.fixme until the PKCS#11 token chain (a vault-backed PIN secret) exists on a tier.
+ * API-KEY-26 is parked until the PKCS#11 token chain (a vault-backed PIN secret) exists on a tier (ilm#457).
  */
 import * as crypto from 'crypto';
 import { expect, test } from '../../../fixtures/areas/ownKeys';
@@ -11,12 +11,12 @@ import { createOwnKey, getKey, itemOf, KeyChain, listCreateKeyAttributes } from 
 import { createOwnToken, createOwnTokenProfile, enableOwnTokenProfile } from '../../../utils/regression/platform/tokens';
 import { requestAttributesFrom } from '../../../utils/regression/customAttributes';
 import { sha256FingerprintOfPem } from '../../../utils/regression/pkiBuilders';
-import { apiJson } from '../../../utils/regression/apiReads';
+import { apiJson, getCertificate } from '../../../utils/regression/apiReads';
 import { ownName } from '../../../utils/regression/ledger/runState';
 import { testMeta, tags } from '../../../utils/regression/tags';
 import { API_TOKEN_MATRIX_TEST_MS, ISSUED_WAIT_MS, ISSUE_MS } from '../../../utils/regression/timeouts';
 import { waitForCertificateState } from '../../../utils/regression/wait/certificateState';
-import { connectorVersion } from '../../../utils/regression/platform/connectorApi';
+import { connectorVersion, findConnector } from '../../../utils/regression/platform/connectorApi';
 import type { JsonObject } from '../../../utils/regression/json';
 import { readAnswer, send } from '../../../utils/regression/inventory/searchApi';
 import { settings } from '../../../utils/regression/run/settings';
@@ -64,7 +64,7 @@ test.describe('Key edge rows', { tag: tags.api }, () => {
                 await waitForCertificateState(api, certificate.uuid, 'issued', ISSUED_WAIT_MS);
             });
             await test.step('The certificate is linked to the run key and carries its public key algorithm', async () => {
-                const detail = await apiJson<JsonObject>(api, 'GET', `/api/v1/certificates/${certificate.uuid}`);
+                const detail = await getCertificate(api, certificate.uuid);
                 expect(String(detail.state).toLowerCase()).toBe('issued');
                 expect((detail.key as JsonObject | undefined)?.uuid, 'the certificate is linked to the run key').toBe(c.key.uuid);
                 const keyDetail = await getKey(api, c.key.uuid);
@@ -79,16 +79,14 @@ test.describe('Key edge rows', { tag: tags.api }, () => {
         });
 
     test.fixme('a PKCS#11 token generates, signs and encrypts with the RSA and EC keys it supports',
-        testMeta({ id: 'API-KEY-26', prio: 'P1', issue: 'ilm#431', needs: 'pkcs11', bug: 'pkcs11-cryptography-provider#107', rule: ['PKCS#11 column of the algorithm matrix (RSA 3072 only on PKCS#11; SoftHSM: RSA and ECDSA only, ilm#415); the PKCS#11 provider declares STATELESS only: no import / export; pkcs11-cryptography-provider#107'] }),
+        testMeta({ id: 'API-KEY-26', prio: 'P1', issue: ['ilm#431', 'ilm#457'], needs: 'pkcs11', bug: 'pkcs11-cryptography-provider#107', parked: 'the PKCS#11 token chain (a vault-backed PIN secret) does not exist on a tier yet; ilm#457 collects the rows waiting for environment changes', rule: ['PKCS#11 column of the algorithm matrix (RSA 3072 only on PKCS#11; SoftHSM: RSA and ECDSA only, ilm#415); the PKCS#11 provider declares STATELESS only: no import / export; pkcs11-cryptography-provider#107'] }),
         async ({ api, own }, testInfo) => {
             test.setTimeout(API_TOKEN_MATRIX_TEST_MS);
-            testInfo.annotations.push({ type: 'fixme', description: 'the PKCS#11 token chain (a vault-backed PIN secret) does not exist yet — runs once it does' });
-            const rows = await apiJson<JsonObject[]>(api, 'GET', '/api/v1/connectors');
             const wanted = settings().pkcs11Connector;
-            const p11 = rows.find((r) => r.name === wanted && r.status === 'connected');
-            expect(p11, `the connected PKCS#11 cryptography connector (${wanted}) that the pkcs11 need resolved`).toBeTruthy();
-            const v = await connectorVersion(api, String(p11!.uuid));
-            const connector = { uuid: String(p11!.uuid), name: String(p11!.name), version: (v.version ?? 2) as 1 | 2 };
+            const p11 = await findConnector(api, wanted);
+            expect(p11?.status, `the connected PKCS#11 cryptography connector (${wanted}) that the pkcs11 need resolved`).toBe('connected');
+            const v = await connectorVersion(api, p11!.uuid);
+            const connector = { uuid: p11!.uuid, name: p11!.name, version: (v.version ?? 2) as 1 | 2 };
             const token = await createOwnToken(api, own.spec, 'p11', { connector });
             const profile = await createOwnTokenProfile(api, own.spec, 'p11tp', { token });
             await enableOwnTokenProfile(api, token, profile);
@@ -97,7 +95,7 @@ test.describe('Key edge rows', { tag: tags.api }, () => {
             expect(offered).toEqual(expect.arrayContaining(['RSA', 'ECDSA']));
             expect(offered).not.toContain('FALCON');
             expect(offered, 'SoftHSM reports no ML-DSA').not.toContain('ML-DSA');
-            test.fail(true, 'pkcs11-cryptography-provider#107: SoftHSM refuses OAEP with SHA-2');
+            const oaepRefused: string[] = [];
             for (const family of ['rsa-2048', 'rsa-3072', 'rsa-4096', 'ec-p256', 'ec-p384', 'ec-p521'] as Family[]) {
                 await test.step(FAMILIES[family].label, async () => {
                     const key = await createOwnKey(api, own.spec, `p11-${family}`, { chain, family, enabled: true });
@@ -120,7 +118,7 @@ test.describe('Key edge rows', { tag: tags.api }, () => {
                         const d = await cipherWithItem(api, priv, 'decrypt', cipherOutputOf(await e.json())!, attrs(pkcs1));
                         expect(cipherOutputOf(await d.json()), `${family}: decrypt returns the plain data`).toBe(data);
                         const oe = await cipherWithItem(api, pub, 'encrypt', data, attrs(oaep));
-                        expect(oe.status(), 'OAEP-SHA-256 round trip').toBe(200);
+                        if (oe.status() !== 200) oaepRefused.push(family);
                     }
                 });
             }
@@ -128,5 +126,7 @@ test.describe('Key edge rows', { tag: tags.api }, () => {
                 const p = await readAnswer(api, `/api/v1/tokens/${token.uuid}/tokenProfiles/${profile.uuid}/keys/keyPair/import/attributes`);
                 expect(p.status, p.text.slice(0, 300)).toBeGreaterThanOrEqual(400);
             });
+            test.fail(true, 'pkcs11-cryptography-provider#107: SoftHSM refuses OAEP with SHA-2');
+            expect(oaepRefused, 'OAEP-SHA-256 round trip on every RSA family').toEqual([]);
         });
 });

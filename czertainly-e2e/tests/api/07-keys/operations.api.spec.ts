@@ -141,9 +141,19 @@ test.describe('Key operations', { tag: tags.api }, () => {
             const b = await ownKeys.make('k14b', { chain: c, family: 'ec-p256', enabled: true });
             const data = randomData();
             const variant = signVariants('ec-p256')[0];
-            const sig = signatureAttributesFor(await listSignAttributes(api, itemRef(c, 'private', a)), variant)!;
+            const offeredSig = signatureAttributesFor(await listSignAttributes(api, itemRef(c, 'private', a)), variant);
+            expect(offeredSig, 'the sign selection is offered').toBeDefined();
+            const sig = offeredSig ?? [];
             const sA = await signWithItem(api, itemRef(c, 'private', a), data, sig);
-            const signatureA = signatureOf(await sA.json())!;
+            expect(sA.status(), await sA.text()).toBe(200);
+            const signedA = signatureOf(await sA.json());
+            expect(signedA, 'the sign answer carries a signature').toBeDefined();
+            const signatureA = signedA ?? '';
+            await test.step('Positive control: the signature verifies with its own key', async () => {
+                const own = await verifyWithItem(api, itemRef(c, 'public', a), data, signatureA, sig);
+                expect(own.status()).toBe(200);
+                expect(verificationOf(await own.json())).toBe(true);
+            });
             await test.step('Tampered data → false; a signature of another key → false (both 200)', async () => {
                 const t = await verifyWithItem(api, itemRef(c, 'public', a), tampered(data), signatureA, sig);
                 expect(t.status()).toBe(200);

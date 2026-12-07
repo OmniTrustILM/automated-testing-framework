@@ -54,8 +54,9 @@ test.describe('Key creation', { tag: tags.api }, () => {
         async ({ api, ownKeys }) => {
             test.setTimeout(API_SHORT_TEST_MS);
             const c = await ownKeys.chain();
-            test.fail(true, 'software-cryptography-provider#50: the create-key algorithm list offers Unknown / deprecated entries');
             const offered = offeredAlgorithms(await listCreateKeyAttributes(api, c.token, c.tokenProfile));
+            expect(offered.length, 'the create form offers algorithms').toBeGreaterThan(0);
+            test.fail(true, 'software-cryptography-provider#50: the create-key algorithm list offers Unknown / deprecated entries');
             expect(algorithmListProblems(c.provider, offered).neverOffered, 'entries that must never be offered').toEqual([]);
         });
 
@@ -177,6 +178,7 @@ test.describe('Key creation', { tag: tags.api }, () => {
             const p = await send(api, 'POST', url, { data: body });
             ownKeys.record({ status: p.status, uuid: (p.json as JsonObject)?.uuid, text: p.text }, { name, note: 'AES create accepted (observation)', parents: { token: c.token.uuid, tokenProfile: c.tokenProfile.uuid }, track: true });
             testInfo.annotations.push({ type: 'refusal', description: `AES create: ${p.status} ${p.text.slice(0, 120)}` });
+            expect([502, 400, 422], p.text.slice(0, 300)).toContain(p.status);
             test.fail(true, 'software-cryptography-provider#147: an algorithm the connector cannot create answers 502 (connector 500) instead of a 4xx');
             expect([400, 422], p.text.slice(0, 300)).toContain(p.status);
             expect(await liveKeysNamed(api, name), `no key named ${name} was left behind`).toEqual([]);

@@ -1,15 +1,15 @@
 /**
  * API-KEY-17, 18, 19, 20 — enable / disable, compromise and destroy of an own key, and the operations each state refuses (ilm#431).
- * The rows that destroy a key run on a local stack only (DESTROYED_KEY_STAYS, core#2455).
+ * The rows that destroy a key run on a proven local stack only (core#2455).
  */
 import * as crypto from 'crypto';
 import { expect, test } from '../../../fixtures/areas/ownKeys';
 import { signVariants } from '../../../utils/regression/platform/cryptoAlgorithmCases';
 import { expect422Messages } from '../../../utils/regression/errorContract';
 import { cipherWithItem, itemRef, listSignAttributes, signatureAttributesFor, signWithItem, verifyWithItem } from '../../../utils/regression/platform/keyOperations';
-import { compromiseOwnKey, DESTROYED_KEY_STAYS, destroyOwnKey, disableOwnKey, enableOwnKey, eventsOf, getKey, itemOf, KeyChain, KeyDetail, keyItemHistory, updateOwnKeyItemUsages } from '../../../utils/regression/platform/keys';
+import { compromiseOwnKey, destroyOwnKey, disableOwnKey, enableOwnKey, eventsOf, getKey, itemOf, KeyChain, KeyDetail, keyItemHistory, updateOwnKeyItemUsages } from '../../../utils/regression/platform/keys';
 import { testMeta, tags } from '../../../utils/regression/tags';
-import { isLocalTier } from '../../../utils/regression/tier/kind';
+import { describeLocalOnly } from '../../../utils/regression/tier/localProof';
 import type { JsonObject } from '../../../utils/regression/json';
 import type { GuardedApi } from '../../../utils/regression/guard/types';
 import type { KeyRef } from '../../../utils/regression/ledger/ledger';
@@ -113,109 +113,113 @@ test.describe('Key lifecycle', { tag: tags.api }, () => {
             await expectAllOperationsRefused(api, c, key);
         });
 
-    test('only a compromised key can be destroyed, and only once',
-        testMeta({
-            id: 'API-KEY-19', row: 'state', prio: 'P1', issue: 'ilm#431',
-            rule: [
-                'destroy from PRE_ACTIVE / DEACTIVATED / COMPROMISED only; aggregate 422 CryptographicKeyServiceImpl; DESTROY "Key destroyed." CryptographicKeyWriter; COMPROMISED → DESTROYED_COMPROMISED',
-                'core CryptographicKeyDtoMapper: an item without key data answers the PROVIDER_MANAGED_KEY_DATA text, never material',
-            ],
-        }),
-        async ({ api, ownKeys }) => {
-            test.skip(!isLocalTier(), DESTROYED_KEY_STAYS);
-            test.setTimeout(API_STANDARD_TEST_MS);
-            const c = await ownKeys.chain();
-            const key = await ownKeys.make('k19', { chain: c, family: 'rsa-2048', enabled: true });
-            await test.step('destroy on ACTIVE → 422, the key unchanged', async () => {
-                const res = await destroyOwnKey(api, key);
-                const text = await res.text();
-                expect(res.status(), text.slice(0, 300)).toBe(422);
-                expect(expect422Messages(text).join(' ')).toContain(DESTROY_AGGREGATE);
-                const detail = await getKey(api, key.uuid);
-                expect(itemStates(detail)).toEqual(['active', 'active']);
-                expect(detail.items!.every((i) => i.enabled === true)).toBe(true);
+    test.describe('rows that destroy a key (core#2455: a destroyed key on a v2 token cannot be deleted)', () => {
+        describeLocalOnly(test);
+
+        test('only a compromised key can be destroyed, and only once',
+            testMeta({
+                id: 'API-KEY-19', row: 'state', prio: 'P1', issue: 'ilm#431', local: true,
+                rule: [
+                    'destroy from PRE_ACTIVE / DEACTIVATED / COMPROMISED only; aggregate 422 CryptographicKeyServiceImpl; DESTROY "Key destroyed." CryptographicKeyWriter; COMPROMISED → DESTROYED_COMPROMISED',
+                    'core CryptographicKeyDtoMapper: an item without key data answers the PROVIDER_MANAGED_KEY_DATA text, never material',
+                ],
+            }),
+            async ({ api, ownKeys }) => {
+                test.setTimeout(API_STANDARD_TEST_MS);
+                const c = await ownKeys.chain();
+                const key = await ownKeys.make('k19', { chain: c, family: 'rsa-2048', enabled: true });
+                await test.step('destroy on ACTIVE → 422, the key unchanged', async () => {
+                    const res = await destroyOwnKey(api, key);
+                    const text = await res.text();
+                    expect(res.status(), text.slice(0, 300)).toBe(422);
+                    expect(expect422Messages(text).join(' ')).toContain(DESTROY_AGGREGATE);
+                    const detail = await getKey(api, key.uuid);
+                    expect(itemStates(detail)).toEqual(['active', 'active']);
+                    expect(detail.items!.every((i) => i.enabled === true)).toBe(true);
+                });
+                await test.step('compromise, then destroy → DESTROYED_COMPROMISED; history DESTROY "Key destroyed."', async () => {
+                    expect((await compromiseOwnKey(api, key)).status()).toBeLessThan(300);
+                    const res = await destroyOwnKey(api, key);
+                    expect(res.status(), await res.text()).toBeLessThan(300);
+                    const detail = await getKey(api, key.uuid);
+                    expect(itemStates(detail)).toEqual(['destroyedcompromised', 'destroyedcompromised']);
+                    for (const item of detail.items as JsonObject[]) {
+                        const ev = eventsOf(await keyItemHistory(api, key.uuid, String(item.uuid)), 'DESTROY', 'SUCCESS');
+                        expect(ev.length, 'a DESTROY event per item').toBeGreaterThanOrEqual(1);
+                        expect(String(ev[0].message), 'destroy history message').toBe('Key destroyed.');
+                        expect([null, '', PROVIDER_MANAGED_KEY_DATA], 'key data cleared').toContain(item.keyData ?? null);
+                    }
+                });
+                await test.step('destroy again → 422 invalid-state text', async () => {
+                    const res = await destroyOwnKey(api, key);
+                    const text = await res.text();
+                    expect(res.status(), text.slice(0, 300)).toBe(422);
+                    expect(expect422Messages(text).join(' ')).toContain(DESTROY_AGGREGATE);
+                });
             });
-            await test.step('compromise, then destroy → DESTROYED_COMPROMISED; history DESTROY "Key destroyed."', async () => {
+
+        test('a destroyed key refuses to sign and records a failed sign event',
+            testMeta({ id: 'API-KEY-19', row: 'ops', prio: 'P1', issue: 'ilm#431', local: true, rule: ['the SIGN state refusal is recorded FAILED: requireActive runs inside the recorded lambda of the operation service'] }),
+            async ({ api, ownKeys }) => {
+                test.setTimeout(API_STANDARD_TEST_MS);
+                const c = await ownKeys.chain();
+                const key = await ownKeys.make('k19o', { chain: c, family: 'rsa-2048', enabled: true });
                 expect((await compromiseOwnKey(api, key)).status()).toBeLessThan(300);
-                const res = await destroyOwnKey(api, key);
-                expect(res.status(), await res.text()).toBeLessThan(300);
+                expect((await destroyOwnKey(api, key)).status()).toBeLessThan(300);
+                const priv = itemRef(c, 'private', key);
+                const res = await signWithItem(api, priv, crypto.randomBytes(64).toString('base64'), []);
+                expect(res.status()).toBe(422);
+                expect(expect422Messages(await res.text()).join(' ')).toContain('Key needs to be Active and enabled.');
+                expect(eventsOf(await keyItemHistory(api, key.uuid, priv.itemUuid), 'SIGN', 'FAILED').length).toBeGreaterThanOrEqual(1);
+            });
+
+        test('enabling a destroyed key is refused and its state stays terminal',
+            testMeta({
+                id: 'API-KEY-20', row: 'state', prio: 'P1', issue: 'ilm#431', local: true,
+                rule: [
+                    'core#420 AC ("Changing key state should respect key state model … same is valid for enable/disable operation on whole key"): a DESTROYED_COMPROMISED item has no legal transition, so enable must be refused',
+                    'today the conditional UPDATE has no state guard — a destroyed key is re-enabled; suspected product defect, not yet confirmed or filed',
+                ],
+            }),
+            async ({ api, ownKeys }, testInfo) => {
+                test.setTimeout(API_STANDARD_TEST_MS);
+                const c = await ownKeys.chain();
+                const key = await ownKeys.make('k20', { chain: c, family: 'rsa-2048', enabled: true });
+                expect((await compromiseOwnKey(api, key)).status()).toBeLessThan(300);
+                expect((await destroyOwnKey(api, key)).status()).toBeLessThan(300);
+                const disabled = await api.patch(`/api/v1/keys/${key.uuid}/disable`);
+                testInfo.annotations.push({ type: 'observation', description: `disable on a destroyed key answered ${disabled.status()}` });
+                expect(disabled.status()).toBeLessThan(500);
+                test.fail(true, 'PATCH /v1/keys/{uuid}/enable re-enables a destroyed key instead of refusing it');
+                const res = await api.patch(`/api/v1/keys/${key.uuid}/enable`);
+                testInfo.annotations.push({ type: 'suspected-defect', description: `enable on a destroyed key answered ${res.status()}` });
+                expect(res.status(), 'enable of a destroyed key is refused').toBeGreaterThanOrEqual(400);
+                expect(res.status()).toBeLessThan(500);
                 const detail = await getKey(api, key.uuid);
                 expect(itemStates(detail)).toEqual(['destroyedcompromised', 'destroyedcompromised']);
-                for (const item of detail.items as JsonObject[]) {
-                    const ev = eventsOf(await keyItemHistory(api, key.uuid, String(item.uuid)), 'DESTROY', 'SUCCESS');
-                    expect(ev.length, 'a DESTROY event per item').toBeGreaterThanOrEqual(1);
-                    expect(String(ev[0].message), 'destroy history message').toBe('Key destroyed.');
-                    expect([null, '', PROVIDER_MANAGED_KEY_DATA], 'key data cleared').toContain(item.keyData ?? null);
-                }
+                expect(detail.items!.every((i) => i.enabled === false), 'the destroyed items stay disabled').toBe(true);
             });
-            await test.step('destroy again → 422 invalid-state text', async () => {
-                const res = await destroyOwnKey(api, key);
-                const text = await res.text();
-                expect(res.status(), text.slice(0, 300)).toBe(422);
-                expect(expect422Messages(text).join(' ')).toContain(DESTROY_AGGREGATE);
+
+        test('compromised and destroyed keys refuse every operation, even after enable',
+            testMeta({ id: 'API-KEY-20', row: 'ops', prio: 'P1', issue: 'ilm#431', local: true, rule: ['state × operation decision table of the key lifecycle'] }),
+            async ({ api, ownKeys }, testInfo) => {
+                test.setTimeout(API_VARIANTS_TEST_MS);
+                const c = await ownKeys.chain();
+                const key = await ownKeys.make('k20o', { chain: c, family: 'rsa-2048', enabled: true });
+                expect((await compromiseOwnKey(api, key)).status()).toBeLessThan(300);
+                await expectAllOperationsRefused(api, c, key);
+                expect((await destroyOwnKey(api, key)).status()).toBeLessThan(300);
+                await expectAllOperationsRefused(api, c, key);
+                const enabled = await api.patch(`/api/v1/keys/${key.uuid}/enable`);
+                testInfo.annotations.push({ type: 'suspected-defect', description: `enable on a destroyed key answered ${enabled.status()}` });
+                expect(enabled.status()).toBeLessThan(500);
+                // The per-item usage update has no state check either (observation); the key still cannot operate.
+                const usage = await updateOwnKeyItemUsages(api, itemRef(c, 'private', key).itemUuid, ['sign', 'decrypt']);
+                testInfo.annotations.push({ type: 'observation', description: `usage update on a destroyed item answered ${usage.status()}` });
+                expect(usage.status()).toBeLessThan(500);
+                await expectAllOperationsRefused(api, c, key);
             });
-        });
-
-    test('a destroyed key refuses to sign and records a failed sign event',
-        testMeta({ id: 'API-KEY-19', row: 'ops', prio: 'P1', issue: 'ilm#431', rule: ['the SIGN state refusal is recorded FAILED: requireActive runs inside the recorded lambda of the operation service'] }),
-        async ({ api, ownKeys }) => {
-            test.skip(!isLocalTier(), DESTROYED_KEY_STAYS);
-            test.setTimeout(API_STANDARD_TEST_MS);
-            const c = await ownKeys.chain();
-            const key = await ownKeys.make('k19o', { chain: c, family: 'rsa-2048', enabled: true });
-            await compromiseOwnKey(api, key);
-            await destroyOwnKey(api, key);
-            const priv = itemRef(c, 'private', key);
-            const res = await signWithItem(api, priv, crypto.randomBytes(64).toString('base64'), []);
-            expect(res.status()).toBe(422);
-            expect(expect422Messages(await res.text()).join(' ')).toContain('Key needs to be Active and enabled.');
-            expect(eventsOf(await keyItemHistory(api, key.uuid, priv.itemUuid), 'SIGN', 'FAILED').length).toBeGreaterThanOrEqual(1);
-        });
-
-    test('enabling a destroyed key is refused and its state stays terminal',
-        testMeta({
-            id: 'API-KEY-20', row: 'state', prio: 'P1', issue: 'ilm#431',
-            rule: [
-                'core#420 AC ("Changing key state should respect key state model … same is valid for enable/disable operation on whole key"): a DESTROYED_COMPROMISED item has no legal transition, so enable must be refused',
-                'today the conditional UPDATE has no state guard — a destroyed key is re-enabled; suspected product defect, not yet confirmed or filed',
-            ],
-        }),
-        async ({ api, ownKeys }, testInfo) => {
-            test.setTimeout(API_STANDARD_TEST_MS);
-            test.skip(!isLocalTier(), DESTROYED_KEY_STAYS);
-            const c = await ownKeys.chain();
-            const key = await ownKeys.make('k20', { chain: c, family: 'rsa-2048', enabled: true });
-            expect((await compromiseOwnKey(api, key)).status()).toBeLessThan(300);
-            expect((await destroyOwnKey(api, key)).status()).toBeLessThan(300);
-            await disableOwnKey(api, key);
-            test.fail(true, 'PATCH /v1/keys/{uuid}/enable re-enables a DESTROYED_COMPROMISED key (no state guard; core#420 acceptance criteria)');
-            const res = await api.patch(`/api/v1/keys/${key.uuid}/enable`);
-            testInfo.annotations.push({ type: 'suspected-defect', description: `enable on a destroyed key answered ${res.status()}` });
-            expect(res.status(), 'enable of a destroyed key is refused').toBeGreaterThanOrEqual(400);
-            expect(res.status()).toBeLessThan(500);
-            const detail = await getKey(api, key.uuid);
-            expect(itemStates(detail)).toEqual(['destroyedcompromised', 'destroyedcompromised']);
-            expect(detail.items!.every((i) => i.enabled === false), 'the destroyed items stay disabled').toBe(true);
-        });
-
-    test('compromised and destroyed keys refuse every operation, even after enable',
-        testMeta({ id: 'API-KEY-20', row: 'ops', prio: 'P1', issue: 'ilm#431', rule: ['state × operation decision table of the key lifecycle'] }),
-        async ({ api, ownKeys }, testInfo) => {
-            test.skip(!isLocalTier(), DESTROYED_KEY_STAYS);
-            test.setTimeout(API_VARIANTS_TEST_MS);
-            const c = await ownKeys.chain();
-            const key = await ownKeys.make('k20o', { chain: c, family: 'rsa-2048', enabled: true });
-            await compromiseOwnKey(api, key);
-            await expectAllOperationsRefused(api, c, key);
-            await destroyOwnKey(api, key);
-            await expectAllOperationsRefused(api, c, key);
-            await enableOwnKey(api, key);
-            // The per-item usage update has no state check either (observation); the key still cannot operate.
-            const usage = await updateOwnKeyItemUsages(api, itemRef(c, 'private', key).itemUuid, ['sign', 'decrypt']);
-            testInfo.annotations.push({ type: 'observation', description: `usage update on a destroyed item answered ${usage.status()}` });
-            expect(usage.status()).toBeLessThan(500);
-            await expectAllOperationsRefused(api, c, key);
-        });
+    });
 });
 
 /** Every operation on both items answers 422 "Key needs to be Active and enabled." (a destroyed or compromised key). */
