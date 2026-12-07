@@ -12,7 +12,7 @@ import { getCertificate, pollCertificateByFingerprint, serverCreatedAfter, type 
 import { requiredCustomAttributes } from '../../../utils/regression/customAttributes';
 import { readLedger, recordDerived } from '../../../utils/regression/ledger/ledger';
 import { checkOwnership } from '../../../utils/regression/ledger/ownership';
-import { runName } from '../../../utils/regression/ledger/runState';
+import { runId, runName } from '../../../utils/regression/ledger/runState';
 import { tierIdentity } from '../../../utils/regression/tier/kind';
 import { testMeta, tags } from '../../../utils/regression/tags';
 import type { GuardedApi } from '../../../utils/regression/guard/types';
@@ -46,12 +46,12 @@ const CASES: KeyCase[] = [
 ];
 
 /** The ledger line of this tier where this spec uploaded the fixture `uuid` before (an earlier run or attempt) and nobody deleted it. */
-function earlierUploadLine(uuid: string) {
+function earlierUploadLine(uuid: string, name: string) {
     const tier = tierIdentity();
     if (!tier) return undefined;
     const lines = readLedger().filter((l) => l.type === 'certificates' && l.uuid === uuid && l.tier === tier);
     if (lines.some((l) => l.event === 'deleted')) return undefined;
-    return lines.find((l) => l.event === 'created' && l.derived && l.runId);
+    return lines.find((l) => l.event === 'created' && l.derived && l.runId && l.name === name);
 }
 
 /** Uploads one fixture; a 201 is recorded at once (before any assertion) with its keys, bound by the server time read before it. */
@@ -71,9 +71,11 @@ async function uploadFixture(api: GuardedApi, own: OwnObjects, file: string): Pr
     if (answer.status === 409) {
         // Already on the tier: an earlier upload in this tier's ledger (also a retry) is read only; anything else fails below.
         const existing = await pollCertificateByFingerprint(api, certificateFingerprint(pem.toString('utf8')), 10_000);
-        const older = existing?.uuid ? earlierUploadLine(String(existing.uuid)) : undefined;
+        const older = existing?.uuid ? earlierUploadLine(String(existing.uuid), `fixture ${file}`) : undefined;
         if (older) {
             test.info().annotations.push({ type: 'earlier upload', description: `${file} is on the tier from an earlier upload (ledger line ${older.at}, run ${older.runId}); its detail is checked read-only` });
+            // A retry in this run: the first attempt may have failed before it recorded the keys.
+            if (older.runId === runId()) await own.derivedKey(String(existing!.uuid), older.createdAfter);
             const detail = await getCertificate(api, String(existing!.uuid));
             expect(detail.fingerprint, 'the existing certificate').toBe(certificateFingerprint(pem.toString('utf8')));
             return detail;
