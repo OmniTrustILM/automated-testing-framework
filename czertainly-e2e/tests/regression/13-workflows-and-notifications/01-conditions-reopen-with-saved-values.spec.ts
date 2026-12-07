@@ -184,24 +184,25 @@ test.describe('Conditions built in the form and reopened', { tag: tags.regressio
         async ({ signedIn: page, api, own }) => {
             test.setTimeout(ISSUE_MS);
             const workflow = new WorkflowPage(page);
-            const labels = await test.step('Open Create Condition and read the metadata fields the tier offers for certificates', async () => {
+            const offered = await test.step('Open Create Condition and read the metadata fields the tier offers for certificates', async () => {
                 await workflow.openCreateDialog('condition');
                 await chooseOption(page, workflow.conditionTypeSelect, { value: 'checkField' });
                 await chooseOption(page, workflow.conditionResourceSelect, { value: 'certificates' });
                 await workflow.waitForConditionCatalogue();
-                return workflow.conditionFieldLabels({ value: 'meta' });
+                return workflow.conditionFieldIdentifiers({ value: 'meta' });
             });
-            // The need found a text metadata field with Equals in the catalogue; the condition form must offer it by its label.
-            const textLabels = fieldsOf(await readCatalogue(api), 'meta').filter(takesTextEquals).map((f) => f.fieldLabel);
-            const field = labels.find((l) => textLabels.includes(l));
-            expect(field, `the Create Condition form offers a text metadata field the catalogue lists (form: ${JSON.stringify(labels)}, text fields: ${JSON.stringify(textLabels)})`).toBeDefined();
+            // The need found a text metadata field with Equals in the catalogue; the form must offer it. Matched by identifier: the form
+            // relabels fields whose labels repeat.
+            const textFields = fieldsOf(await readCatalogue(api), 'meta').filter(takesTextEquals);
+            const field = textFields.find((f) => offered.includes(f.fieldIdentifier));
+            expect(field, `the Create Condition form offers a text metadata field the catalogue lists (form: ${JSON.stringify(offered)}, text fields: ${JSON.stringify(textFields.map((f) => f.fieldIdentifier))})`).toBeDefined();
             await workflow.cancelCreate('condition');
 
             // Build the condition through the shared flow (it opens the list again) with that field and a text value.
             const name = ownName('wf01f-cond');
             const note = 'built in the UI form (row f, metadata)';
             const ref = await test.step('Create Condition: a text metadata field equals a text', async () => {
-                const answer = await submitRecordingByNameOnFailure({ type: 'conditions', name, spec: own.spec, note, lookup: lookupInList(api, kindPath('conditions')) }, () => workflow.createCondition({ name, description: 'REG-WFL-01 row f', resource: 'certificates', items: [{ source: { value: 'meta' }, field: field!, condition: { value: 'EQUALS' }, text: 'qa-regression' }] }));
+                const answer = await submitRecordingByNameOnFailure({ type: 'conditions', name, spec: own.spec, note, lookup: lookupInList(api, kindPath('conditions')) }, () => workflow.createCondition({ name, description: 'REG-WFL-01 row f', resource: 'certificates', items: [{ source: { value: 'meta' }, field: { value: field!.fieldIdentifier }, condition: { value: 'EQUALS' }, text: 'qa-regression' }] }));
                 // the ledger line comes from the form's answer, before the redirect is waited for
                 const recorded = own.record('conditions', answer, { name, note });
                 await workflow.waitForDetailRoute('condition');
@@ -216,7 +217,7 @@ test.describe('Conditions built in the form and reopened', { tag: tags.regressio
 
             await test.step('The reopened detail page shows the item as entered', async () => {
                 await workflow.goToDetail('condition', ref.uuid);
-                await workflow.assertConditionItemBadge({ source: 'Metadata', field: labels[0].replace(/ \(.*\)$/, ''), condition: 'equals', value: 'qa-regression' });
+                await workflow.assertConditionItemBadge({ source: 'Metadata', field: field!.fieldLabel, condition: 'equals', value: 'qa-regression' });
             });
         });
 });

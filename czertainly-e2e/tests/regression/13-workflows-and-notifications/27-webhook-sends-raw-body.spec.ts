@@ -32,18 +32,19 @@ test.describe('Webhook raw body, headers, no signature', { tag: tags.regression 
             const connector = (await findNotificationConnector(api, 'WEBHOOK'))!;
             const receiver = await WebhookReceiver.start();
             try {
-                const marker = ownName('wf27');
-                const instance = await createOwnInstance(api, own.spec, 'wf27-inst', { connector, attributes: webhookAttributes(await instanceDefinitions(api, connector), { url: receiver.url(marker), contentType: 'RAW_JSON' }) });
-                const profile = await createOwnProfile(api, own.spec, 'wf27-prof', { recipientType: 'default', instance });
-
+                const definitions = await instanceDefinitions(api, connector);
                 const deliveries = [];
                 for (const n of [1, 2]) {
+                    // each certificate has its own URL marker, so a repeated request of the first never stands in for the second
+                    const marker = ownName(`wf27-${n}`);
+                    const instance = await createOwnInstance(api, own.spec, `wf27-inst-${n}`, { connector, attributes: webhookAttributes(definitions, { url: receiver.url(marker), contentType: 'RAW_JSON' }) });
+                    const profile = await createOwnProfile(api, own.spec, `wf27-prof-${n}`, { recipientType: 'default', instance });
                     const rig = await buildRig(api, own.spec, `wf27-${n}`);
                     const armed = await armGroup(api, own.spec, rig, `wf27-${n}`, [profile]);
                     test.skip((await revokeAndValidate(api, rig)).blind, BLIND_REVOKE_SKIP);
                     const row = await firedRow(api, rig, armed);
                     expect({ matched: row.conditionsMatched, records: row.records.map((x) => x.message) }, `delivery ${n}: matched, no failure record`).toEqual({ matched: true, records: [] });
-                    deliveries.push((await receiver.waitForRequests(marker, n, DELIVERY_WAIT_MS))[n - 1]);
+                    deliveries.push((await receiver.waitForRequests(marker, 1, DELIVERY_WAIT_MS))[0]);
                 }
 
                 const nonces = new Set<string>();

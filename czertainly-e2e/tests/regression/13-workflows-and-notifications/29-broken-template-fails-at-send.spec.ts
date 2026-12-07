@@ -11,7 +11,7 @@ import { createOwnProfile } from '../../../utils/regression/events/notificationP
 import { emailAttributes, reservedSender, webhookAttributes } from '../../../utils/regression/events/notificationAttributes';
 import { findNotificationConnector, instanceDefinitions } from '../../../utils/regression/events/notificationConnector';
 import { describeLocalOnly } from '../../../utils/regression/tier/localProof';
-import { assertHeldFor } from '../../../utils/regression/events/eventHistory';
+import { assertHeldFor, readObjectHistory } from '../../../utils/regression/events/eventHistory';
 import { testMeta, tags } from '../../../utils/regression/tags';
 import { ABSENCE_READ_EVERY_MS, ABSENCE_WINDOW_MS, EVENT_DELIVERY_MS, TRIGGER_EFFECT_WAIT_MS } from '../../../utils/regression/timeouts';
 import { ownName } from '../../../utils/regression/ledger/runState';
@@ -49,12 +49,14 @@ test.describe('Template broken at send', { tag: tags.regression }, () => {
                 expect(addressOf('wf29-owner'), 'the owner has an address, so only the template can fail').toBe(rig.ownerEmail);
                 const armed = await armGroup(api, own.spec, rig, 'wf29', profiles);
                 test.skip((await revokeAndValidate(api, rig)).blind, BLIND_REVOKE_SKIP);
-                await firedRow(api, rig, armed); // waits for the finished firing and the trigger row, so each re-read below is quick
+                await firedRow(api, rig, armed); // waits for the finished firing and the trigger row; below the row is re-read until its records are complete
 
                 await test.step('The trigger row: matched, actions NOT performed, Notification sent No, a WARN validation record per profile', async () => {
                     // the row can be read before every profile's record is written, so the row is read again until all of them are there
                     await expect(async () => {
-                        const row = await firedRow(api, rig, armed);
+                        const row = (await readObjectHistory(api, 'certificates', rig.cert.uuid)).rows.find((r) => r.trigger.name === armed.triggerName);
+                        expect(row, 'the trigger row is still there').toBeDefined();
+                        if (!row) return;
                         expect(row.conditionsMatched, 'the trigger matched').toBe(true);
                         expect(row.actionsPerformed, 'a failure record sets actionsPerformed false').toBe(false);
                         expect(row.notificationsSent, 'Notification sent reads No').toBe(false);

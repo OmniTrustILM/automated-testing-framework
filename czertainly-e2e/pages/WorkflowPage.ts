@@ -198,10 +198,10 @@ export class WorkflowPage {
     }
 
     /** The labels the Field select offers for a source; an empty list when the source has no field. */
-    async conditionFieldLabels(source: OptionChoice): Promise<string[]> {
+    async conditionFieldIdentifiers(source: OptionChoice): Promise<string[]> {
         await chooseOption(this.page, this.itemSourceSelect, source);
         if (!(await this.itemFieldSelect.trigger.isEnabled())) return [];
-        return readSelectOptions(this.page, this.itemFieldSelect);
+        return readSelectOptions(this.page, this.itemFieldSelect, { as: 'value' });
     }
 
     /** The three selects, the value, Add; the badge appears. A list value select that stays open (multi) is closed with Escape. */

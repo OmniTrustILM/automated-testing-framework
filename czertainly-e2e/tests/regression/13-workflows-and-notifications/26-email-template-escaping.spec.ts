@@ -70,11 +70,11 @@ test.describe('E-mail template escaping', { tag: tags.regression }, () => {
                         expect(esc, 'the ESC message').toBeTruthy();
                         expect(raw, 'the RAW message').toBeTruthy();
                         const v = raw.subject.slice('RAW '.length); // the subject is NOT escaped: it shows the value as rendered
-                        // v is read from the message itself, so it is first tied to the upload: the DN holds the CN, at most with DN escapes
-                        expect(v.replace(/\\(.)/g, '$1'), 'the subject DN carries the uploaded CN').toContain(`${plain} ${value}`);
+                        // v is read from the message itself, so it is first tied to the upload: core writes the CN into the DN unescaped
+                        expect(v, 'the subject DN carries the uploaded CN').toContain(`${plain} ${value}`);
                         expect(esc.subject, 'the subject carries the same unescaped value in both messages').toBe(`ESC ${v}`);
                         expect(esc.html, 'the content has the value HTML-escaped').toContain(escapeHtml(v));
-                        if (/[<>&"']/.test(value)) expect(esc.html, 'a value holding markup never becomes live markup').not.toContain(v.includes('<') ? '<b' : v);
+                        if (/[<>&"']/.test(value)) expect(esc.html, 'a value holding markup never becomes live markup').not.toContain(v);
                         expect(raw.html, '?no_esc shows the value as is').toContain(v);
                     });
                 }
