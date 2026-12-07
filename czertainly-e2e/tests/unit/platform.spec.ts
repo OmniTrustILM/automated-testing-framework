@@ -141,6 +141,8 @@ test('the v2 split selection: RSA scheme + digest, ECDSA digest, a post-quantum 
     expect((signatureAttributesFor(sign, { family: 'rsa-2048', scheme: 'PKCS1-v1_5', digest: 'SHA-256', label: '' }) ?? []).map((a) => (a.content as Array<{ data: string }>)[0].data)).toEqual(['PKCS1-v1_5', 'SHA-256']);
     expect(signatureAttributesFor([sign[1]], { family: 'ec-p256', digest: 'SHA-256', label: '' })?.map((a) => a.name)).toEqual(['data_sigDigest']);
     expect(signatureAttributesFor(sign, { family: 'ec-p384', digest: 'SHA-384', label: '' }), 'a digest the list does not offer').toBeUndefined();
+    const nullType = [{ ...sign[0], content: [{ contentType: null, reference: 'PSS', data: 'PSS' }] }, sign[1]] as unknown as typeof sign;
+    expect((signatureAttributesFor(nullType, { family: 'rsa-2048', scheme: 'PSS', digest: 'SHA-512', label: '' })?.[0].content as JsonObject[])[0].contentType, 'a null option contentType falls back to the definition').toBe('string');
     expect(signatureAttributesFor([{ name: 'signatureAlgorithm', uuid: 'a', content: [{ reference: 'ML-DSA-65', data: 'ML-DSA-65' }] }], { family: 'ml-dsa-65', label: '' })?.[0].name).toBe('signatureAlgorithm');
     expect(namesForbiddenDigest(sign.flatMap((d) => d.content))).toEqual([]);
     const enc = [

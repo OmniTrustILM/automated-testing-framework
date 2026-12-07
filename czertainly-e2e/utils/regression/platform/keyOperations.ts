@@ -40,7 +40,7 @@ export const listEncryptAttributes = (api: APIRequestContext, item: ItemRef): Pr
 const requestAttributesOf = (picks: Selected[]): JsonObject[] => picks.map(({ def, option }) => {
     const version = requestVersion(def);
     const contentType = def.contentType ?? 'string';
-    return { name: def.name, uuid: def.uuid, version, contentType, content: [version === 'v3' ? { contentType, ...option } : { ...option }] };
+    return { name: def.name, uuid: def.uuid, version, contentType, content: [version === 'v3' ? { ...option, contentType: (option as { contentType?: unknown }).contentType ?? contentType } : { ...option }] };
 });
 
 /** The signature selection of `variant` from the live definitions; [] when none is asked for, undefined when it is not offered. */
