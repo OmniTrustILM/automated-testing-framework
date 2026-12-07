@@ -47,6 +47,11 @@ test.describe('Connector inventory (read-only)', { tag: tags.regression }, () =>
             async ({ api }, testInfo) => {
                 test.setTimeout(CONNECTOR_READ_TEST_MS);
                 const found = await test.step('Find the registered connector by its function groups / interfaces', async () => findRow(api, row));
+                if (!found && row.name) {
+                    // Named like the expected connector but without its capabilities: a regression of the connector, not an absent one.
+                    const named = await findRegisteredConnector(api, { name: row.name, ...(row.version ? { version: row.version } : {}) });
+                    expect(named?.list.name, `a connector named like ${row.id} is registered but does not offer ${JSON.stringify(row.functionGroups ?? row.interfaces)}`).toBeUndefined();
+                }
                 test.skip(!found, `expected connector ${row.id} is not registered on this tier (no connector with its function groups / interfaces): not coverage`);
                 const { list, detail } = found!;
                 // A connector that is down on this tier is an environment gate, not a regression (stored status `offline`);

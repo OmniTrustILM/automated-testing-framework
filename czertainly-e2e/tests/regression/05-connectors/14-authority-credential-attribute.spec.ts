@@ -46,7 +46,7 @@ async function credentialOnAuthority(api: GuardedApi, own: OwnObjects, source: R
     }
     await test.step('The authority is connected and its credential attribute references the own credential', async () => {
         const detail = await apiJson<JsonObject>(api, 'GET', `/api/v1/authorities/${made.ref!.uuid}`);
-        expect(String(detail.status ?? '')).toMatch(/connected/i);
+        expect(String(detail.status ?? ''), 'the authority status').toBe('connected');
         const credentialAttr = ((detail.attributes ?? []) as JsonObject[]).find((a) => a.contentType === 'credential');
         expect(credentialAttr, 'the detail shows a credential attribute').toBeTruthy();
         expect(JSON.stringify(credentialAttr!.content), 'it references the own credential').toContain(credential.uuid);

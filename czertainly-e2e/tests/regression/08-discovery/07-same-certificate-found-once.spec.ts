@@ -4,7 +4,7 @@
 import { expect, test } from '../../../fixtures/areas/tlsTarget';
 import { countCertificates, createOwnDiscovery, getCertificateHistory, getDiscovery, listDiscoveredCertificates, recordOnboarded, waitForCompleted } from '../../../utils/regression/discovery/discoveryApi';
 import { fingerprintFilter } from '../../../utils/regression/apiReads';
-import { getFirings, getObjectHistory } from '../../../utils/regression/events/eventHistory';
+import { getFirings, readObjectHistory } from '../../../utils/regression/events/eventHistory';
 import { EVENT } from '../../../utils/regression/events/eventVocabulary';
 import { createOwnChain, setCustomAttributeAction } from '../../../utils/regression/events/workflowObjects';
 import { testMeta, tags } from '../../../utils/regression/tags';
@@ -75,8 +75,9 @@ test.describe('Fingerprint dedup of discovered certificates', { tag: tags.regres
                 const detail = await getDiscovery(api, run2.uuid);
                 expect(detail.message).toMatch(/^Discovery completed successfully\.?$/);
                 const firings = await getFirings(api, { event: EVENT.discovered, scope: { resource: 'discoveries', objectUuid: run2.uuid } });
+                expect(firings.status, 'the trigger history of run 2 is read').toBe(200);
                 expect(firings.page?.totalItems ?? 0, 'the trigger of run 2 never fired').toBe(0);
-                for (const r of rows) expect((await getObjectHistory(api, 'certificates', String(r.inventoryUuid))).rows.filter((h) => h.trigger.uuid === chain.trigger.uuid), `no row of the trigger on ${r.commonName}`).toEqual([]);
+                for (const r of rows) expect((await readObjectHistory(api, 'certificates', String(r.inventoryUuid))).rows.filter((h) => h.trigger.uuid === chain.trigger.uuid), `no row of the trigger on ${r.commonName}`).toEqual([]);
             });
         });
 });

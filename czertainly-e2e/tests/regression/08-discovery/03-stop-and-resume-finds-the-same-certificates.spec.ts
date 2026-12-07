@@ -19,7 +19,7 @@ test.describe('Stop and resume equal an uninterrupted discovery', { tag: tags.re
         ],
     });
 
-    test('a run stopped in chunk 2 and resumed finds the same certificate set as an untouched run', details, async ({ signedIn: page, api, own, discoveryTier, tlsTargets }) => {
+    test('a run stopped in chunk 2 and resumed finds the same certificate set as an untouched run', details, async ({ signedIn: page, api, workerApi, own, discoveryTier, tlsTargets }) => {
         test.setTimeout(DISCOVERY_STOP_RESUME_TEST_MS);
         const v2 = discoveryTier.v2!;
         const target = await tlsTargets.start({ listeners: 1, withIntermediate: true, stem: 'stop' });
@@ -27,10 +27,11 @@ test.describe('Stop and resume equal an uninterrupted discovery', { tag: tags.re
         const attributes = { hosts, ports: target.ports.map(String), parallel: 1 };
         const run = await createOwnDiscovery(api, own.spec, 'disc03-run', { connector: v2, target: attributes });
         const control = await createOwnDiscovery(api, own.spec, 'disc03-ctl', { connector: v2, target: attributes });
+        // The run outlasts one token: everything after the creates reads through the renewing worker API.
         try {
             const samples: number[] = [];
             const sample = async () => {
-                const d = await getDiscovery(api, run.uuid);
+                const d = await getDiscovery(workerApi, run.uuid);
                 if (typeof d.itemsDiscovered === 'number') samples.push(d.itemsDiscovered);
                 return d;
             };
@@ -44,7 +45,7 @@ test.describe('Stop and resume equal an uninterrupted discovery', { tag: tags.re
             await test.step('Stop in the UI: 204, the run is stopped, the page offers Resume and Cancel but no Stop', async () => {
                 await ui.goToDetail(run.uuid);
                 expect((await ui.stopDiscovery()).status, 'PATCH stop').toBe(204);
-                await waitForStatus(api, run.uuid, 'stopped', STATUS_CHANGE_MS);
+                await waitForStatus(workerApi, run.uuid, 'stopped', STATUS_CHANGE_MS);
                 await sample();
                 await page.reload();
                 await ui.assertStatus('stopped');
@@ -54,43 +55,43 @@ test.describe('Stop and resume equal an uninterrupted discovery', { tag: tags.re
 
             await test.step('Resume in the UI: the run is in progress again', async () => {
                 expect((await ui.resumeDiscovery()).status, 'PATCH resume').toBe(204);
-                await waitForStatus(api, run.uuid, 'inProgress', STATUS_CHANGE_MS);
+                await waitForStatus(workerApi, run.uuid, 'inProgress', STATUS_CHANGE_MS);
                 await sample();
             });
 
             await test.step('Two more stop / resume cycles through the API while the run is still going', async () => {
                 for (let i = 0; i < 2; i++) {
                     expect((await sample()).status, `cycle ${i + 1}: the run is still in progress`).toBe('inProgress');
-                    expect((await controlDiscovery(api, run.uuid, 'stop')).status, `cycle ${i + 1}: PATCH stop`).toBe(204);
-                    await waitForStatus(api, run.uuid, 'stopped', STATUS_CHANGE_MS);
+                    expect((await controlDiscovery(workerApi, run.uuid, 'stop')).status, `cycle ${i + 1}: PATCH stop`).toBe(204);
+                    await waitForStatus(workerApi, run.uuid, 'stopped', STATUS_CHANGE_MS);
                     await sample();
-                    expect((await controlDiscovery(api, run.uuid, 'resume')).status, `cycle ${i + 1}: PATCH resume`).toBe(204);
-                    await waitForStatus(api, run.uuid, 'inProgress', STATUS_CHANGE_MS);
+                    expect((await controlDiscovery(workerApi, run.uuid, 'resume')).status, `cycle ${i + 1}: PATCH resume`).toBe(204);
+                    await waitForStatus(workerApi, run.uuid, 'inProgress', STATUS_CHANGE_MS);
                 }
             });
 
             await test.step('Both runs complete; the samples of itemsDiscovered never step back', async () => {
                 await pollUntil(sample, (d) => d.status === 'completed' || d.status === 'failed', { what: 'the interrupted run completes', timeoutMs: EVENT_DELIVERY_MS, intervalMs: 5_000 });
-                await waitForCompleted(api, run.uuid, STATUS_CHANGE_MS);
-                await waitForCompleted(api, control.uuid, DISCOVERY_CHUNK_MS);
+                await waitForCompleted(workerApi, run.uuid, STATUS_CHANGE_MS);
+                await waitForCompleted(workerApi, control.uuid, DISCOVERY_CHUNK_MS);
                 expect(samples, 'itemsDiscovered never decreases (core#2269)').toEqual([...samples].sort((a, b) => a - b));
             });
 
             await test.step('Same set of certificate fingerprints (= the set served), same total; no duplicate row', async () => {
-                const runRows = await listDiscoveredCertificates(api, run.uuid);
-                const controlRows = await listDiscoveredCertificates(api, control.uuid);
+                const runRows = await listDiscoveredCertificates(workerApi, run.uuid);
+                const controlRows = await listDiscoveredCertificates(workerApi, control.uuid);
                 const served = target.servedFingerprints();
                 expect(fingerprintSet(controlRows), 'the control run found exactly what the target served').toEqual(served);
                 expect(fingerprintSet(runRows), 'the stopped and resumed run found the same set').toEqual(served);
                 expect(new Set(runRows.map((r) => r.fingerprint)).size, 'no duplicate rows in /certificates').toBe(runRows.length);
-                const runDetail = await getDiscovery(api, run.uuid);
-                const controlDetail = await getDiscovery(api, control.uuid);
+                const runDetail = await getDiscovery(workerApi, run.uuid);
+                const controlDetail = await getDiscovery(workerApi, control.uuid);
                 expect(runDetail.totalCertificatesDiscovered).toBe(controlDetail.totalCertificatesDiscovered);
             });
         } finally {
             // Whatever either run onboarded is on the tier whether the test passed or not: record it before the failure is shown.
-            await recordOnboarded(api, own.spec, run);
-            await recordOnboarded(api, own.spec, control);
+            await recordOnboarded(workerApi, own.spec, run);
+            await recordOnboarded(workerApi, own.spec, control);
         }
     });
 });

@@ -4,7 +4,7 @@
 import { expect, test } from '../../../fixtures/areas/tlsTarget';
 import { customAttributeValue } from '../../../utils/regression/customAttributes';
 import { createOwnDiscovery, getDiscovery, getInventoryCertificate, listDiscoveredCertificates, recordOnboarded, waitForCompleted } from '../../../utils/regression/discovery/discoveryApi';
-import { getObjectHistory } from '../../../utils/regression/events/eventHistory';
+import { readObjectHistory } from '../../../utils/regression/events/eventHistory';
 import { EVENT } from '../../../utils/regression/events/eventVocabulary';
 import { CERT_FIELD, conditionItem, createOwnChain, setCustomAttributeAction } from '../../../utils/regression/events/workflowObjects';
 import { pollUntil } from '../../../utils/regression/wait';
@@ -58,11 +58,11 @@ test.describe('Object-level trigger on a discovery', { tag: tags.regression }, (
                 expect(await pollUntil(() => attrOf(String(rowA.inventoryUuid)), (v) => v === 'applied', { what: 'the action on hit-a' }), 'the matching NEW certificate got the marker').toBe('applied');
                 expect(await attrOf(String(rowMiss.inventoryUuid)), 'the non-matching certificate is untouched').toBeUndefined();
                 expect(await attrOf(existing.uuid), 'the EXISTING certificate is untouched').toBeUndefined();
-                const aRows = (await getObjectHistory(api, 'certificates', String(rowA.inventoryUuid))).rows.filter((r) => r.trigger.uuid === chain.trigger.uuid);
+                const aRows = (await readObjectHistory(api, 'certificates', String(rowA.inventoryUuid))).rows.filter((r) => r.trigger.uuid === chain.trigger.uuid);
                 expect(aRows.map((r) => [r.conditionsMatched, r.actionsPerformed]), 'hit-a: matched and performed').toEqual([[true, true]]);
-                const missRows = (await getObjectHistory(api, 'certificates', String(rowMiss.inventoryUuid))).rows.filter((r) => r.trigger.uuid === chain.trigger.uuid);
+                const missRows = (await readObjectHistory(api, 'certificates', String(rowMiss.inventoryUuid))).rows.filter((r) => r.trigger.uuid === chain.trigger.uuid);
                 expect(missRows.map((r) => [r.conditionsMatched, r.actionsPerformed]), 'miss: evaluated, not satisfied').toEqual([[false, false]]);
-                expect((await getObjectHistory(api, 'certificates', existing.uuid)).rows.filter((r) => r.trigger.uuid === chain.trigger.uuid), 'EXISTING: never evaluated').toEqual([]);
+                expect((await readObjectHistory(api, 'certificates', existing.uuid)).rows.filter((r) => r.trigger.uuid === chain.trigger.uuid), 'EXISTING: never evaluated').toEqual([]);
             });
 
             await test.step('Run 2 on a fresh target: the new matching certificate is handled the same way', async () => {
@@ -75,12 +75,12 @@ test.describe('Object-level trigger on a discovery', { tag: tags.regression }, (
             });
 
             await test.step('Run 3: a re-scan of target 1 with the trigger attached fires nothing', async () => {
-                const before = (await getObjectHistory(api, 'certificates', String(inventoryOf(await listDiscoveredCertificates(api, run1.uuid), hitA).inventoryUuid))).totalItems;
+                const before = (await readObjectHistory(api, 'certificates', String(inventoryOf(await listDiscoveredCertificates(api, run1.uuid), hitA).inventoryUuid))).totalItems;
                 const run3 = await createOwnDiscovery(api, own.spec, 'disc09-3', { connector: v1, target: { hosts: [t1.ipAttribute()], ports: t1.ports.map(String), parallel: 3 }, triggers: [chain.trigger] });
                 await waitForThenRecord(run3.uuid, DISCOVERY_LARGE_RUN_MS, run3);
                 const rows = await listDiscoveredCertificates(api, run3.uuid);
                 expect(rows.every((r) => r.newlyDiscovered === false), 'every row of the re-scan is EXISTING').toBe(true);
-                const after = (await getObjectHistory(api, 'certificates', String(inventoryOf(await listDiscoveredCertificates(api, run1.uuid), hitA).inventoryUuid))).totalItems;
+                const after = (await readObjectHistory(api, 'certificates', String(inventoryOf(await listDiscoveredCertificates(api, run1.uuid), hitA).inventoryUuid))).totalItems;
                 expect(after, 'no new history row of any trigger on hit-a').toBe(before);
             });
         });

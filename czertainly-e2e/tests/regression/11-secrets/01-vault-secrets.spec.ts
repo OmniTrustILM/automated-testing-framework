@@ -10,7 +10,7 @@ import { copiedVaultAttributes, createOwnSecret, enableOwnSecret, createOwnVault
 import { apiJson } from '../../../utils/regression/apiReads';
 import { testMeta, tags, type Needs } from '../../../utils/regression/tags';
 import type { JsonObject } from '../../../utils/regression/json';
-import { CONNECTOR_READ_TEST_MS, CONNECTOR_WRITE_TEST_MS, SECRET_ACTIVE_MS } from '../../../utils/regression/timeouts';
+import { CONNECTOR_READ_TEST_MS, SECRET_ACTIVE_MS, VAULT_SECRETS_TEST_MS } from '../../../utils/regression/timeouts';
 
 
 interface Target {
@@ -78,8 +78,8 @@ test.describe('Vaults and secrets (API)', { tag: tags.regression }, () => {
 
         test(`own secrets become active, read back and stay out of lists on ${target.where}`,
             testMeta({ id: 'REG-SEC-03', ...(target.row ? { row: target.row } : {}), ...(target.needs ? { needs: target.needs } : {}), prio: 'P2', issue: 'ilm#436', rule: ['secret model ilm#83: Secret → VaultProfile (states Inactive / Active / …; types Generic, ApiKey, BasicAuth …)'] }),
-            async ({ api, own }, testInfo) => {
-                test.setTimeout(CONNECTOR_WRITE_TEST_MS);
+            async ({ api, own }) => {
+                test.setTimeout(VAULT_SECRETS_TEST_MS);
                 const connector = await connectorOf(api, target);
                 // The gate above is a read; from here a refused create is the behaviour under test and fails the test.
                 const vault = await createOwnVaultInstance(api, own.spec, 'vault', { connector });
@@ -88,12 +88,8 @@ test.describe('Vaults and secrets (API)', { tag: tags.regression }, () => {
                 for (const type of ['generic', 'apiKey', 'basicAuth'] as SecretType[]) {
                     await test.step(`${type}: write, then read`, async () => {
                         const offered = await api.get(`/api/v1/vaults/${vault.uuid}/vaultProfiles/${profile.uuid}/secrets/${type}/attributes`);
-                        if (!offered.ok()) {
-                            testInfo.annotations.push({ type: 'not-offered', description: `${type}: attributes answered ${offered.status()}` });
-                            // A connector may leave out basicAuth; generic and apiKey must be offered.
-                            if (type !== 'basicAuth') throw new Error(`${type} must be offered (its attributes answered ${offered.status()})`);
-                            return;
-                        }
+                        // Neither secret connector refuses a type (the vault connector answers every type, the credential provider an empty list).
+                        expect(offered.status(), `${type}: the secret attributes are offered`).toBe(200);
                         const value = `qa-${crypto.randomBytes(12).toString('base64url')}`;
                         const secret = await createOwnSecret(api, own.spec, `sec-${type}`, { vault, profile, type, value });
                         const detail = await waitForSecretState(api, secret.uuid, 'active', SECRET_ACTIVE_MS); // created inactive, activated asynchronously
