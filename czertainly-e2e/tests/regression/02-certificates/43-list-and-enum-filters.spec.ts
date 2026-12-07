@@ -34,7 +34,7 @@ test.describe('Certificate list filter: lists and enums', { tag: tags.regression
                 prio: 'P2',
                 issue: ISSUE,
                 rule: [
-                    'a list value is a multi-select, sent as an array of codes (names for groups); the badge joins the labels with " OR " (FilterWidget getFilterBadgeValue)',
+                    'a list value is a multi-select, sent as an array of codes (names for groups); the badge shows each label as a chip (fe-administrator#2425), read back joined with " OR "',
                     'LIST: EQUALS with several values = any of, enum lists compare the code, NOT_EQUALS = complement',
                 ],
             }),
