@@ -84,10 +84,4 @@ export class AppShell {
     async profile(): Promise<Profile> {
         return readProfile(this.page.request);
     }
-
-    /** The names of the rows a list page shows (the detail links of its table). */
-    async listedNames(): Promise<string[]> {
-        await expect(this.main).toBeVisible();
-        return (await this.detailLinks.allInnerTexts()).map((t) => t.trim()).filter(Boolean);
-    }
 }

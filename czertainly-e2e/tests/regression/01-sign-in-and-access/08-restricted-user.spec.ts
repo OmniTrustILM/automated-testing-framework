@@ -5,6 +5,7 @@
 import { expect, test } from '../../../fixtures/regressionFixtures';
 import { AccessDeniedWidget } from '../../../pages/AccessDeniedWidget';
 import { AppShell } from '../../../pages/AppShell';
+import { CertificateListPage } from '../../../pages/CertificateListPage';
 import { expectRolesAfterSignIn, replicaBlocker, restrictedIdentity } from '../../../utils/regression/rbac/identities';
 import { LoginPage } from '../../../pages/LoginPage';
 import { accessDeniedProblems } from '../../../utils/regression/rbac/permissionMatrix';
@@ -117,7 +118,9 @@ test.describe('Restricted user in the UI', { tag: tags.regression }, () => {
                     expect(listed.status(), 'the certificate list call').toBe(200);
                     expect(((await listed.json()) as { totalItems?: number }).totalItems, 'the list call counts exactly the two group certificates').toBe(2);
                     const wanted = [refs.certs.cg1.name, refs.certs.cg12.name].sort();
-                    await expect.poll(async () => (await access.listedNames()).sort(), { message: 'the rows shown' }).toEqual(wanted);
+                    // The Common Name column only: a row's group cell links to a detail page too.
+                    const list = new CertificateListPage(page);
+                    await expect.poll(async () => (await list.commonNames()).sort(), { message: 'the rows shown' }).toEqual(wanted);
                 });
 
                 await test.step('A certificate of its group → the detail renders', async () => {
