@@ -4,7 +4,7 @@
 set -uo pipefail
 D="$1"; U=https://ilm.kind.local:30443
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$D/stranger.key" -out "$D/stranger.crt" \
-  -subj "/CN=stranger" -days 1 2>/dev/null
+  -subj "/CN=stranger" -days 1 2>/dev/null && [ -s "$D/stranger.crt" ] || { echo "cannot create the unknown-CA certificate" >&2; exit 1; }
 c() { curl -s --resolve ilm.kind.local:30443:127.0.0.1 --cacert "$D/edge-ca.pem" -o /dev/null -w '%{http_code}' "$@"; }
 fails=0
 expect() { # <label> <expected> <actual>
@@ -19,8 +19,9 @@ expect "profile, no certificate" 401 "$(c $U/api/v1/auth/profile)"
 expect "profile, no certificate, forged headers" 401 \
   "$(c -H "X-Forwarded-Tls-Client-Cert: $FAKE" -H "ssl-client-cert: $FAKE" $U/api/v1/auth/profile)"
 code=$(c --cert "$D/stranger.crt" --key "$D/stranger.key" $U/api/v1/info); rc=$?
-# Refused in TLS: no HTTP answer (000) and curl fails (55 or 56, depending on when the handshake breaks).
-if [ "$code" = 000 ] && [ "$rc" != 0 ]; then verdict=refused; else verdict="answered $code, curl exit $rc"; fi
+# Refused in TLS: no HTTP answer (000) and a TLS error from curl (35 handshake, 55 send, 56 receive: depends on when
+# the edge breaks the handshake). Any other curl error (could not connect, bad client certificate file) proves nothing.
+case "$code/$rc" in 000/35|000/55|000/56) verdict=refused ;; *) verdict="answered $code, curl exit $rc" ;; esac
 expect "certificate of unknown CA" refused "$verdict"
 NODE=$(docker inspect "${CLUSTER:-throwaway-ilm}-control-plane" --format '{{(index .NetworkSettings.Networks "kind").IPAddress}}')
 expect "from the kind network, admin certificate" 200 \

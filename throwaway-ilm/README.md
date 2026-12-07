@@ -71,8 +71,8 @@ the directory.
 - on every pull request that changes `throwaway-ilm/` or the workflow itself.
 
 The pull login comes from the repository secrets `ILM_PRIVATE_PULL_USERNAME` and `ILM_PRIVATE_PULL_PASSWORD`, given to
-the bring-up step only. Pull requests from forks get no secrets, so their run stops at once with "read-only pull login
-for ilm-private". A failed run prints pod states and events, never the logs of the private containers. No artifacts
+the bring-up step only. Pull requests from forks get no secrets, so their run stops at once with "No pull login for the
+private images". A failed run prints pod states and events, never the logs of the private containers. No artifacts
 are uploaded.
 
 ## Traps worth knowing

@@ -24,7 +24,8 @@ exec curl "$@"
 EOF
 cat > "$T/bin/openssl" <<'EOF'
 #!/usr/bin/env bash
-while [ $# -gt 0 ]; do case $1 in -keyout|-out) touch "$2"; shift;; esac; shift; done
+[ -n "${NO_STRANGER:-}" ] && exit 1
+while [ $# -gt 0 ]; do case $1 in -keyout|-out) echo pem > "$2"; shift;; esac; shift; done
 EOF
 chmod +x "$T/bin/"*
 
@@ -40,4 +41,9 @@ check "admin certificate refused" 1 ADMIN=401
 check "anonymous request allowed" 1 ANON=200
 check "unknown CA accepted in TLS" 1 STRANGER=401 STRANGER_EXIT=0
 check "kind network refused" 1 KIND=401
+check "unknown CA: curl failed before TLS (bad client certificate file)" 1 STRANGER_EXIT=58
+check "unknown CA: curl could not connect" 1 STRANGER_EXIT=7
+check "unknown CA refused, curl exit 35" 0 STRANGER_EXIT=35
+check "unknown CA refused, curl exit 56" 0 STRANGER_EXIT=56
+check "stranger certificate not created" 1 NO_STRANGER=1
 exit $((fails > 0))

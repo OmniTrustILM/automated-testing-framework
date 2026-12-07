@@ -34,8 +34,10 @@ jobs:
           kind version || true; kubectl version --client; helm version --short
       - name: Install kind when the image has none
         run: command -v kind || { curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64 && sudo install kind /usr/local/bin/kind; }
-      - name: Edge check verdicts (fake curl, no cluster)
-        run: bash throwaway-ilm/edge/edge-check.test.sh
+      - name: Script verdicts (fake curl and kubectl, no cluster)
+        run: |
+          bash throwaway-ilm/edge/edge-check.test.sh
+          bash throwaway-ilm/atf-env.test.sh
       - name: Bring the environment up
         env:
           ILM_PRIVATE_PULL_USERNAME: ${{ secrets.ILM_PRIVATE_PULL_USERNAME }}

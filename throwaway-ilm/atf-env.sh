@@ -5,12 +5,17 @@
 set -euo pipefail
 OUT="$1"; export KUBECONFIG="${KUBECONFIG:-$OUT/kubeconfig}"
 s() { kubectl -n ilm get secret "$1" -o jsonpath="{.data.$2}" | base64 -d; }
+# Read first: a failed read inside the echo below would not stop the script and would leave an empty value.
+CLIENT_SECRET=$(s ilm-oidc-client clientSecret); ADMIN_PASSWORD=$(s ilm-admin-password password)
+RA_P12=$(base64 < "$OUT/ilm-ra.p12" | tr -d '\n'); RA_P12_PASSWORD=$(cat "$OUT/ra-p12-password")
+[ -n "$CLIENT_SECRET" ] && [ -n "$ADMIN_PASSWORD" ] && [ -n "$RA_P12" ] && [ -n "$RA_P12_PASSWORD" ] \
+  || { echo "atf-env: a secret is empty" >&2; exit 1; }
 umask 077
 {
   echo "BASE_URL=https://ilm.kind.local:30443"
   echo "AUTH_MODE=local"; echo "AUTH_CLIENT_ID=ilm"; echo "AUTH_REALM=ilm"; echo "LOCAL_AUTH_PROVIDER_NAME=Internal"
-  echo "SMOKE_CLIENT_SECRET=$(s ilm-oidc-client clientSecret)"
-  echo "SMOKE_USERNAME=admin"; echo "SMOKE_PASSWORD=$(s ilm-admin-password password)"
+  echo "SMOKE_CLIENT_SECRET=$CLIENT_SECRET"
+  echo "SMOKE_USERNAME=admin"; echo "SMOKE_PASSWORD=$ADMIN_PASSWORD"
   echo "REG_STATE_DIR=$OUT/state"
   echo "KUBECONFIG_PATH=$KUBECONFIG" # tests/ephemeral reach the cluster through it
   echo "TSA_AUTHORITY_NAME=ejbca.kind"; echo "TSA_VAULT_INSTANCE_NAME=vault"; echo "TSA_FAMILIES=rsa"
@@ -19,7 +24,7 @@ umask 077
   echo "EJBCA_CONNECTOR_NAME=ejbca-ng-connector"; echo "EJBCA_CONNECTOR_URL=http://ejbca-ng-connector.ilm.svc.cluster.local:8080"
   echo "CREDENTIAL_CONNECTOR_NAME=common-credential-provider-v1"; echo "CREDENTIAL_CONNECTOR_URL=http://common-credential-provider.ilm.svc.cluster.local:8080"
   echo "EJBCA_WS_URL=https://ejbca.ejbca.svc.cluster.local:8443/ejbca/ejbcaws/ejbcaws?wsdl"
-  echo "EJBCA_P12_BASE64=$(base64 < "$OUT/ilm-ra.p12" | tr -d '\n')"; echo "EJBCA_P12_PASSWORD=$(cat "$OUT/ra-p12-password")"
+  echo "EJBCA_P12_BASE64=$RA_P12"; echo "EJBCA_P12_PASSWORD=$RA_P12_PASSWORD"
   echo "EJBCA_CA_NAME=DemoRootCA_2307RSA"; echo "EJBCA_END_ENTITY_PROFILE=DemoTSAEndEntityProfile"; echo "EJBCA_CERTIFICATE_PROFILE=DemoTSAEECertificateProfile"
   echo "SMOKE_TESTS_NAMESPACE=atf-smoke"
 } > "$OUT/atf.env"
