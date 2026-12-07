@@ -206,10 +206,11 @@ test('bringBack restores every role that is not up, even after one start throws,
             if (name === 'timestamp-formatting-connector') replicas[name] = 1;
             return ok();
         }
-        const name = args.includes('deployment/ntp') ? 'deployment/ntp' : args[args.indexOf('connector') + 1];
+        const name = args.includes('ntp') ? 'deployment/ntp' : args[args.indexOf('connector') + 1]; // the read is `get deployment ntp`
         const r = replicas[name];
         return ok(JSON.stringify({ spec: { replicas: r, selector: SEL }, status: { readyReplicas: r } }));
     };
+    expect(await c.state('ntp'), 'the fake serves ntp as scaled down').toBe('down');
     const left = await bringBack(c, ['ntp', 'cryptographyProvider', 'timestampFormatting'], 50);
     expect(left).toHaveLength(1);
     expect(left[0]).toMatch(/deployment\/ntp.*Forbidden/s);
@@ -220,6 +221,7 @@ test('bringBack restores every role that is not up, even after one start throws,
 test('restoreBudgetMs covers the up-wait of every role plus the given extra', () => {
     expect(restoreBudgetMs('kind', 2, 300_000)).toBeGreaterThanOrEqual(2 * 600_000 + 300_000);
     expect(restoreBudgetMs('docker', 2)).toBeGreaterThanOrEqual(2 * 180_000);
+    expect(restoreBudgetMs('kind', 1), "the start call's 120 s kubectl timeout and the state reads around it").toBeGreaterThanOrEqual(600_000 + 120_000 + 4 * 60_000);
 });
 
 test('kind: a scaled-down part is down only when no pod of its Deployment is left, terminating ones included (they still serve)', async ({}, testInfo) => {
@@ -235,6 +237,8 @@ test('kind: a scaled-down part is down only when no pod of its Deployment is lef
     expect(await c.state('timestampFormatting'), 'a terminating pod still serves').toBe('starting');
     expect(f.calls).toContainEqual(['-n', 'ilm', 'get', 'deployment', 'timestamp-formatting-connector', '-o', 'json']);
     expect(f.calls).toContainEqual(['-n', 'ilm', 'get', 'pods', '-l', 'app.kubernetes.io/instance=timestamp-formatting-connector,app.kubernetes.io/name=connector', '-o', 'json']);
+    pods = [{ metadata: { name: 'tfc-0' }, status: { phase: 'Failed' } }, { metadata: { name: 'tfc-x' }, status: { phase: 'Succeeded' } }];
+    expect(await c.state('timestampFormatting'), 'an evicted or finished pod does not serve').toBe('down');
     pods = [];
     expect(await c.state('timestampFormatting')).toBe('down');
 });
@@ -243,7 +247,7 @@ test('kind: the monitor is down only when no Core pod runs it, terminating ones 
     const f = kindWorld(testInfo);
     const c = components(f.env, { kubectl: f.runner });
     const status = { replicas: 1, updatedReplicas: 1, readyReplicas: 1, availableReplicas: 1, observedGeneration: 5 };
-    let pods = [
+    let pods: object[] = [
         { metadata: { name: 'core-new' }, status: { containerStatuses: [{ name: 'core', ready: true }] } },
         { metadata: { name: 'core-old', deletionTimestamp: '2026-12-07T17:33:00Z' }, status: { containerStatuses: [{ name: 'core', ready: true }, { name: 'time-quality-monitor', ready: true }] } },
     ];
@@ -254,8 +258,8 @@ test('kind: the monitor is down only when no Core pod runs it, terminating ones 
         return fail(`unexpected ${args.join(' ')}`);
     };
     expect(await c.state('timeQualityMonitor'), 'the old pod still runs the monitor').toBe('starting');
-    pods = pods.slice(0, 1);
-    expect(await c.state('timeQualityMonitor')).toBe('down');
+    pods = [pods[0], { metadata: { name: 'core-evicted' }, status: { phase: 'Failed', containerStatuses: [{ name: 'core', ready: false }, { name: 'time-quality-monitor', ready: false }] } }];
+    expect(await c.state('timeQualityMonitor'), 'an evicted Core pod does not run the monitor').toBe('down');
 });
 
 test('outageRowBudgetMs covers the down- and up-wait of one part plus the row\'s own waits, and never drops below 900 s', () => {

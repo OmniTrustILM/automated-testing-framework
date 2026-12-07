@@ -46,7 +46,8 @@ export function outageRowBudgetMs(executor: Components['name'], rowWaitsMs: numb
  * describe's, so it sets this itself. Each role's up-wait plus its start call, plus `extraMs` for what the hook does after.
  */
 export function restoreBudgetMs(executor: Components['name'], roles: number, extraMs = 0): number {
-    return roles * (OUTAGE_TIMEOUTS[executor].up + 30_000) + extraMs + 30_000;
+    const startAndReads = 120_000 + 4 * 60_000; // the start call's kubectl timeout, a state read before it and one past the poll deadline
+    return roles * (OUTAGE_TIMEOUTS[executor].up + startAndReads) + extraMs + 30_000;
 }
 
 /**
@@ -138,6 +139,8 @@ function dockerComponents(env: NodeJS.ProcessEnv, seams: ComponentSeams): Compon
 }
 
 const NS = ['-n', 'ilm'];
+/** A pod that can still serve: not finished and not evicted (those stay listed until the pod GC removes them). */
+const serving = (p: Obj): boolean => p.status?.phase !== 'Succeeded' && p.status?.phase !== 'Failed';
 const CORE = 'app.kubernetes.io/name=core';
 const MONITOR = 'time-quality-monitor';
 
@@ -199,7 +202,7 @@ function kindComponents(env: NodeJS.ProcessEnv, seams: ComponentSeams): Componen
         const monitorOf = (p: Obj) => (p.status?.containerStatuses ?? []).find((x) => x.name === MONITOR);
         if (enabled && rolledOut && inTemplate && live.length > 0 && live.every((p) => monitorOf(p)?.ready === true)) return 'up';
         // A terminating pod still runs (and publishes) until it is gone, so `down` looks at every pod, not only the live ones.
-        if (!enabled && rolledOut && !inTemplate && pods.items.every((p) => !monitorOf(p))) return 'down';
+        if (!enabled && rolledOut && !inTemplate && pods.items.filter(serving).every((p) => !monitorOf(p))) return 'down';
         return 'starting';
     };
 
@@ -212,7 +215,7 @@ function kindComponents(env: NodeJS.ProcessEnv, seams: ComponentSeams): Componen
         if (Object.keys(match).length === 0) throw new Error(`${what}: deployment ${deployment} has no matchLabels selector`);
         const selector = Object.entries(match).map(([k, v]) => `${k}=${v}`).join(',');
         const pods = await getJson<{ items?: Obj[] }>([...NS, 'get', 'pods', '-l', selector, '-o', 'json'], what);
-        return pods === 'missing' ? 0 : (pods.items ?? []).length;
+        return pods === 'missing' ? 0 : (pods.items ?? []).filter(serving).length;
     };
 
     const state = async (role: Role): Promise<RoleState> => {

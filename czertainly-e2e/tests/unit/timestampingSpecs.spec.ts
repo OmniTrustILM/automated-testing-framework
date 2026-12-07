@@ -148,8 +148,9 @@ test('the outage specs size their row timeout from outageRowBudgetMs (the kind w
 test('an afterAll that restores components sets its own timeout first and restores through bringBack (a hook gets the project timeout only)', () => {
     for (const file of ['50-time-quality.spec.ts', '55-connector-outage.spec.ts']) {
         const src = fs.readFileSync(path.join(DIR, file), 'utf8');
-        const hook = src.slice(src.indexOf('test.afterAll('));
-        expect(hook, `${file}: afterAll`).not.toBe('');
+        const at = src.indexOf('test.afterAll(');
+        expect(at, `${file}: afterAll`).toBeGreaterThan(-1);
+        const hook = src.slice(at);
         const setAt = hook.search(/\b(?:testInfo|test)\.setTimeout\(\s*restoreBudgetMs\(/);
         const restoreAt = hook.indexOf('bringBack(');
         expect(setAt, `${file}: afterAll sets its timeout from restoreBudgetMs`).toBeGreaterThan(-1);
