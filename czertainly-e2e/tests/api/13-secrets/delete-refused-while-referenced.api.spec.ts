@@ -276,7 +276,7 @@ test.describe('Secret delete refused while referenced', { tag: tags.api }, () =>
                 return ref;
             });
 
-            if (ownDeletesOff('the objects stay for the teardown')) return;
+            test.skip(!mayDeleteOwn(), 'API_DELETE_OWN=0: the delete is what this row checks; the objects stay for the teardown');
 
             await test.step('Delete the credential (204): its secret reads 404', async () => {
                 const del = await send(api, 'DELETE', `/api/v1/tspProfiles/${tsp.uuid}/basicCredentials/${credential!.uuid}`);
@@ -293,10 +293,10 @@ test.describe('Secret delete refused while referenced', { tag: tags.api }, () =>
             rule: [FIX, 'control: the delete guard refuses only referenced secrets'],
         }),
         async ({ api, own }) => {
+            test.skip(!mayDeleteOwn(), 'API_DELETE_OWN=0: the delete is what this row checks');
             test.setTimeout(CONNECTOR_WRITE_TEST_MS);
             const chain = await vaultProfileOrSkip(api, own.spec);
             const secret = await ownActiveSecret(api, own.spec, chain, 'ctl');
-            if (ownDeletesOff('the control secret stays for the teardown')) return;
             await expectSecretDeletes(api, own, secret, 'control: an unreferenced secret deletes (core#2510)');
         });
 });
