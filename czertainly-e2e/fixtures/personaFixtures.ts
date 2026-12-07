@@ -21,7 +21,7 @@ const TEARDOWN_MARGIN_MS = 300_000;
 export const test = base.extend<{ testCleanup: void }, { personaAccount: void }>({
     personaAccount: [async ({}, use) => {
         env = loadEnv();
-        grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
+        grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true, baseURL: env.baseUrl });
         admin = adminApi(grant, env);
         try {
             persona = await Persona.open(admin, grant, env);
