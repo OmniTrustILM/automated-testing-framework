@@ -153,19 +153,23 @@ export class NotificationProfilePage {
         repetitions?: number;
         instanceName?: string;
     }): Promise<void> {
-        const cell = async (property: string) => (await this.detailValue(property).innerText()).replace(/\s+/g, ' ').trim();
-        expect(await cell('Name'), 'the detail shows the profile name').toBe(expected.name);
-        expect(await cell('Profile Version'), 'the detail shows the profile version').toBe(String(expected.version ?? 1));
-        expect(await cell('Recipient Type'), 'the detail shows the recipient type').toMatch(new RegExp(expected.recipientType, 'i'));
-        expect(await cell('Internal Notification'), 'the detail shows the internal switch').toBe(expected.internal ? 'Yes' : 'No');
+        const cell = (property: string) => this.detailValue(property);
+        await expect(cell('Name'), 'the detail shows the profile name').toHaveText(expected.name);
+        await expect(cell('Profile Version'), 'the detail shows the profile version').toHaveText(String(expected.version ?? 1));
+        await expect(cell('Recipient Type'), 'the detail shows the recipient type').toHaveText(new RegExp(expected.recipientType, 'i'));
+        await expect(cell('Internal Notification'), 'the detail shows the internal switch').toHaveText(expected.internal ? 'Yes' : 'No');
         if (expected.categoryLabels) {
-            const tags = await this.categoryBadges.allInnerTexts();
-            expect(tags.map((t) => t.trim()).sort(), 'the detail lists the event data categories as labels').toEqual([...expected.categoryLabels].sort());
+            await expect(this.categoryBadges, 'the detail lists the event data categories as labels').toHaveCount(expected.categoryLabels.length);
+            for (const label of expected.categoryLabels) {
+                await expect(this.categoryBadges.getByText(label, { exact: true }), `the detail lists the category ${label}`).toHaveCount(1);
+            }
         }
-        if (expected.frequency) expect(await cell('Frequency'), 'the detail shows the frequency').toBe(expected.frequency);
-        if (expected.repetitions !== undefined) expect(await cell('Max Repetitions'), 'the detail shows the repetitions').toBe(String(expected.repetitions));
+        if (expected.frequency) await expect(cell('Frequency'), 'the detail shows the frequency').toHaveText(expected.frequency);
+        if (expected.repetitions !== undefined) {
+            await expect(cell('Max Repetitions'), 'the detail shows the repetitions').toHaveText(String(expected.repetitions));
+        }
         if (expected.instanceName) {
-            expect((await this.instanceDetailValue('Name').innerText()).trim(), 'the detail names the notification instance').toBe(expected.instanceName);
+            await expect(this.instanceDetailValue('Name'), 'the detail names the notification instance').toHaveText(expected.instanceName);
         }
     }
 }

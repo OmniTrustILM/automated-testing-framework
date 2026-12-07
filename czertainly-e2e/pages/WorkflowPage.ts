@@ -51,7 +51,7 @@ export class WorkflowPage {
     readonly conditionResourceSelect: SelectHandle;
 
     // Create Condition dialog: condition items
-    readonly conditionItems: Locator;
+    readonly conditionItemsForm: Locator;
     readonly catalogueSpinner: Locator;
     readonly itemSourceSelect: SelectHandle;
     readonly itemFieldSelect: SelectHandle;
@@ -104,20 +104,20 @@ export class WorkflowPage {
         this.conditionTypeSelect = selectById(page, this.createConditionDialog, 'typeSelect');
         this.conditionResourceSelect = selectById(page, this.createConditionDialog, 'resourceSelect');
 
-        this.conditionItems = page.getByRole('dialog').getByTestId('condition-form-filter');
-        this.catalogueSpinner = this.conditionItems.getByTestId('spinner');
-        this.itemSourceSelect = selectById(page, this.conditionItems, 'group');
-        this.itemFieldSelect = selectById(page, this.conditionItems, 'field');
-        this.itemConditionSelect = selectById(page, this.conditionItems, 'conditions');
-        this.itemValueInput = this.conditionItems.getByTestId('text-input-valueSelect');
-        this.itemValueSelect = selectById(page, this.conditionItems, 'valueSelect');
-        this.itemDateInput = this.conditionItems.locator('#valueSelect');
-        this.addItemButton = this.conditionItems
+        this.conditionItemsForm = page.getByRole('dialog').getByTestId('condition-form-filter');
+        this.catalogueSpinner = this.conditionItemsForm.getByTestId('spinner');
+        this.itemSourceSelect = selectById(page, this.conditionItemsForm, 'group');
+        this.itemFieldSelect = selectById(page, this.conditionItemsForm, 'field');
+        this.itemConditionSelect = selectById(page, this.conditionItemsForm, 'conditions');
+        this.itemValueInput = this.conditionItemsForm.getByTestId('text-input-valueSelect');
+        this.itemValueSelect = selectById(page, this.conditionItemsForm, 'valueSelect');
+        this.itemDateInput = this.conditionItemsForm.locator('#valueSelect');
+        this.addItemButton = this.conditionItemsForm
             .getByRole('button', { name: 'Add', exact: true })
-            .or(this.conditionItems.getByRole('button', { name: 'Update', exact: true }))
-            .or(this.conditionItems.locator('#addFilter'))
+            .or(this.conditionItemsForm.getByRole('button', { name: 'Update', exact: true }))
+            .or(this.conditionItemsForm.locator('#addFilter'))
             .first();
-        this.itemBadges = this.conditionItems.getByTestId('badge');
+        this.itemBadges = this.conditionItemsForm.getByTestId('badge');
 
         this.createRuleDialog = page.getByRole('dialog', { name: 'Create Rule' });
         this.ruleResourceSelect = selectById(page, this.createRuleDialog, 'resourceSelect');
@@ -145,7 +145,7 @@ export class WorkflowPage {
         this.conditionCodeInput = this.conditionItemsWidget.getByTestId('select-conditions-input');
     }
 
-    dialog(kind: UiKind): Locator {
+    private dialog(kind: UiKind): Locator {
         return { condition: this.createConditionDialog, rule: this.createRuleDialog, action: this.createActionDialog, trigger: this.createTriggerDialog }[kind];
     }
 

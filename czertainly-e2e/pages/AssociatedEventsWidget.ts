@@ -6,6 +6,7 @@ import { Logger } from '../utils/Logger';
 import type { ApiAnswer } from '../utils/regression/apiReads';
 import type { OwnRef } from '../utils/regression/ledger/ledger';
 import type { OwnRaProfile } from '../utils/regression/ownRaProfiles';
+import { RaProfilePage } from './RaProfilePage';
 import { chooseOption, chooseOptions, readSelectOptions, selectById, SelectHandle } from './ui/select';
 import { cellByHeader } from './ui/table';
 import { actAndWaitForApi, answerFrom } from './ui/waitForResponse';
@@ -60,7 +61,7 @@ export class AssociatedEventsWidget {
 
     /** Only the run's own RA profile: the widget changes its associations. */
     async goToRaProfileEvents(ra: OwnRaProfile): Promise<void> {
-        await this.page.goto(`/administrator/#/raprofiles/detail/${ra.authorityUuid}/${ra.uuid}?tab=events`);
+        await new RaProfilePage(this.page).goToDetail(ra.authorityUuid, ra.uuid, 'Events');
         await expect(this.widget).toBeVisible();
     }
 

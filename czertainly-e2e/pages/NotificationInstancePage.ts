@@ -131,9 +131,8 @@ export class NotificationInstancePage {
     }
 
     async assertDetail(expected: { name: string; kind: string; provider: string }): Promise<void> {
-        const text = async (row: string) => (await this.detailValueCell(row).innerText()).trim();
-        expect(await text('name'), 'the detail shows the instance name').toBe(expected.name);
-        expect(await text('kind'), 'the detail shows the instance kind').toBe(expected.kind);
-        expect(await text('notificationProviderName'), 'the detail names the provider connector').toContain(expected.provider);
+        await expect(this.detailValueCell('name'), 'the detail shows the instance name').toHaveText(expected.name);
+        await expect(this.detailValueCell('kind'), 'the detail shows the instance kind').toHaveText(expected.kind);
+        await expect(this.detailValueCell('notificationProviderName'), 'the detail names the provider connector').toContainText(expected.provider);
     }
 }
