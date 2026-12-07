@@ -11,10 +11,13 @@ NS=ejbca
 live_pod() { kubectl -n "$NS" get pod -l app=ejbca -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}' | head -1; }
 for _ in $(seq 1 60); do POD=$(live_pod); [[ -n "$POD" ]] && break; sleep 5; done
 [[ -n "${POD:-}" ]] || { echo "no EJBCA pod" >&2; exit 1; }
-cli() { { kubectl -n "$NS" exec "$POD" -- /opt/keyfactor/bin/ejbca.sh "$@" 2>&1 || true; } | sed -E 's/^.*\(main\) //'; }
-has_ca() { grep -q "CA Name: $1\$" <<<"$(cli ca listcas)"; }
+# The EJBCA CLI's output without its log prefix, and its exit status: a failed command fails the set-up.
+cli() { local out rc=0; out=$(kubectl -n "$NS" exec "$POD" -- /opt/keyfactor/bin/ejbca.sh "$@" 2>&1) || rc=$?
+  sed -E 's/^.*\(main\) //' <<<"$out"; return "$rc"; }
 
 kubectl -n "$NS" wait --for=condition=Ready pod/"$POD" --timeout=10m >/dev/null
+CAS=$(cli ca listcas)
+has_ca() { grep -q "CA Name: $1\$" <<<"$CAS"; }
 
 for spec in "DemoRootCA_2307RSA RSA 3072 SHA384WithRSA" "MLDSA ML-DSA-65 ML-DSA-65 ML-DSA-65"; do
   read -r name type keyspec sigalg <<<"$spec"
@@ -36,21 +39,25 @@ kubectl -n "$NS" exec "$POD" -- sh -c 'J=$(ls -d /opt/keyfactor/wildfly-*)/bin/j
 # Profiles: serialized by EJBCA's own classes (MkProf.java), then imported; an existing profile is kept.
 kubectl cp "$HERE/MkProf.java" "$NS/$POD:/tmp/MkProf.java"
 kubectl -n "$NS" exec "$POD" -- sh -c 'rm -rf /tmp/imp && mkdir -p /tmp/imp && D=/opt/keyfactor/wildfly-*/standalone/deployments/ejbca.ear && java -cp "$(echo $D)/lib/*:$(echo $D)/*" /tmp/MkProf.java /tmp/imp 2>&1 | grep -v "^WARNING" || true'
-cli ca importprofiles -d /tmp/imp | { grep -E "Added|ERROR|exist" || true; }
+IMP=$(cli ca importprofiles -d /tmp/imp) || grep -q "exist" <<<"$IMP" || { echo "$IMP" >&2; exit 1; }
+grep -E "Added|ERROR|exist" <<<"$IMP" || true
 
 # RA client. The initial TRANSPORT_CONFIDENTIAL member of TLS_SETUP_ENABLED=simple does not cover web-service calls made with a
 # client certificate ("Authorization denied on EJBCA"), so ilm-ra joins the Super Administrator Role by its CN under ManagementCA.
 # A fresh PKCS12 every run: the user is (re)set to NEW with a new password and the batch re-issues it.
+# Old files are removed first: umask sets the mode of new files only.
+rm -f "$OUT/ra-p12-password" "$OUT/ilm-ra.p12"
 ( umask 077; openssl rand -hex 12 > "$OUT/ra-p12-password" )
 P=$(cat "$OUT/ra-p12-password")
 cli ra addendentity --username ilm-ra --dn "CN=ilm-ra,O=ILM QA kind" --caname ManagementCA --type 1 --token P12 \
-  --password "$P" --certprofile ENDUSER --eeprofile EMPTY >/dev/null || true
+  --password "$P" --certprofile ENDUSER --eeprofile EMPTY >/dev/null || true # exists already on a second run
 cli ra setendentitystatus --username ilm-ra -S 10 >/dev/null
 cli ra setclearpwd ilm-ra "$P" >/dev/null
 kubectl -n "$NS" exec "$POD" -- rm -rf /tmp/p12
 cli batch ilm-ra -dir /tmp/p12 | tail -1
 ( umask 077; kubectl -n "$NS" exec "$POD" -- cat /tmp/p12/ilm-ra.p12 > "$OUT/ilm-ra.p12" )
-grep -q '"ilm-ra"' <<<"$(cli roles listadmins --role "Super Administrator Role")" ||
+ADMINS=$(cli roles listadmins --role "Super Administrator Role")
+grep -q '"ilm-ra"' <<<"$ADMINS" ||
   cli roles addrolemember --role "Super Administrator Role" --caname ManagementCA \
     --with CertificateAuthenticationToken:WITH_COMMONNAME --value ilm-ra | tail -1
 echo "EJBCA ready: CAs $(cli ca listcas | grep -c 'CA Name'), RA bundle $OUT/ilm-ra.p12"

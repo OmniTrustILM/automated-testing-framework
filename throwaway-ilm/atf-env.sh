@@ -10,7 +10,7 @@ CLIENT_SECRET=$(s ilm-oidc-client clientSecret); ADMIN_PASSWORD=$(s ilm-admin-pa
 RA_P12=$(base64 < "$OUT/ilm-ra.p12" | tr -d '\n'); RA_P12_PASSWORD=$(cat "$OUT/ra-p12-password")
 [ -n "$CLIENT_SECRET" ] && [ -n "$ADMIN_PASSWORD" ] && [ -n "$RA_P12" ] && [ -n "$RA_P12_PASSWORD" ] \
   || { echo "atf-env: a secret is empty" >&2; exit 1; }
-umask 077
+umask 077; rm -f "$OUT/atf.env" # umask sets the mode of new files only
 {
   echo "BASE_URL=https://ilm.kind.local:30443"
   echo "AUTH_MODE=local"; echo "AUTH_CLIENT_ID=ilm"; echo "AUTH_REALM=ilm"; echo "LOCAL_AUTH_PROVIDER_NAME=Internal"

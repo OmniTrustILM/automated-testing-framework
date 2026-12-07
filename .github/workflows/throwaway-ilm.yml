@@ -34,10 +34,11 @@ jobs:
           kubectl version --client; helm version --short
       - name: Install kind v0.33.0 (the runner image's own kind would move the Kubernetes version under the run)
         run: curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64 && sudo install kind /usr/local/bin/kind && kind version
-      - name: Script verdicts (fake curl and kubectl, no cluster)
+      - name: Script verdicts (fake curl, kubectl and openssl; no cluster)
         run: |
           bash throwaway-ilm/edge/edge-check.test.sh
           bash throwaway-ilm/atf-env.test.sh
+          bash throwaway-ilm/ejbca-setup.test.sh
       - name: Bring the environment up
         env:
           ILM_PRIVATE_PULL_USERNAME: ${{ secrets.ILM_PRIVATE_PULL_USERNAME }}

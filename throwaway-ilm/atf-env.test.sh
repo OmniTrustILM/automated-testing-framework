@@ -20,6 +20,10 @@ check "all secrets readable" 0
 if grep -qx 'SMOKE_PASSWORD=value' "$T/out/atf.env" 2>/dev/null; then echo "ok   values written"; else echo "FAIL values written"; fails=$((fails+1)); fi
 check "another cluster in the shell's KUBECONFIG" 0 KUBECONFIG=/elsewhere/config
 if grep -qx "KUBECONFIG_PATH=$T/out/kubeconfig" "$T/out/atf.env"; then echo "ok   uses OUT's kubeconfig"; else echo "FAIL uses OUT's kubeconfig: $(grep KUBECONFIG_PATH "$T/out/atf.env")"; fails=$((fails+1)); fi
+echo old > "$T/out/atf.env"; chmod 644 "$T/out/atf.env"
+env PATH="$T/bin:$PATH" KUBECONFIG="$T/kc" bash "$HERE/atf-env.sh" "$T/out" > "$T/log" 2>&1
+m=$(stat -c %a "$T/out/atf.env" 2>/dev/null || stat -f %Lp "$T/out/atf.env")
+if [ "$m" = 600 ]; then echo "ok   an old world-readable env file is replaced with mode 600"; else echo "FAIL an old world-readable env file keeps mode $m"; fails=$((fails+1)); fi
 check "admin password unreadable" 1 FAIL_SECRET=ilm-admin-password
 check "OIDC client secret unreadable" 1 FAIL_SECRET=ilm-oidc-client
 check "unreadable secret leaves no env file" 1 FAIL_SECRET=ilm-admin-password
