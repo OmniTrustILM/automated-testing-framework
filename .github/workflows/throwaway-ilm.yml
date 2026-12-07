@@ -1,0 +1,81 @@
+name: Throw-away ILM
+
+# Brings the throw-away ILM (throwaway-ilm/) up on a standard runner, checks its edge and writes the ATF env file,
+# so a change to the environment is proven before it is merged. No tests run here yet (ATF #172).
+# The only secret is the read-only ilm-private pull login, given to the bring-up step and to nothing else; up.sh
+# deletes it from the cluster once the images are on the node. No logs of the private containers are printed, and no
+# artifacts are uploaded: OUT holds keys.
+on:
+  workflow_dispatch: {}
+  pull_request:
+    paths:
+      - 'throwaway-ilm/**'
+      - '.github/workflows/throwaway-ilm.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: throwaway-ilm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Runner
+        run: |
+          echo "OUT=$RUNNER_TEMP/throwaway-ilm" >> "$GITHUB_ENV"
+          nproc; free -m; df -h / | tail -1
+          kubectl version --client; helm version --short
+      - name: Install kind v0.33.0 (the runner image's own kind would move the Kubernetes version under the run)
+        run: curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64 && sudo install kind /usr/local/bin/kind && kind version
+      - name: Script verdicts (fake curl, kubectl and openssl; no cluster)
+        run: |
+          bash throwaway-ilm/edge/edge-check.test.sh
+          bash throwaway-ilm/atf-env.test.sh
+          bash throwaway-ilm/ejbca-setup.test.sh
+      - name: Bring the environment up
+        env:
+          ILM_PRIVATE_PULL_USERNAME: ${{ secrets.ILM_PRIVATE_PULL_USERNAME }}
+          ILM_PRIVATE_PULL_PASSWORD: ${{ secrets.ILM_PRIVATE_PULL_PASSWORD }}
+        run: |
+          if [ -z "$ILM_PRIVATE_PULL_USERNAME" ] || [ -z "$ILM_PRIVATE_PULL_PASSWORD" ]; then
+            msg="No pull login for the private images (secrets ILM_PRIVATE_PULL_USERNAME / ILM_PRIVATE_PULL_PASSWORD). Pull requests from forks get no secrets."
+            echo "::error::$msg"; echo "$msg" >> "$GITHUB_STEP_SUMMARY"; exit 1
+          fi
+          bash throwaway-ilm/up.sh
+      - name: Edge checks (client certificates, forged headers, unknown CA, kind network)
+        run: bash throwaway-ilm/edge/edge-check.sh "$OUT"
+      - name: ATF env file, and every key in OUT is mode 600
+        run: |
+          bash throwaway-ilm/atf-env.sh "$OUT"
+          bad=0
+          for f in kubeconfig admin.key admin-password ilm-ra.p12 ra-p12-password atf.env; do
+            m=$(stat -c %a "$OUT/$f") || { bad=1; continue; }
+            if [ "$m" = 600 ]; then echo "ok   $f 600"; else echo "FAIL $f $m, want 600"; bad=1; fi
+          done
+          exit "$bad"
+      - name: Diagnostics when a step failed (pod states, events, Platform conditions; no logs)
+        if: failure()
+        run: |
+          export KUBECONFIG="$OUT/kubeconfig"
+          [ -f "$KUBECONFIG" ] || { echo "no cluster was created"; exit 0; }
+          echo "--- pods, all namespaces"
+          kubectl get pods -A -o wide || true
+          echo "--- Core pod containers: state, reason, last exit (no logs of the private container)"
+          kubectl -n ilm get pod -l app.kubernetes.io/name=core -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{range .status.containerStatuses[*]}  {.name} ready={.ready} restarts={.restartCount} image={.imageID} waiting={.state.waiting.reason} running={.state.running.startedAt} last={.lastState.terminated.reason}/{.lastState.terminated.exitCode}@{.lastState.terminated.finishedAt}{"\n"}{end}{end}' || true
+          echo "--- warning events, all namespaces"
+          kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp \
+            -o custom-columns=TIME:.lastTimestamp,NS:.metadata.namespace,OBJECT:.involvedObject.name,REASON:.reason,COUNT:.count,MSG:.message --no-headers 2>&1 | tail -40 | cut -c1-260 || true
+          echo "--- RabbitMQ users and permissions (messaging topology)"
+          kubectl -n ilm get users.rabbitmq.com,permissions.rabbitmq.com -o custom-columns=KIND:.kind,NAME:.metadata.name,READY:.status.conditions[0].status,REASON:.status.conditions[0].reason,MSG:.status.conditions[0].message 2>&1 | cut -c1-220 || true
+          echo "--- Platform conditions"
+          kubectl -n ilm get platform ilm -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{"\n"}{end}' 2>&1 | cut -c1-260 || true
+      - name: Timings
+        if: always()
+        run: cat "$OUT/times.log" 2>/dev/null || echo "no timings"
