@@ -264,7 +264,8 @@ interface NamedKey {
 /** Every key whose item rows are named `name` (`<key> private key`; a v1 item carries the alias), created after `since` on the server clock. */
 export async function liveKeysNamed(api: GuardedApi, name: string, since?: number): Promise<NamedKey[]> {
     const found = new Map<string, NamedKey>();
-    for (let pageNumber = 1; pageNumber <= 50; pageNumber++) {
+    const MAX_PAGES = 50;
+    for (let pageNumber = 1; ; pageNumber++) {
         const page = await apiJsonWithDate(api, 'POST', '/api/v1/keys', { itemsPerPage: 1000, pageNumber, filters: [] });
         const skew = page.serverAt ? page.serverAt.getTime() - (page.startedAt.getTime() + page.elapsedMs) : 0;
         for (const row of (page.json?.cryptographicKeys ?? []) as JsonObject[]) {
@@ -276,7 +277,10 @@ export async function liveKeysNamed(api: GuardedApi, name: string, since?: numbe
             const uuid = String(row.keyWrapperUuid ?? row.uuid);
             found.set(uuid, { uuid });
         }
-        if (pageNumber >= Number(page.json?.totalPages ?? 1)) break;
+        const totalPages = Number(page.json?.totalPages ?? 1);
+        if (pageNumber >= totalPages) break;
+        // A partial read would report a key on a later page as absent.
+        if (pageNumber >= MAX_PAGES) throw new Error(`liveKeysNamed: the key inventory has ${totalPages} pages of 1000, more than the ${MAX_PAGES} read`);
     }
     return [...found.values()];
 }
