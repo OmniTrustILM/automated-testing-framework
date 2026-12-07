@@ -78,7 +78,8 @@ jobs:
           echo "127.0.0.1 ilm.kind.local" | sudo tee -a /etc/hosts
           npm ci --ignore-scripts --no-audit --no-fund
           # The config's reporters write test-results/dev-timestamping-junit.xml; a --reporter flag would replace them.
-          REG_ENV_FILE="$OUT/atf.env" DEV_BLOCK=timestamping TSA_ALLOW_DISRUPTION=true \
+          # Node's own fetch (utils/epicDelegation.ts) has no ignoreHTTPSErrors: it trusts the edge through its throw-away CA.
+          REG_ENV_FILE="$OUT/atf.env" DEV_BLOCK=timestamping TSA_ALLOW_DISRUPTION=true NODE_EXTRA_CA_CERTS="$OUT/edge-ca.pem" \
             npx playwright test -c playwright.devblock.config.ts
       - name: No kind row was skipped (a skip there means a broken proof or executor)
         if: ${{ !cancelled() && steps.timestamping.conclusion != 'skipped' }}
