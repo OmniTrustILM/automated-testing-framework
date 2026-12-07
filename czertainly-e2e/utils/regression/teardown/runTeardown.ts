@@ -3,7 +3,8 @@
  * Deletes only objects with a `created` line of this run and tier that pass the own-object check; a delete counts only when a GET proves
  * the object absent.
  */
-import { getAuthenticatedApiContext } from '../../auth/apiContext';
+import { openAuthenticatedApiContext } from '../../auth/apiContext';
+import { renewingContext, RENEW_MARGIN_MS, type OpenedContext } from '../../auth/renewingContext';
 import { APIRequestContext, FullConfig, request as playwrightRequest } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -446,8 +447,20 @@ export async function authenticatedApi(): Promise<Authenticated> {
     const { loadEnv } = require('../../env') as typeof import('../../env');
     const env = loadEnv();
     const base = await playwrightRequest.newContext({ baseURL: env.baseUrl, ignoreHTTPSErrors: true });
-    const api = await getAuthenticatedApiContext(base, env);
-    return { api, dispose: async () => { await api.dispose(); await base.dispose(); } };
+    const open = () => openAuthenticatedApiContext(base, env, { minLifetimeMs: RENEW_MARGIN_MS });
+    // The first grant here, so a refused login fails the teardown once and not every item.
+    let first: OpenedContext | undefined = await open();
+    // A teardown outlasts one token (a discovery waits up to six minutes; a default realm issues 300 s tokens): renew before each request.
+    const api = renewingContext(async () => {
+        const opened = first ?? (await open());
+        first = undefined;
+        return opened;
+    });
+    return {
+        api,
+        // `first` is still open when no request ever reached the proxy.
+        dispose: async () => { await api.dispose(); await first?.context.dispose().catch(() => undefined); await base.dispose(); },
+    };
 }
 
 /** A reader that re-authenticates once and retries a request that answered 401 (a token that expired during a long snapshot). */
