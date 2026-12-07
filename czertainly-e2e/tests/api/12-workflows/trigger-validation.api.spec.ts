@@ -12,8 +12,11 @@ import { testMeta, tags } from '../../../utils/regression/tags';
 
 const ITEM = conditionItem('property', CERT_FIELD.commonName, 'CONTAINS', runId());
 
-async function expectNothingCreated(api: Parameters<typeof recordNamedKind>[0], spec: string, kind: WorkflowKind, name: string): Promise<void> {
-    expect(await recordNamedKind(api, kind, name, spec), `no ${kind} named like the refused request exists`).toEqual([]);
+/** Records what a refused create left under `name` before any assertion, then checks the refusal and that nothing was made. */
+async function expectRefusedAndNothingCreated(api: Parameters<typeof recordNamedKind>[0], spec: string, kind: WorkflowKind, name: string, refusal: () => void): Promise<void> {
+    const leftovers = await recordNamedKind(api, kind, name, spec);
+    refusal();
+    expect(leftovers, `no ${kind} named like the refused request exists`).toEqual([]);
 }
 
 test.describe('Workflow validation negatives (nothing created)', { tag: tags.api }, () => {
@@ -22,36 +25,31 @@ test.describe('Workflow validation negatives (nothing created)', { tag: tags.api
     test('a rule without conditions is refused', rowMeta('a', 'Rule has to contain at least one condition.'), async ({ api, own }) => {
         const name = ownName('wf04-rule');
         const sent = await probeWorkflowObject(api, own.spec, 'rules', { name, resource: 'certificates', conditionsUuids: [] }, 'row a');
-        expectRefused(sent, { status: 422, text: 'Rule has to contain at least one condition.', among: true });
-        await expectNothingCreated(api, own.spec, 'rules', name);
+        await expectRefusedAndNothingCreated(api, own.spec, 'rules', name, () => expectRefused(sent, { status: 422, text: 'Rule has to contain at least one condition.', among: true }));
     });
 
     test('a condition without items is refused', rowMeta('b', 'Cannot create a condition without any condition items.'), async ({ api, own }) => {
         const name = ownName('wf04-cond');
         const sent = await probeWorkflowObject(api, own.spec, 'conditions', { name, type: 'checkField', resource: 'certificates', items: [] }, 'row b');
-        expectRefused(sent, { status: 422, text: 'Cannot create a condition without any condition items.', among: true });
-        await expectNothingCreated(api, own.spec, 'conditions', name);
+        await expectRefusedAndNothingCreated(api, own.spec, 'conditions', name, () => expectRefused(sent, { status: 422, text: 'Cannot create a condition without any condition items.', among: true }));
     });
 
     test('an action without executions is refused', rowMeta('c', 'Action has to contain at least one execution.'), async ({ api, own }) => {
         const name = ownName('wf04-act');
         const sent = await probeWorkflowObject(api, own.spec, 'actions', { name, resource: 'certificates', executionsUuids: [] }, 'row c');
-        expectRefused(sent, { status: 422, text: 'Action has to contain at least one execution.', among: true });
-        await expectNothingCreated(api, own.spec, 'actions', name);
+        await expectRefusedAndNothingCreated(api, own.spec, 'actions', name, () => expectRefused(sent, { status: 422, text: 'Action has to contain at least one execution.', among: true }));
     });
 
     test('an execution without items is refused', rowMeta('d', 'Cannot create an execution without any execution items.'), async ({ api, own }) => {
         const name = ownName('wf04-exec');
         const sent = await probeWorkflowObject(api, own.spec, 'executions', { name, type: 'setField', resource: 'certificates', items: [] }, 'row d');
-        expectRefused(sent, { status: 422, text: 'Cannot create an execution without any execution items.', among: true });
-        await expectNothingCreated(api, own.spec, 'executions', name);
+        await expectRefusedAndNothingCreated(api, own.spec, 'executions', name, () => expectRefused(sent, { status: 422, text: 'Cannot create an execution without any execution items.', among: true }));
     });
 
     test('a trigger that is not an ignore trigger needs at least one action', rowMeta('e', 'Trigger that is not ignore trigger must contain at least one action.'), async ({ api, own }) => {
         const name = ownName('wf04-trig');
         const sent = await probeWorkflowObject(api, own.spec, 'triggers', { name, ...triggerBody({ event: EVENT.actionPerformed }) }, 'row e');
-        expectRefused(sent, { status: 422, text: 'Trigger that is not ignore trigger must contain at least one action.', among: true });
-        await expectNothingCreated(api, own.spec, 'triggers', name);
+        await expectRefusedAndNothingCreated(api, own.spec, 'triggers', name, () => expectRefused(sent, { status: 422, text: 'Trigger that is not ignore trigger must contain at least one action.', among: true }));
     });
 
     test('an ignore trigger cannot have actions', rowMeta('f', 'Trigger that is ignore trigger cannot have actions.'), async ({ api, own }) => {
@@ -60,42 +58,39 @@ test.describe('Workflow validation negatives (nothing created)', { tag: tags.api
         const act = await createOwnAction(api, own.spec, 'wf04-act', { executions: [exec] });
         const name = ownName('wf04-trig');
         const sent = await probeWorkflowObject(api, own.spec, 'triggers', { name, ...triggerBody({ event: EVENT.actionPerformed, ignore: true, actions: [act] }) }, 'row f');
-        expectRefused(sent, { status: 422, text: 'Trigger that is ignore trigger cannot have actions.', among: true });
-        await expectNothingCreated(api, own.spec, 'triggers', name);
+        await expectRefusedAndNothingCreated(api, own.spec, 'triggers', name, () => expectRefused(sent, { status: 422, text: 'Trigger that is ignore trigger cannot have actions.', among: true }));
     });
 
     test('a trigger of type Event needs an event', rowMeta('g', 'When trigger type is Event, event has to be specified.'), async ({ api, own }) => {
         const name = ownName('wf04-trig');
         const sent = await probeWorkflowObject(api, own.spec, 'triggers', { name, type: 'event', resource: 'certificates', ignoreTrigger: true, rulesUuids: [], actionsUuids: [] }, 'row g');
-        expectRefused(sent, { status: 422, text: 'When trigger type is Event, event has to be specified.', among: true });
-        await expectNothingCreated(api, own.spec, 'triggers', name);
+        await expectRefusedAndNothingCreated(api, own.spec, 'triggers', name, () => expectRefused(sent, { status: 422, text: 'When trigger type is Event, event has to be specified.', among: true }));
     });
 
     for (const resource of ['ANY', 'NONE']) {
         test(`a trigger resource of ${resource} is refused`, rowMeta('h', 'Property resource cannot be empty or None/Any'), async ({ api, own }) => {
             const name = ownName('wf04-trig');
             const sent = await probeWorkflowObject(api, own.spec, 'triggers', { name, type: 'event', resource, event: EVENT.actionPerformed, ignoreTrigger: true, rulesUuids: [], actionsUuids: [] }, 'row h');
-            expectRefused(sent, { status: 422, text: 'Property resource cannot be empty or None/Any', among: true });
-            await expectNothingCreated(api, own.spec, 'triggers', name);
+            await expectRefusedAndNothingCreated(api, own.spec, 'triggers', name, () => expectRefused(sent, { status: 422, text: 'Property resource cannot be empty or None/Any', among: true }));
         });
     }
 
     test('the event of an Event trigger must belong to the trigger\'s resource', rowMeta('i', 'Event resource (Certificate) and trigger (Discovery) resource has to match.'), async ({ api, own }) => {
         const name = ownName('wf04-trig');
         const sent = await probeWorkflowObject(api, own.spec, 'triggers', { name, ...triggerBody({ event: EVENT.actionPerformed, ignore: true, resource: 'discoveries' }) }, 'row i');
-        expectRefused(sent, { status: 422, text: 'Event resource (Certificate) and trigger (Discovery) resource has to match.', among: true });
-        await expectNothingCreated(api, own.spec, 'triggers', name);
+        await expectRefusedAndNothingCreated(api, own.spec, 'triggers', name, () => expectRefused(sent, { status: 422, text: 'Event resource (Certificate) and trigger (Discovery) resource has to match.', among: true }));
     });
 
     for (const resource of ['ANY', 'NONE']) {
         test(`a condition with resource ${resource} is refused`, rowMeta('j', 'Resource Any is not allowed for condition type Check Field'), async ({ api, own }) => {
             const name = ownName('wf04-cond');
             const sent = await probeWorkflowObject(api, own.spec, 'conditions', { name, type: 'checkField', resource, items: [ITEM] }, 'row j');
-            expect(sent.status, `refused with 422: ${sent.text.slice(0, 300)}`).toBe(422);
-            expect(errorShapeOf(sent)).toBe('array');
-            // The text names the resource as the platform labels it (Any / None) and the condition type.
-            expect(errorTexts(sent).join(' | ')).toMatch(new RegExp(`Resource ${resource === 'ANY' ? 'Any' : 'None'} is not allowed for condition type Check Field`));
-            await expectNothingCreated(api, own.spec, 'conditions', name);
+            await expectRefusedAndNothingCreated(api, own.spec, 'conditions', name, () => {
+                expect(sent.status, `refused with 422: ${sent.text.slice(0, 300)}`).toBe(422);
+                expect(errorShapeOf(sent)).toBe('array');
+                // The text names the resource as the platform labels it (Any / None) and the condition type.
+                expect(errorTexts(sent).join(' | ')).toMatch(new RegExp(`Resource ${resource === 'ANY' ? 'Any' : 'None'} is not allowed for condition type Check Field`));
+            });
         });
     }
 
