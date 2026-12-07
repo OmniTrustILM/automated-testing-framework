@@ -2,7 +2,7 @@
  * REG-CERT-43 — certificate list filter: list and enum conditions send codes as an array, the badge joins labels with OR (ilm#428).
  */
 import { expect, test } from '../../../fixtures/areas/certificateList';
-import { badgeOfFilter, expectedBadgeText, widgetSpecOf } from '../../../utils/regression/inventory/fieldLabels';
+import { badgeOfFilter, widgetSpecOf } from '../../../utils/regression/inventory/fieldLabels';
 import { filtersDifference } from '../../../utils/regression/inventory/certificateListOracle';
 import { isolation } from '../../../utils/regression/inventory/searchApi';
 import { COLLECTION_ROWS, FilterRow, LIST_ROWS } from '../../../utils/regression/inventory/searchTables';

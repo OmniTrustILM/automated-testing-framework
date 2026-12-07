@@ -50,10 +50,10 @@ test.describe('Sign-out', { tag: tags.regression }, () => {
                 const watch = access.watchApi();
                 await page.goBack().catch(() => undefined);
                 // Seen on a live tier: after Back the page can sit on a spinner without redirecting to the sign-in until it is reloaded
-                // (a possible frontend improvement, not a defect of the rule). The rule is "no data, then the sign-in": let the page settle
-                // (the sign-in screen, or a quiet window in which no data answer arrives), assert no shell and no data, then reload.
+                // (a possible frontend improvement, not a defect of the rule). The rule is "no data, then the sign-in": the settle is the
+                // wait of up to 3 s for the sign-in screen; then no data answer and no shell, then reload.
                 await login.signInPage.or(login.usernameInput).first().waitFor({ timeout: 3_000 }).catch(() => undefined);
-                await expect.poll(() => watch.dataAnswers(), { message: 'no authenticated API data after Back', timeout: 3_000 }).toEqual([]);
+                expect(watch.dataAnswers(), 'no authenticated API data after Back').toEqual([]);
                 await expect(access.shell, 'no authenticated shell after Back').toHaveCount(0);
                 await page.reload();
                 await login.assertLoggedOut();
