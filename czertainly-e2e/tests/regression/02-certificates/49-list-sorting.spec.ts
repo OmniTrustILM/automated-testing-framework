@@ -96,7 +96,7 @@ test.describe('Certificate list: sorting', { tag: tags.regression }, () => {
             id: 'REG-CERT-49', row: 'Owner',
             prio: 'P2',
             issue: ISSUE,
-            rule: ['objects without a value sort last in both directions (SortOrderBuilder nullPrecedence LAST; ilm#322, the Hibernate 7 risk of where sorting puts empty values); sorted by OWNER, 22 rows without a value'],
+            rule: ['objects without a value sort last in both directions (SortOrderBuilder nullPrecedence LAST; ilm#322, the Hibernate 7 risk of where sorting puts empty values); sorted by OWNER, the rows without an owner'],
         }),
         async ({ signedIn, listSeed }) => {
             const { manifest: m } = listSeed;
@@ -110,7 +110,7 @@ test.describe('Certificate list: sorting', { tag: tags.regression }, () => {
                     expect(seen.body.sort).toEqual(sortOf('OWNER', 'property', direction));
                     await inventory.assertSortedBy(COLUMN.owner, direction);
                     await expectListOrder(inventory, m, 'OWNER', direction);
-                    // The null block is the tail both ways: the last 22 rows have no owner, the first 2 have one.
+                    // The null block is the tail both ways: the rows without an owner are the tail, the first rows have one.
                     const owners = await inventory.cellTexts(COLUMN.owner);
                     expect(owners.slice(0, withOwner).every((t) => t !== '' && !t.includes('No value')), 'owned rows first').toBe(true);
                     expect(owners.slice(withOwner).every((t) => t.includes('No value')), 'rows without an owner last').toBe(true);

@@ -8,7 +8,7 @@ import { filtersDifference, formatDateTime } from '../../../utils/regression/inv
 import { isolation, propertyFilter } from '../../../utils/regression/inventory/searchApi';
 import { idsWhere } from '../../../utils/regression/inventory/seedFull';
 import { DATE_ROWS, FilterRow } from '../../../utils/regression/inventory/searchTables';
-import { expectRowsAre, wire } from '../../../utils/regression/inventory/certificateListSteps';
+import { expectRowsAre, isolationBadge, wire } from '../../../utils/regression/inventory/certificateListSteps';
 import { CertificateListPage } from '../../../pages/CertificateListPage';
 import { testMeta, tags } from '../../../utils/regression/tags';
 import { LIST_SPEC_TEST_MS } from '../../../utils/regression/timeouts';
@@ -53,7 +53,7 @@ test.describe('Certificate list filter: dates and durations', { tag: tags.regres
                     expect(sent.value, 'UTC instant with Z and milliseconds').toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
                     expect(sent.value, 'the instant of the picked local time').toBe(instant);
                     const badge = expectedBadgeText({ source: labels.source('property'), field, condition: labels.condition(condition), value: formatDateTime(instant, zone) });
-                    await inventory.assertFilterBadges([expectedBadgeText({ source: labels.source('property'), field: 'Common Name', condition: labels.condition('STARTS_WITH'), value: m.prefix }), badge]);
+                    await inventory.assertFilterBadges([isolationBadge(m, labels), badge]);
                     const want = idsWhere(m, (c) => (condition === 'LESSER' ? Date.parse(c.notAfter) < Date.parse(instant) : Date.parse(c.notAfter) >= Date.parse(instant)));
                     const filters = [isolation(m.prefix), propertyFilter('NOT_AFTER', condition, instant)];
                     await expectRowsAre(inventory, api, { manifest: m, ids: want, filters, seen });
@@ -80,7 +80,7 @@ test.describe('Certificate list filter: dates and durations', { tag: tags.regres
             const seen = await inventory.addFilter({ source: labels.source('property'), field, condition: labels.condition('IN_NEXT'), value: '30d' });
             expect(filtersDifference(seen.body.filters, [wire(isolation(m.prefix)), wire(f)]), 'the request carries IN_NEXT P30D').toBeUndefined();
             await inventory.assertFilterBadges([
-                expectedBadgeText({ source: labels.source('property'), field: 'Common Name', condition: labels.condition('STARTS_WITH'), value: m.prefix }),
+                isolationBadge(m, labels),
                 expectedBadgeText({ source: labels.source('property'), field, condition: labels.condition('IN_NEXT'), value: '30d' }),
             ]);
             await expectRowsAre(inventory, api, { manifest: m, ids: row.expect(m), filters: [isolation(m.prefix), f], seen });
@@ -108,7 +108,7 @@ test.describe('Certificate list filter: dates and durations', { tag: tags.regres
     );
 
     test(
-        'the Expires At empty / not empty filter disables the control, sends no value and gives 0 / 24',
+        'the Expires At empty / not empty filter disables the control and sends no value',
         testMeta({
             id: 'REG-CERT-42', row: 'empty and not empty',
             prio: 'P2',
@@ -129,7 +129,7 @@ test.describe('Certificate list filter: dates and durations', { tag: tags.regres
                     const seen = await inventory.clickAddFilter();
                     expect(filtersDifference(seen.body.filters, [wire(isolation(m.prefix)), wire(f)]), 'no value key was sent').toBeUndefined();
                     await inventory.assertFilterBadges([
-                        expectedBadgeText({ source: labels.source('property'), field: 'Common Name', condition: labels.condition('STARTS_WITH'), value: m.prefix }),
+                        isolationBadge(m, labels),
                         expectedBadgeText({ source: labels.source('property'), field, condition: labels.condition(f.condition) }),
                     ]);
                     await expectRowsAre(inventory, api, { manifest: m, ids: row.expect(m), filters: [isolation(m.prefix), f], seen });
@@ -155,7 +155,7 @@ test.describe('Certificate list filter: dates and durations', { tag: tags.regres
             const seen = await inventory.addFilter({ source: labels.source('property'), field, condition: labels.condition('IN_NEXT'), value: '2d 30m' });
             expect(filtersDifference(seen.body.filters, [wire(isolation(m.prefix)), wire(f)]), 'the request carries P2DT30M').toBeUndefined();
             await inventory.assertFilterBadges([
-                expectedBadgeText({ source: labels.source('property'), field: 'Common Name', condition: labels.condition('STARTS_WITH'), value: m.prefix }),
+                isolationBadge(m, labels),
                 expectedBadgeText({ source: labels.source('property'), field, condition: labels.condition('IN_NEXT'), value: '2d 30m' }),
             ]);
             // The expected set: expiries between the seed clock and clock + 2 d 30 min (no seed expires that soon: the nearest is +5 d,

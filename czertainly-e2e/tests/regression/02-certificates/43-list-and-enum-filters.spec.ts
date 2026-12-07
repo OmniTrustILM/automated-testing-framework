@@ -6,7 +6,7 @@ import { badgeOfFilter, expectedBadgeText, widgetSpecOf } from '../../../utils/r
 import { filtersDifference } from '../../../utils/regression/inventory/certificateListOracle';
 import { isolation } from '../../../utils/regression/inventory/searchApi';
 import { COLLECTION_ROWS, FilterRow, LIST_ROWS } from '../../../utils/regression/inventory/searchTables';
-import { expectRowsAre, wire } from '../../../utils/regression/inventory/certificateListSteps';
+import { expectRowsAre, isolationBadge, wire } from '../../../utils/regression/inventory/certificateListSteps';
 import { CertificateListPage } from '../../../pages/CertificateListPage';
 import { testMeta, tags } from '../../../utils/regression/tags';
 import { LIST_SPEC_TEST_MS } from '../../../utils/regression/timeouts';
@@ -48,7 +48,7 @@ test.describe('Certificate list filter: lists and enums', { tag: tags.regression
 
                 await test.step('Badge text and the wire format of the value', async () => {
                     await inventory.assertFilterBadges([
-                        expectedBadgeText({ source: labels.source('property'), field: 'Common Name', condition: labels.condition('STARTS_WITH'), value: m.prefix }),
+                        isolationBadge(m, labels),
                         badgeOfFilter(filter, catalogue, labels),
                     ]);
                     expect(filtersDifference(seen.body.filters, apiFilters.map(wire)), 'the request carries the filter').toBeUndefined();

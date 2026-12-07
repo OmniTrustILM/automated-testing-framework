@@ -29,7 +29,7 @@ test.describe('Certificate list: standard columns', { tag: tags.regression }, ()
         async ({ signedIn, api, listSeed }) => {
             const { manifest: m, labels } = listSeed;
             const inventory = await CertificateListPage.openSeeded(signedIn, listSeed, { isolate: true, pageSize: 25 });
-            await expect.poll(async () => (await inventory.commonNames()).length, { message: 'the 24 own rows are shown' }).toBe(24);
+            await expect.poll(async () => (await inventory.commonNames()).length, { message: 'every seeded row is shown' }).toBe(m.certificates.length);
 
             await test.step('The 16 columns, in order, with the shipped headings', async () => {
                 await inventory.assertColumns(STANDARD_COLUMNS.map((c) => c.id));
@@ -37,7 +37,7 @@ test.describe('Certificate list: standard columns', { tag: tags.regression }, ()
             });
 
             const apiRows = await searchAllRows(api, { filters: [isolation(m.prefix)], includeArchived: false });
-            expect(uuidSet(apiRows), 'the API holds the same 24 rows').toEqual(uuidsOfIds(m, m.certificates.map((c) => c.id)));
+            expect(uuidSet(apiRows), 'the API holds the same rows').toEqual(uuidsOfIds(m, m.certificates.map((c) => c.id)));
             const zone = await inventory.browserTimeZone();
             const ctx = { timeZone: zone, labels };
 
@@ -56,8 +56,8 @@ test.describe('Certificate list: standard columns', { tag: tags.regression }, ()
 
             await test.step('Seeded rows: state label, Archived badge, owner and group cells', async () => {
                 const state = labels.display('CertificateState', 'issued');
-                expect(await inventory.cellTexts('property:CERTIFICATE_STATE'), 'state label of every uploaded certificate').toEqual(Array(24).fill(state));
-                expect(await inventory.cellTexts('property:ARCHIVED'), 'Archived badge').toEqual(Array(24).fill('No'));
+                expect(await inventory.cellTexts('property:CERTIFICATE_STATE'), 'state label of every uploaded certificate').toEqual(Array(m.certificates.length).fill(state));
+                expect(await inventory.cellTexts('property:ARCHIVED'), 'Archived badge').toEqual(Array(m.certificates.length).fill('No'));
                 const c08 = await inventory.readRow(certById(m, 'C08').commonName);
                 expect(c08[COLUMN.owner].empty, 'the ownerless certificate shows the placeholder, not a word').toBe(true);
                 const c01 = await inventory.readRow(certById(m, 'C01').commonName);

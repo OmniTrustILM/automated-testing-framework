@@ -6,7 +6,7 @@ import { expect } from '../../../fixtures/testFixtures';
 import type { CertificateListPage } from '../../../pages/CertificateListPage';
 import type { ListObservation } from '../../../pages/ui/list';
 import type { GuardedApi } from '../guard/types';
-import type { PlatformLabels } from './fieldLabels';
+import { expectedBadgeText, type PlatformLabels } from './fieldLabels';
 import { Filter, searchAllRows, uuidSet } from './searchApi';
 import { expectedOrderGroups, orderProblem, SortField } from './searchTables';
 import { CertId, certById, SeedAManifest, uuidsOfIds } from './seedFull';
@@ -31,6 +31,11 @@ interface ExpectedRows {
     ids: readonly CertId[];
     filters: Filter[];
     seen: ListObservation;
+}
+
+/** The filter badge the isolation filter (Common Name starts with the run prefix) shows. */
+export function isolationBadge(m: SeedAManifest, labels: PlatformLabels): string {
+    return expectedBadgeText({ source: labels.source('property'), field: 'Common Name', condition: labels.condition('STARTS_WITH'), value: m.prefix });
 }
 
 /** The rows the page shows are exactly `ids`, and the API search for the same filters agrees on the uuid set and the count. */

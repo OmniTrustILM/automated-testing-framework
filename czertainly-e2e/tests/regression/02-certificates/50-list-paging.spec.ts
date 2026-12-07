@@ -48,12 +48,12 @@ test.describe('Certificate list: paging', { tag: tags.regression }, () => {
                     await inventory.assertPager({ page: pageNumber, pages: 3 });
                     await expect.poll(async () => (await visibleIds(inventory, m)).length).toBe(size);
                     slices.push(await visibleIds(inventory, m));
-                    expect(await inventory.pagerSummary()).toEqual({ from: index * 10 + 1, to: index * 10 + size, total: 24 });
+                    expect(await inventory.pagerSummary()).toEqual({ from: index * 10 + 1, to: index * 10 + size, total: m.certificates.length });
                 });
             }
             const union = slices.flat();
-            expect(new Set(union).size, 'rows are distinct across the pages').toBe(24);
-            expect([...union].sort(), 'the union is the set of 24 seeds').toEqual(m.certificates.map((c) => c.id).sort());
+            expect(new Set(union).size, 'rows are distinct across the pages').toBe(m.certificates.length);
+            expect([...union].sort(), 'the union is the set of seeded rows').toEqual(m.certificates.map((c) => c.id).sort());
             expect(union, 'the pages walk the default order').toEqual([...SEED_A_DEFAULT_ORDER]);
         },
     );
@@ -80,9 +80,9 @@ test.describe('Certificate list: paging', { tag: tags.regression }, () => {
             expect(await inventory.selectedPageSize()).toBe(50);
             const names = await inventory.commonNames();
             expect(names, 'the first visible row of page 3 is still visible').toContain(firstVisible);
-            expect(names).toHaveLength(24);
+            expect(names).toHaveLength(m.certificates.length);
             await inventory.assertPagerHidden(); // one page left
-            expect(await inventory.pagerSummary()).toEqual({ from: 1, to: 24, total: 24 });
+            expect(await inventory.pagerSummary()).toEqual({ from: 1, to: m.certificates.length, total: m.certificates.length });
         },
     );
 
@@ -125,7 +125,7 @@ test.describe('Certificate list: paging', { tag: tags.regression }, () => {
             const inventory = await CertificateListPage.openSeeded(signedIn, listSeed, { isolate: true, pageSize: 25 });
 
             await test.step('24 rows at size 25: one page, the size control stays', async () => {
-                await expect.poll(async () => (await inventory.commonNames()).length).toBe(24);
+                await expect.poll(async () => (await inventory.commonNames()).length).toBe(m.certificates.length);
                 await inventory.assertPagerHidden();
                 await inventory.assertPageSizeControl(true);
             });
@@ -147,7 +147,7 @@ test.describe('Certificate list: paging', { tag: tags.regression }, () => {
 
             await test.step('removing the badge brings the rows and the size control back', async () => {
                 await inventory.removeFilterBadge(none);
-                await expect.poll(async () => (await inventory.commonNames()).length).toBe(24);
+                await expect.poll(async () => (await inventory.commonNames()).length).toBe(m.certificates.length);
                 await inventory.assertPageSizeControl(true);
             });
         },

@@ -37,6 +37,20 @@ async function expectNothingCreated(api: GuardedApi, prefix: string): Promise<vo
     expect(found.totalItems, `certificates under ${prefix}`).toBe(0);
 }
 
+/** The opening step of every row: guards start after the sign-in (the identity provider's pages are not the wizard's), then the wizard opens. */
+async function openImportWizard(certificates: CertificatePage, guards: BrowserGuards, mark: string): Promise<void> {
+    guards.start();
+    guards.mark(mark);
+    await certificates.goToList();
+    await certificates.openImportModal();
+}
+
+/** The closing step of every row: no browser finding, and nothing was created. */
+async function expectClean(guards: BrowserGuards, api: GuardedApi, prefix: string): Promise<void> {
+    guards.assertZero();
+    await expectNothingCreated(api, prefix);
+}
+
 /** The refused answer: 422 with the body shape of core (a JSON array of non-empty strings) and exactly this message. */
 function expectRefusalAnswer(answer: ApiAnswer, text: string): void {
     expectRefused(answer, { status: 422, text, what: 'POST /v1/inspections' });
@@ -89,10 +103,7 @@ test.describe('import wizard and its refusals', { tag: tags.regression }, () => 
                 const wizard = certificates.importDialog;
 
                 await test.step('Open Import certificates and keys, choose the file', async () => {
-                    guards.start(); // after the sign-in (the `signedIn` fixture): the identity provider's pages are not the wizard's
-                    guards.mark(r.row);
-                    await certificates.goToList();
-                    await certificates.openImportModal();
+                    await openImportWizard(certificates, guards, r.row);
                 });
 
                 const answer = await wizard.chooseFile(file);
@@ -106,8 +117,7 @@ test.describe('import wizard and its refusals', { tag: tags.regression }, () => 
                 });
 
                 await test.step('No console error, page error, 5xx or unexpected 4xx; nothing was created', async () => {
-                    guards.assertZero();
-                    await expectNothingCreated(api, base);
+                    await expectClean(guards, api, base);
                 });
                 await wizard.cancel();
             });
@@ -123,10 +133,7 @@ test.describe('import wizard and its refusals', { tag: tags.regression }, () => 
             const wizard = certificates.importDialog;
 
             await test.step('Open the dialog, choose the protected PKCS#12 without a password', async () => {
-                guards.start();
-                guards.mark('pkcs12');
-                await certificates.goToList();
-                await certificates.openImportModal();
+                await openImportWizard(certificates, guards, 'pkcs12');
             });
             const missing = await wizard.chooseFile(asFile('protected.p12', p12.bytes, 'application/x-pkcs12'));
             await test.step('Missing password: 422 integrity text, alert, File password offered, Import disabled', async () => {
@@ -145,8 +152,7 @@ test.describe('import wizard and its refusals', { tag: tags.regression }, () => 
             });
 
             await test.step('No browser findings; nothing was created', async () => {
-                guards.assertZero();
-                await expectNothingCreated(api, base);
+                await expectClean(guards, api, base);
             });
             await wizard.cancel();
         });
@@ -164,10 +170,7 @@ test.describe('import wizard and its refusals', { tag: tags.regression }, () => 
             const wizard = certificates.importDialog;
 
             await test.step('Open the dialog, choose the 5 242 881-byte file', async () => {
-                guards.start();
-                guards.mark('over-limit');
-                await certificates.goToList();
-                await certificates.openImportModal();
+                await openImportWizard(certificates, guards, 'over-limit');
             });
             const answer = await wizard.chooseFile(asFile('over-limit.pem', file, 'application/x-pem-file'));
             skipOnIngressRefusal(answer);
@@ -181,8 +184,7 @@ test.describe('import wizard and its refusals', { tag: tags.regression }, () => 
             });
 
             await test.step('No browser findings; nothing was created', async () => {
-                guards.assertZero();
-                await expectNothingCreated(api, base);
+                await expectClean(guards, api, base);
             });
             await wizard.cancel();
         });
@@ -199,10 +201,7 @@ test.describe('import wizard and its refusals', { tag: tags.regression }, () => 
             const wizard = certificates.importDialog;
 
             await test.step('Open the dialog, choose the 5 242 880-byte file', async () => {
-                guards.start();
-                guards.mark('at-limit');
-                await certificates.goToList();
-                await certificates.openImportModal();
+                await openImportWizard(certificates, guards, 'at-limit');
             });
             const answer = await wizard.chooseFile(asFile('at-limit.pem', file, 'application/x-pem-file'));
             skipOnIngressRefusal(answer);
@@ -224,9 +223,8 @@ test.describe('import wizard and its refusals', { tag: tags.regression }, () => 
             });
 
             await test.step('No browser findings; nothing was created (Cancel only)', async () => {
-                guards.assertZero();
                 await wizard.cancel();
-                await expectNothingCreated(api, base);
+                await expectClean(guards, api, base);
             });
         });
 
@@ -241,10 +239,7 @@ test.describe('import wizard and its refusals', { tag: tags.regression }, () => 
             const wizard = certificates.importDialog;
 
             await test.step('Open the dialog, choose the CSR file', async () => {
-                guards.start();
-                guards.mark('csr');
-                await certificates.goToList();
-                await certificates.openImportModal();
+                await openImportWizard(certificates, guards, 'csr');
             });
             const answer = await wizard.chooseFile(asFile('request.csr', file, 'application/pkcs10'));
 
@@ -264,8 +259,7 @@ test.describe('import wizard and its refusals', { tag: tags.regression }, () => 
             });
 
             await test.step('No browser findings; nothing was created', async () => {
-                guards.assertZero();
-                await expectNothingCreated(api, base);
+                await expectClean(guards, api, base);
             });
             await wizard.cancel();
         });
