@@ -11,6 +11,8 @@ import { getCertificate } from '../../../utils/regression/apiReads';
 import { testMeta, tags } from '../../../utils/regression/tags';
 import { LIFECYCLE_MS } from '../../../utils/regression/timeouts';
 import type { JsonObject } from '../../../utils/regression/json';
+import { cloneRunRaProfile, type RunRaProfile } from '../../../utils/regression/ownRaProfiles';
+import { isIssueOnly } from '../../../utils/regression/ledger/ledger';
 
 /** The `cus_key_length` rule attributes: the condition option matching `condition`, the integer `length`. */
 function keyLengthAttributes(rule: JsonObject, condition: 'Equals' | 'NotEquals' | 'Greater' | 'Lesser', length: number): JsonObject[] {
@@ -41,10 +43,12 @@ test.describe('Compliance profiles (API)', { tag: tags.regression }, () => {
             const keyLength = rules.find((r) => String(r.name) === 'cus_key_length');
             expect(keyLength, 'the provider offers cus_key_length').toBeTruthy();
             const rule = { ruleUuid: String(keyLength!.uuid), connectorUuid: x509!.uuid, kind: 'x509' };
-            const raRef = { uuid: ra.uuid, name: ra.name, kind: 'own' } as const;
+            // A pre-existing issue-only run profile (REG_RA_PROFILE_NAME) cannot take the association: the test clones its own then.
+            const target: RunRaProfile = isIssueOnly(ra) ? await cloneRunRaProfile(api, own.spec, 'comp') : ra;
+            const raRef = { uuid: target.uuid, name: target.name, kind: 'own' } as const;
 
             const certificate = await test.step('Own RSA-2048 certificate on the run RA profile', async () =>
-                own.certificate.issue(ra, { suffix: 'comp', sans: { dns: [], ip: [] }, fillRequiredAttributes: true, note: 'compliance subject' }));
+                own.certificate.issue(target, { suffix: 'comp', sans: { dns: [], ip: [] }, fillRequiredAttributes: true, note: 'compliance subject' }));
             const profile = await createOwnComplianceProfile(api, own.spec, 'comp');
             expect((await associateOwnComplianceProfile(api, profile, 'raProfiles', raRef)).status(), 'the profile is associated with the RA profile').toBeLessThan(300);
 

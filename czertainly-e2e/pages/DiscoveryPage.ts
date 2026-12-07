@@ -8,7 +8,7 @@ import { DEF_CERTIFICATE_TABLE_HEADERS, CERTIFICATE_DETAILS_TABS } from '../util
 import { Navigation } from './Navigation';
 import type { CreateAnswer } from './ui/createAnswer';
 import { submitCreate, waitForDetailRoute } from './ui/detailRoute';
-import { fillText } from './ui/form';
+import { customAttributesDefined, fillRequiredCustomAttributes, fillText } from './ui/form';
 import { chooseOption } from './ui/select';
 const logger = new Logger('DiscoveryPage');
 
@@ -126,6 +126,7 @@ export class DiscoveryPage {
         await fillText(this.targetInput, o.hosts);
         if (o.ports) await fillText(this.portInput, o.ports);
         if (o.parallel !== undefined) await fillText(this.parallelExecutionsInput, String(o.parallel));
+        await fillRequiredCustomAttributes(this.page, this.modal, 'qa', await customAttributesDefined(this.page, 'discoveries'));
         await expect(this.createButton).toBeEnabled();
         return submitCreate(this.page, this.createButton, { endpoint: '/v1/discoveries' });
     }

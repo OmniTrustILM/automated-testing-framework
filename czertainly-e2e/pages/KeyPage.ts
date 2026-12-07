@@ -7,7 +7,7 @@ import { Download, Locator, Page, Request, Response, expect } from '@playwright/
 import { Logger } from '../utils/Logger';
 import { CreateAnswer, createAnswerOf } from './ui/createAnswer';
 import { submitCreate, waitForDetailRoute } from './ui/detailRoute';
-import { fillText } from './ui/form';
+import { customAttributesDefined, fillRequiredCustomAttributes, fillText } from './ui/form';
 import { chooseOption, readSelectOptions, selectOfTrigger } from './ui/select';
 import { ButtonState, expectButtons } from './ui/toolbar';
 import { widgetTitled } from './ui/widget';
@@ -225,6 +225,7 @@ export class KeyPage {
         await fillText(this.keyAliasInput, options.alias);
         await chooseOption(this.page, this.keyAlgorithmTrigger, f.algorithm);
         if (option !== undefined) await chooseOption(this.page, this.keySpecTrigger(SCP_ATTR[f.spec[0].attribute].name), option);
+        await fillRequiredCustomAttributes(this.page, this.dialog, 'qa', await customAttributesDefined(this.page, 'keys'));
     }
 
     /** Clicks Create (twice with `doubleClick`) and returns the first create answer; the redirect is not waited for. */

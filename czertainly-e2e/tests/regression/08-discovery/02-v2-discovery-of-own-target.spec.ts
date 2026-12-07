@@ -26,7 +26,12 @@ test.describe('V2 discovery of the own TLS target', { tag: tags.regression }, ()
                 await page.reload();
                 const uiLabel = await ui.readStatusLabel();
                 const after = (await getDiscovery(api, run.uuid)).status;
-                expect([STATUS_LABEL[before as DiscoveryStatus], STATUS_LABEL[after as DiscoveryStatus]], 'a reload mid-run shows a status the API showed around it').toContain(uiLabel);
+                // The run may pass a state between the two reads: any forward state from `before` to `after` is one the run had.
+                const ORDER: DiscoveryStatus[] = ['inProgress', 'processing', 'completed'];
+                const from = ORDER.indexOf(before as DiscoveryStatus);
+                const to = ORDER.indexOf(after as DiscoveryStatus);
+                const seen = from >= 0 && to >= from ? ORDER.slice(from, to + 1) : [before, after] as DiscoveryStatus[];
+                expect(seen.map((s) => STATUS_LABEL[s]), 'a reload mid-run shows a status the run had between the two API reads').toContain(uiLabel);
             });
 
             await test.step('The run goes inProgress → processing → completed', async () => {

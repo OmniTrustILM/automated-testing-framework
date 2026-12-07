@@ -104,7 +104,8 @@ async function createKeyThroughForm(
         const answers = (answered.length ? answered : first ? [first] : []).map((a) =>
             (a.request === first?.request && a.uuid === undefined ? { ...a, uuid: first.uuid } : a));
         answers.forEach((each, i) => record(each, i === 0 ? note : `${note} (another create of the double click)`));
-        const dropped = creates.requests() - answers.length;
+        // A dropped answer, or an accepted one whose body gave no uuid: either leaves a key only a by-name lookup finds.
+        const dropped = creates.requests() - answers.length + answers.filter((a) => a.status < 300 && !a.uuid).length;
         if (dropped > 0) {
             const known = new Set(recorded.map((r) => r.uuid));
             try {
