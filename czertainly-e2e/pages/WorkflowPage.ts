@@ -4,13 +4,13 @@
  */
 import { expect, Locator, Page } from '@playwright/test';
 import { Logger } from '../utils/Logger';
-import { badgeTextOf } from '../utils/regression/inventory/fieldLabels';
 import { escapeRegExp } from '../utils/regression/text';
 import { FILTER_BADGE_REOPEN_MS } from '../utils/regression/timeouts';
 import type { CreateAnswer } from './ui/createAnswer';
 import { submitCreate, waitForDetailRoute } from './ui/detailRoute';
 import { fillFilterText } from './ui/filter';
 import { fillText, setSwitch } from './ui/form';
+import { readFilterBadges } from './ui/list';
 import { openHashRoute } from './ui/openHashRoute';
 import { chooseOption, chooseOptions, describeChoice, OptionChoice, readSelectOptions, selectById, SelectHandle } from './ui/select';
 import { widgetTitled } from './ui/widget';
@@ -287,7 +287,10 @@ export class WorkflowPage {
     /** Clicks a saved badge and reads the raw codes it repopulates the three selects with. */
     async readConditionItemCodes(index: number): Promise<{ source: string; field: string; condition: string }> {
         await this.conditionItemBadgeTexts();
-        await this.conditionItemBadges.nth(index).click();
+        const badge = this.conditionItemBadges.nth(index);
+        // Since fe-administrator#2425 the badge opens through its first inner button, and list values are chips after it.
+        const toggle = badge.getByRole('button').filter({ hasNotText: 'Remove badge' }).first();
+        await ((await toggle.count()) ? toggle : badge).click();
         // The widget repopulates the selects in a useEffect AFTER the click: wait until each hidden select holds a code, then read.
         for (const input of [this.sourceCodeInput, this.fieldCodeInput, this.conditionCodeInput]) {
             await expect(input, 'the select is repopulated from the clicked badge').not.toHaveValue('');
@@ -299,9 +302,10 @@ export class WorkflowPage {
     private async conditionItemBadgeTexts(): Promise<string[]> {
         let texts: string[] = [];
         await expect(async () => {
-            texts = (await this.conditionItemBadges.allInnerTexts()).map(badgeTextOf);
-            expect(texts.length, 'the widget shows badges').toBeGreaterThan(0);
-            expect(texts.every(Boolean), `every badge is rendered (the catalogue is loaded): ${JSON.stringify(texts)}`).toBe(true);
+            const shown = await this.conditionItemBadges.count();
+            texts = await readFilterBadges(this.conditionItemBadges);
+            expect(shown, 'the widget shows badges').toBeGreaterThan(0);
+            expect(texts.length, `every badge is rendered (the catalogue is loaded): ${JSON.stringify(texts)}`).toBe(shown);
         }).toPass({ timeout: FILTER_BADGE_REOPEN_MS });
         return texts;
     }
