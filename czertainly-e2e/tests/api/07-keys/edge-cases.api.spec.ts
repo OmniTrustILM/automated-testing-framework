@@ -80,7 +80,7 @@ test.describe('Key edge rows', { tag: tags.api }, () => {
 
     test.fixme('a PKCS#11 token generates, signs and encrypts with the RSA and EC keys it supports',
         testMeta({ id: 'API-KEY-26', prio: 'P1', issue: ['ilm#431', 'ilm#457'], needs: 'pkcs11', bug: 'pkcs11-cryptography-provider#107', parked: 'the PKCS#11 token chain (a vault-backed PIN secret) does not exist on a tier yet; ilm#457 collects the rows waiting for environment changes', rule: ['PKCS#11 column of the algorithm matrix (RSA 3072 only on PKCS#11; SoftHSM: RSA and ECDSA only, ilm#415); the PKCS#11 provider declares STATELESS only: no import / export; pkcs11-cryptography-provider#107'] }),
-        async ({ api, own }, testInfo) => {
+        async ({ api, own }) => {
             test.setTimeout(API_TOKEN_MATRIX_TEST_MS);
             const wanted = settings().pkcs11Connector;
             const p11 = await findConnector(api, wanted);
@@ -118,7 +118,8 @@ test.describe('Key edge rows', { tag: tags.api }, () => {
                         const d = await cipherWithItem(api, priv, 'decrypt', cipherOutputOf(await e.json())!, attrs(pkcs1));
                         expect(cipherOutputOf(await d.json()), `${family}: decrypt returns the plain data`).toBe(data);
                         const oe = await cipherWithItem(api, pub, 'encrypt', data, attrs(oaep));
-                        if (oe.status() !== 200) oaepRefused.push(family);
+                        expect([200, 422], `${family}: OAEP-SHA-256 answer ${(await oe.text()).slice(0, 200)}`).toContain(oe.status());
+                        if (oe.status() === 422) oaepRefused.push(family);
                     }
                 });
             }
