@@ -154,7 +154,7 @@ test.describe('filter value lists', () => {
                 { name: 'tokens', actions: [], objects: [{ uuid: tokenUuid, name: String(token.tokenInstanceName), allow: ['list', 'members'], deny: [] }] },
             ],
         });
-        expect(valueNames(field(await fieldsOf(persona.api, KEYS_SEARCH), 'Parameter Set')).length, 'P-key-t: Parameter Set').toBeGreaterThan(0);
+        expectTyped(field(await fieldsOf(persona.api, KEYS_SEARCH), 'Parameter Set'), 'P-key-t: Parameter Set');
     });
 
     test('S36: an RA profile under an authority the caller may not list stays out of the filters', { tag: REGRESSION }, async () => {

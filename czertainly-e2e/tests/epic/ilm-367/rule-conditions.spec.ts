@@ -122,7 +122,7 @@ test.describe('rule condition values', () => {
     test('S38: a rule value the field\'s catalogue does not offer is kept when its operator is changed', { tag: REGRESSION }, async ({ page }) => {
         const ruleName = `${run}-s38-compliance`;
         const profilePage = await openComplianceRule(page);
-        await profilePage.items.chooseOperator('not equalz');
+        await profilePage.items.chooseOperator('not equals');
         test.fail(true, 'Changing the operator clears a value the catalogue does not offer');
         await profilePage.items.commit();
         await profilePage.save();
