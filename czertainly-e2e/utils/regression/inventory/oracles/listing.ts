@@ -36,6 +36,15 @@ export async function retryOnceWithReread<T>(label: string, log: RunLog, fn: () 
     }
 }
 
+/** retryOnceWithReread over a listing: the second attempt reads the baseline again, so rows changed since the first read do not fail both. */
+export async function retryWithFreshBaseline<T>(run: ListingRun, label: string, fn: () => Promise<T>): Promise<T> {
+    let again = false;
+    return retryOnceWithReread(label, run.log, async () => {
+        if (again) run.baseline = await loadBaseline(run.transport, run.spec);
+        again = true;
+        return fn();
+    });
+}
 
 export interface ListingRun {
     transport: Transport;
