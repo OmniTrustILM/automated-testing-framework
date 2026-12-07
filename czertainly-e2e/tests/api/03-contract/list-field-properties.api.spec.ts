@@ -15,11 +15,7 @@ import type { GuardedApi } from '../../../utils/regression/guard/types';
 
 const ISSUES = ['ilm#428', 'ilm#442'];
 
-/**
- * The oracles of one listing over its live data: every mapped property field (row predicates, exact sets on a complete baseline, count
- * relations), the unmapped fields by count relations, AND pairs, and the sort composition of every sortable field (the per-field sort
- * both ways is API-GEN-11[sort.*]).
- */
+/** The oracles of one listing over its live data: mapped and unmapped property fields, AND pairs and the sort composition of every sortable field. */
 async function runListing(api: GuardedApi, testInfo: { annotations: Array<{ type: string; description?: string }> }, spec: ListingSpec, opts: { sorts: boolean }): Promise<void> {
     const t: Transport = transportThroughGuard(api);
     const log = new RunLog();

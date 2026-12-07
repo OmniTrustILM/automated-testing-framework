@@ -5,9 +5,9 @@
 import { expect } from '@playwright/test';
 import { GuardedApi } from '../guard/types';
 import { createOwn, deleteOwn, probeCollectionCreate } from '../ownCrud';
-import { OwnRef } from '../ledger/ledger';
+import { OwnRef, recordCreated } from '../ledger/ledger';
 import { runId, ownName } from '../ledger/runState';
-import { assertOwnLive } from '../ledger/ownership';
+import { assertOwnLive, checkOwnership } from '../ledger/ownership';
 import { EVENT, EventCode } from './eventVocabulary';
 import { sendJson } from './workflowRequests';
 import { ApiAnswer } from '../apiReads';
@@ -200,4 +200,12 @@ export async function listKind(api: GuardedApi, kind: WorkflowKind, resource?: s
     const sent = await sendJson(api, 'GET', `${kindPath(kind)}${resource ? `?resource=${encodeURIComponent(resource)}` : ''}`);
     expect(sent.status, `GET ${kindPath(kind)}`).toBe(200);
     return Array.isArray(sent.json) ? sent.json : [];
+}
+
+/** Ledger for a REFUSED create that may still have persisted something: records every object of this run's prefix with exactly this name that the ledger does not know; returns the uuids found. */
+export async function recordNamedKind(api: GuardedApi, kind: WorkflowKind, name: string, spec: string): Promise<string[]> {
+    if (!name.startsWith(`${runId()}-`)) return [];
+    const found = (await listKind(api, kind)).filter((r) => r.name === name).map((r) => String(r.uuid));
+    for (const uuid of found) if (!checkOwnership({ uuid }).own) recordCreated(kind, { uuid, name }, { spec, note: 'persisted by a refused create' });
+    return found;
 }

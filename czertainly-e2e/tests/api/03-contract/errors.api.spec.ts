@@ -39,10 +39,7 @@ async function refusedMethodAnswer(api: GuardedApi, testInfo: TestInfo, method: 
     return { skip: false, problems: verdict.problems };
 }
 
-/**
- * A refused create answered 2xx: the object is recorded in the ledger FIRST (the run-end teardown removes it), then the
- * caller fails the assertion. Returns the problem text.
- */
+/** A refused create answered 2xx: records the object in the ledger before the caller fails the assertion; returns the problem text. */
 async function recordAcceptedGroup(api: GuardedApi, own: OwnObjects, p: ApiAnswer, name: string | undefined, id: string): Promise<string> {
     let uuid = typeof (p.json as { uuid?: unknown } | undefined)?.uuid === 'string' ? (p.json as { uuid: string }).uuid : undefined;
     if (!uuid && name) {
@@ -110,20 +107,15 @@ test.describe('error contract', { tag: tags.api }, () => {
             expect(problems.join('\n'), 'requests of the battery that break the error contract').toBe('');
         });
 
-    // Fixed as today's behaviour (unexpected product behaviour, not reported): the 400 for an enum query parameter names the application
-    // class of the enum, a package name in an error body, against the contract asserted above ("no stack trace, class or package name, SQL
-    // or file path in any error body"). The answer is the same on every run, so today's answer is asserted: the row turns red the day the
-    // message is cleaned up, and then becomes the "names no application class" assertion. When the defect is filed it takes `bug` and
-    // `test.fail()` instead of the pin.
-    test('a 400 for an unknown enum query value names the application enum class today',
+    test('a 400 for an unknown enum query value names no application class',
         testMeta({
-            id: 'API-GEN-01', row: 'leak.enum-query', prio: 'P3', issue: ISSUES, pin: 'enum-query-names-application-class',
+            id: 'API-GEN-01', row: 'leak.enum-query', prio: 'P3', issue: ISSUES,
             rule: [
-                'no class or package name in any error body is the rule (a path / query type error shows the JDK types only), but the 400 for an unknown enum query value names the enum class today',
-                'observed on the OID category, attribute content type and statistics period query parameters (ilm#442): the message names com.otilm.api.model… and annotation types; a suspected product defect, not filed, so this row pins today\'s answer',
+                'no class or package name in any error body is the rule (a path / query type error shows the JDK types only)',
+                'observed on the OID category, attribute content type and statistics period query parameters (ilm#442): the 400 message names com.otilm.api.model… and annotation types',
             ],
         }),
-        async ({ api }, testInfo) => {
+        async ({ api }) => {
             const urls = ['/api/v1/oids/system?category=bogus', '/api/v1/attributes/custom?attributeContentType=bogus', '/api/v1/statistics/signingRecords?period=bogus'];
             const named: string[] = [];
             for (const url of urls) {
@@ -131,8 +123,8 @@ test.describe('error contract', { tag: tags.api }, () => {
                 expect(p.status, `${url}: an unknown enum value is a 400`).toBe(400);
                 if (/com\.otilm\.api\.model\./.test(p.text)) named.push(url.split('?')[0]);
             }
-            testInfo.annotations.push({ type: 'pinned', description: `the 400 body names an application package on: ${named.join(', ') || 'no endpoint'}` });
-            expect(named, 'the 400 body of every probed enum query parameter names the application enum class (this turns red when the message is cleaned up)').toEqual(urls.map((u) => u.split('?')[0]));
+            test.fail(true, 'the 400 body of an unknown enum query value names the application enum class instead of a neutral message');
+            expect(named, 'no 400 body of a probed enum query parameter names the application enum class').toEqual([]);
         });
 
     const LISTING_LABEL: Record<string, string> = { certificates: 'certificates', keys: 'keys', discoveries: 'discoveries', auditLogs: 'audit log', oids: 'OID' };
@@ -275,7 +267,7 @@ test.describe('error contract', { tag: tags.api }, () => {
             async ({ api, own }) => {
                 const p = await sendCaseRequest(api, contentTypeReq(r));
                 if (r.resource === 'groups' && p.status >= 200 && p.status < 300) throw new Error(await recordAcceptedGroup(api, own, p, nameInBody(r.data), `API-GEN-06[${r.id}]`));
-                expect(p.status, `${r.contentType} on ${r.url} is refused: ${p.text.slice(0, 160)}`).toBeGreaterThanOrEqual(400);
+                expect([415, 500], `${r.contentType} on ${r.url} answers the bug's 500 or the fixed 415: ${p.text.slice(0, 160)}`).toContain(p.status);
                 test.fail(true, 'core#2140: an unsupported Content-Type answers 500, expected 415');
                 expect(p.status, `${r.contentType} on ${r.url}: ${p.text.slice(0, 160)}`).toBe(415);
                 expect(checkResponse({ status: 415 }, p), 'the 415 keeps the error-contract shape').toEqual([]);

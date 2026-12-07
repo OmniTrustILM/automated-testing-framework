@@ -4,7 +4,7 @@
  */
 import { expect, test } from '../../../fixtures/regressionFixtures';
 import { attributeLabel, EMAIL_TEMPLATE, emailAttributes, reservedSender, reservedWebhookUrl, webhookAttributes } from '../../../utils/regression/events/notificationAttributes';
-import { createOwnInstance, instanceBody, listInstances, mentions, probeInstance } from '../../../utils/regression/events/notificationInstances';
+import { createOwnInstance, instanceBody, mentions, probeInstance } from '../../../utils/regression/events/notificationInstances';
 import { findNotificationConnector, instanceDefinitions, NotificationConnector, NotificationKind } from '../../../utils/regression/events/notificationConnector';
 import { recordNamed } from '../../../utils/regression/events/notificationProfiles';
 import { escapeRegExp } from '../../../utils/regression/text';
@@ -15,10 +15,7 @@ import { ApiAnswer } from '../../../utils/regression/apiReads';
 
 type Api = Parameters<typeof findNotificationConnector>[0];
 
-/**
- * The notification connector of a kind. The row's declared need (`email-provider` / `webhook-provider`) has already skipped the test
- * when there is none.
- */
+/** The notification connector of a kind; the row's declared need has already skipped the test when there is none. */
 async function connectorOf(api: Api, kind: NotificationKind): Promise<NotificationConnector> {
     const connector = await findNotificationConnector(api, kind);
     expect(connector, `the ${kind} notification connector the declared need resolved`).toBeTruthy();
@@ -39,10 +36,11 @@ test.describe('Notification instance negatives (nothing created)', { tag: tags.a
         const attrs = emailAttributes(defs, { sender: reservedSender(), subject: 'seed', template: EMAIL_TEMPLATE });
         const seed = await createOwnInstance(api, own.spec, 'wf20-seed', { connector, attributes: attrs });
         const sent = await probeInstance(api, own.spec, instanceBody(connector, seed.name, attrs));
+        const carrying = await recordNamed(api, 'instances', seed.name, own.spec);
         expect(sent.status, sent.text.slice(0, 300)).toBe(409);
         expect(errorShapeOf(sent)).toBe('message');
         expect(sent.json.message).toBe(`Object of type 'NotificationInstanceReference' identified by ${seed.name} already exists.`);
-        expect((await listInstances(api)).filter((i) => i.name === seed.name).map((i) => i.uuid), 'exactly the seed instance carries the name').toEqual([seed.uuid]);
+        expect(carrying, 'exactly the seed instance carries the name').toEqual([seed.uuid]);
     });
 
     test('an unknown connector is refused with 404', rowMeta('b', '404 unknown connector', ['email-provider']), async ({ api, own }) => {

@@ -23,10 +23,7 @@ import { JsonObject } from '../../../utils/regression/json';
 const ISSUES = ['ilm#428', 'ilm#442'];
 const DAY_MS = 24 * 3600 * 1000;
 
-/**
- * The validator of the run's OpenAPI document. Every test declares the `openapi-document` need, which skips before the test starts when
- * there is none.
- */
+/** The validator of the run's OpenAPI document; every test declares the `openapi-document` need, which skips when there is none. */
 function loadedDocument(): OpenApiValidator {
     const src = openapiSource();
     if ('skip' in src) throw new Error(src.skip);
@@ -180,7 +177,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                 test.skip(!documented.length, `the document has no 200 JSON schema for ${r.details.map((d) => d.path).join(', ')}`);
                 for (const d of r.details.filter((x) => !documented.includes(x))) testInfo.annotations.push({ type: 'not-in-document', description: `GET ${d.path} has no 200 JSON schema in the document` });
                 const list = await rowsOfList(api, r.list);
-                test.skip(list.status === 404 || list.status === 403, `${r.list.url} answers ${list.status} on this build: the resource is not served here`);
+                test.skip(list.status === 404, `${r.list.url} answers 404 on this build: the resource is not served here`);
                 expect(list.status, `${r.list.url}: ${list.text.slice(0, 160)}`).toBe(200);
                 expect(list.rows, `${r.list.url} answers a list${r.list.member ? ` in "${r.list.member}"` : ''}: ${list.text.slice(0, 160)}`).toBeDefined();
                 const existing = list.rows!.filter((row) => !hasRunFamilyPrefix(String(row.name ?? row.commonName ?? ''))).slice(0, 3);
@@ -281,7 +278,7 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
                 const use = response(e.path, e.method === 'POST' ? 'post' : 'get');
                 test.skip(!v.has(use), `the OpenAPI document has no 200 JSON schema for ${e.method} ${e.path}`);
                 const p = e.method === 'POST' ? await send(api, 'POST', e.url, { data: SEARCH_BODY }) : e.params ? await send(api, 'GET', e.url, { params: e.params }) : await readAnswer(api, e.url);
-                test.skip(p.status === 404 || p.status === 403, `${e.url} answers ${p.status} on this build / for this identity: not served here`);
+                test.skip(p.status === 404, `${e.url} answers 404 on this build: not served here`);
                 const problem = conformity(v, testInfo, e.name, p, use);
                 const paging = p.status === 200 ? pageProblems(p.json).map((x) => `${e.name}: ${x}`) : [];
                 if (e.method === 'POST' && p.status === 200) expect(readJsonOk<JsonObject>(p, e.name).itemsPerPage, 'the requested page size is echoed').toBe(10);

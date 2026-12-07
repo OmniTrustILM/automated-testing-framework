@@ -15,10 +15,7 @@ import { ApiAnswer } from '../../../utils/regression/apiReads';
 type Api = Parameters<typeof findNotificationConnector>[0];
 type Json = Record<string, any>;
 
-/**
- * The notification connector of a kind. The row's declared need (`email-provider` / `webhook-provider`) has already skipped the test
- * when there is none.
- */
+/** The notification connector of a kind; the row's declared need has already skipped the test when there is none. */
 async function connectorOf(api: Api, kind: NotificationKind): Promise<NotificationConnector> {
     const connector = await findNotificationConnector(api, kind);
     expect(connector, `the ${kind} notification connector the declared need resolved`).toBeTruthy();

@@ -59,10 +59,7 @@ export interface RevokeSeen {
     blind: boolean;
 }
 
-/**
- * Validates a revoked OWN certificate, as its detail page does: the revoke raises only `Certificate action performed`; Certificate status
- * changed comes from the validation, and only where an OCSP or CRL URL reports the revocation.
- */
+/** Validates a revoked OWN certificate; Certificate status changed comes from this validation, and only where an OCSP or CRL URL reports it. */
 export async function validateRevoked(api: GuardedApi, cert: OwnRef): Promise<RevokeSeen> {
     const result = await revalidate(api, cert);
     const checks = Object.entries((result.validationChecks ?? {}) as Record<string, { status?: string }>).filter(([k]) => /ocsp|crl/i.test(k));

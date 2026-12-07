@@ -186,8 +186,8 @@ test.describe('SCEP endpoint answers', { tag: tags.api }, () => {
             const t = await test.step('Prerequisite: an enabled SCEP profile activated on the dedicated RA profile', async () => targets(api, own.spec, env));
             const res = await test.step('POST ?operation=QaNoSuchOperation (application/x-pki-message, fixed bytes)', async () =>
                 protocolPost(`${t.raUrl}?operation=QaNoSuchOperation`, { contentType: 'application/x-pki-message', body: garbage() }));
-            await test.step('the request is refused, not accepted', async () => {
-                expect(res.status, res.text.slice(0, 300)).toBeGreaterThanOrEqual(400);
+            await test.step("the answer is the bug's 500 or the fixed 400 / 200 failure response", async () => {
+                expect([500, 400, 200], res.text.slice(0, 300)).toContain(res.status);
             });
             test.fail(true, 'core#2563: an unknown SCEP operation dereferences a null request and answers 500 instead of a badRequest failure');
             await test.step('a SCEP badRequest failure (400 JSON "…failInfo=badRequest" or a signed CertRep FAILURE as application/x-pki-message), never 5xx', async () => {

@@ -5,7 +5,7 @@
 import { expect, test } from '../../../fixtures/regressionFixtures';
 import { createOwnGroup } from '../../../utils/regression/ownGroups';
 import { EVENT } from '../../../utils/regression/events/eventVocabulary';
-import { CERT_FIELD, conditionItem, createOwnAction, createOwnCondition, createOwnExecution, createOwnRule, createOwnTrigger, kindLabel, listKind, probeWorkflowObject, setGroupsAction, triggerBody, WORKFLOW_KINDS, WorkflowKind } from '../../../utils/regression/events/workflowObjects';
+import { CERT_FIELD, conditionItem, createOwnAction, createOwnCondition, createOwnExecution, createOwnRule, createOwnTrigger, kindLabel, probeWorkflowObject, recordNamedKind, setGroupsAction, triggerBody, WORKFLOW_KINDS, WorkflowKind } from '../../../utils/regression/events/workflowObjects';
 import { errorShapeOf, errorTexts } from '../../../utils/regression/events/workflowRequests';
 import { runId } from '../../../utils/regression/ledger/runState';
 import { testMeta, tags } from '../../../utils/regression/tags';
@@ -35,12 +35,12 @@ test.describe('Duplicate names on the five workflow kinds', { tag: tags.api }, (
                     triggers: triggerBody({ event: EVENT.actionPerformed, rules: [rule], actions: [action] }),
                 };
                 const sent = await probeWorkflowObject(api, own.spec, kind, { name: first.name, ...bodies[kind] }, `duplicate ${kind} probe`);
+                const named = await recordNamedKind(api, kind, first.name, own.spec);
 
                 expect(sent.status, `a second ${kind} with the same name is refused: ${sent.text.slice(0, 200)}`).toBe(409);
                 expect(errorShapeOf(sent), '409 is a {message} body').toBe('message');
                 expect(errorTexts(sent)).toEqual([`${kindLabel(kind)} with same name already exists.`]);
-                const named = (await listKind(api, kind)).filter((r) => r.name === first.name);
-                expect(named.map((r) => r.uuid), 'a search by name returns exactly the first object').toEqual([first.uuid]);
+                expect(named, 'a search by name returns exactly the first object').toEqual([first.uuid]);
             });
     }
 });
