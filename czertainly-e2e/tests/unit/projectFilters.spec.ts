@@ -3,6 +3,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { allOf, anyOf, isMigratedBuildPhase, resolveProjectFilters, selectsTest, tierRules, withTierFilters } from '../../utils/regression/projectFilters';
+import { devTests } from '../../utils/timestamping/tags';
 
 test('or: any pattern; and: every pattern, in any order', () => {
     const o = anyOf(/@p1\b/, [/@p2\b/, /@p3\b/])!;
@@ -45,4 +46,27 @@ test('resolveProjectFilters: the project value replaces the config value (takeFi
     expect(p.grepInvert!.map(String), 'the config grepInvert applies only because the project has none').toEqual(['/@local/']);
     const [q] = resolveProjectFilters({ grepInvert: /@local/, projects: [{ name: 'q', grepInvert: /@gate/ }] });
     expect(selectsTest(q, 't @local'), 'a project grepInvert drops the config one: why withTierFilters exists').toBe(true);
+});
+
+test('TIER_KIND=kind: an @local row runs only when it is also @kind; local runs every @local row; shared none', () => {
+    const kindRow = `outage row ${devTests({ slow: true, disruptive: true, kind: true }).tag.join(' ')}`;
+    const localOnlyRow = `docker-only row ${devTests({ local: true }).tag.join(' ')}`;
+    const plainRow = `plain row ${devTests().tag.join(' ')}`;
+    const select = (env: NodeJS.ProcessEnv, title: string) => {
+        const [p] = resolveProjectFilters({ projects: withTierFilters([{ name: 'rows', grep: /@dev-tests\b/ }], { env }) });
+        return selectsTest(p, title);
+    };
+    expect(select({ TIER_KIND: 'kind' }, kindRow)).toBe(true);
+    expect(select({ TIER_KIND: 'kind' }, localOnlyRow), 'a docker-only or other block\'s @local row stays off kind').toBe(false);
+    expect(select({ TIER_KIND: 'kind' }, plainRow)).toBe(true);
+    expect(select({ TIER_KIND: 'local' }, kindRow)).toBe(true);
+    expect(select({ TIER_KIND: 'local' }, localOnlyRow)).toBe(true);
+    expect(select({}, kindRow), 'a shared tier never runs an @kind row').toBe(false);
+    expect(select({}, localOnlyRow)).toBe(false);
+});
+
+test('devTests({ kind: true }) adds @kind to a local row', () => {
+    const tag = devTests({ disruptive: true, kind: true }).tag;
+    expect(tag).toEqual(expect.arrayContaining(['@local', '@disruptive', '@kind']));
+    expect(devTests({ disruptive: true }).tag).not.toContain('@kind');
 });

@@ -20,7 +20,7 @@ import {
     removeLocalProof,
 } from '../../utils/regression/tier/localProof';
 import { ContainerProof, containerPublishes, dockerHostName, publishedHostPorts } from '../../utils/regression/tier/docker';
-import { freezeTierEnv, isLocalTier, tierIdentity, tierKind } from '../../utils/regression/tier/kind';
+import { freezeTierEnv, isKindTier, isLocalTier, tierIdentity, tierKind } from '../../utils/regression/tier/kind';
 import { isLocalHost, isLoopbackHost, isPrivateAddress, Resolver, resetResolvedHostsForTests } from '../../utils/regression/tier/dns';
 
 test.afterEach(() => resetResolvedHostsForTests());
@@ -328,4 +328,24 @@ test('describeLocalOnly skips on a shared tier, and on a local one without this 
         [false, 'local stack only (TIER_KIND=local)'],
         [false, expect.stringMatching(/no authenticated local-backend proof/)],
     ]);
+});
+
+test('TIER_KIND=kind is its own tier: not local, kept by freezeTierEnv; an unknown value is still shared', () => {
+    expect(tierKind({ TIER_KIND: 'kind' })).toBe('kind');
+    expect(isKindTier({ TIER_KIND: 'kind' })).toBe(true);
+    expect(isLocalTier({ TIER_KIND: 'kind' }), 'kind behaves as a shared tier everywhere isLocalTier() decides').toBe(false);
+    expect(isKindTier({ TIER_KIND: 'local' })).toBe(false);
+    expect(isKindTier({ TIER_KIND: 'Kind' }), 'case matters').toBe(false);
+    const env: NodeJS.ProcessEnv = { TIER_KIND: 'kind' };
+    freezeTierEnv(env);
+    expect(env.TIER_KIND).toBe('kind');
+    const odd: NodeJS.ProcessEnv = { TIER_KIND: 'kind-ish' };
+    freezeTierEnv(odd);
+    expect(odd.TIER_KIND).toBe('shared');
+});
+
+test('assertRunTier accepts a frozen TIER_KIND=kind like a shared tier', () => {
+    const env = { TIER_KIND: 'kind', BASE_URL: 'https://ilm.kind.local:30443', REG_TIER_ID: tierIdentity({ BASE_URL: 'https://ilm.kind.local:30443' }) };
+    expect(() => assertRunTier(env)).not.toThrow();
+    expect(() => assertRunTier({ ...env, TIER_KIND: 'kind-ish' })).toThrow(/not frozen/);
 });

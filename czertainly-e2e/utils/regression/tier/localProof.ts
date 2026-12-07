@@ -303,8 +303,8 @@ export function assertAuthModeAllowed(env: NodeJS.ProcessEnv = process.env, opts
 
 /** The tier checks again in the setup and run-end teardown: frozen TIER_KIND, local proof, auth mode, unchanged BASE_URL. */
 export function assertRunTier(env: NodeJS.ProcessEnv = process.env, opts: LocalProofOptions = {}): void {
-    if (settings(env).tierKind !== 'local' && settings(env).tierKind !== 'shared') {
-        throw new Error('TIER_KIND is not frozen (the REG / API configs set it to local or shared at load); ' +
+    if (!['local', 'kind', 'shared'].includes(settings(env).tierKind ?? '')) {
+        throw new Error('TIER_KIND is not frozen (the REG / API configs set it to local, kind or shared at load); ' +
             'run through playwright.regression.config.ts or playwright.api.config.ts.');
     }
     assertLocalAllowed(env, opts);
