@@ -55,7 +55,7 @@ function olderRunLine(uuid: string) {
 }
 
 /** Uploads one fixture; a 201 is recorded at once (before any assertion) with its keys, bound by the server time read before it. */
-async function uploadFixture(api: GuardedApi, own: OwnObjects, file: string): Promise<{ uuid: string; detail: Json; uploaded: boolean }> {
+async function uploadFixture(api: GuardedApi, own: OwnObjects, file: string): Promise<Json> {
     const pem = fixture(file);
     const attributes = await requiredCustomAttributes(api, 'certificates', runName('ca'));
     const createdAfter = await serverCreatedAfter(api);
@@ -76,7 +76,7 @@ async function uploadFixture(api: GuardedApi, own: OwnObjects, file: string): Pr
             test.info().annotations.push({ type: 'older run fixture', description: `${file} is on the tier from an earlier run (ledger line ${older.at}); its detail is checked read-only` });
             const detail = await getCertificate(api, String(existing!.uuid));
             expect(detail.fingerprint, 'the existing certificate').toBe(certificateFingerprint(pem.toString('utf8')));
-            return { uuid: String(existing!.uuid), detail, uploaded: false };
+            return detail;
         }
     }
     expect(answer.status, answer.status === 409
@@ -84,7 +84,7 @@ async function uploadFixture(api: GuardedApi, own: OwnObjects, file: string): Pr
         : `POST /v1/certificates/upload ${file}: ${answer.text.slice(0, 300)}`).toBe(201);
     const detail = await getCertificate(api, uuid!);
     expect(detail.fingerprint, 'the uploaded certificate').toBe(certificateFingerprint(pem.toString('utf8')));
-    return { uuid: uuid!, detail, uploaded: true };
+    return detail;
 }
 
 /** The items of a linked key: exactly one public item, with its algorithm and length. */
@@ -104,7 +104,7 @@ test.describe('ML-DSA key decoding (core#2642)', { tag: tags.api }, () => {
                 testMeta({ id: ID, row: `upload-${c.row}`, prio: 'P2', issue: ISSUE, rule: [RULE, `control (not revert-sensitive: the primary key of an uploaded certificate was never on the bug's path): ${c.file} certificate → ${c.algorithm} ${c.bits}, signature ${c.signatureAlgorithm}${c.control ? ' (classic key)' : ''}`] }),
                 async ({ api, own, needs }) => {
                     await needs.requiredAttributesFillable('certificates');
-                    const { detail } = await uploadFixture(api, own, `${c.file}.crt.pem`);
+                    const detail = await uploadFixture(api, own, `${c.file}.crt.pem`);
 
                     expect(detail.publicKeyAlgorithm, 'public key algorithm').toBe(c.algorithm);
                     expect(detail.keySize, 'key size in bits').toBe(c.bits);
@@ -121,7 +121,7 @@ test.describe('ML-DSA key decoding (core#2642)', { tag: tags.api }, () => {
             testMeta({ id: ID, row: 'upload-hybrid-ec-p256-ml-dsa-65', prio: 'P2', issue: ISSUE, rule: [RULE, 'the original report: the ML-DSA alternative key of a hybrid certificate had altKeySize -1', 'X.509 alternative key and signature (2.5.29.72 / 73 / 74): primary EC P-256 256, alternative ML-DSA-65 15616'] }),
             async ({ api, own, needs }) => {
                 await needs.requiredAttributesFillable('certificates');
-                const { detail } = await uploadFixture(api, own, 'hybrid-ec-p256-ml-dsa-65.crt.pem');
+                const detail = await uploadFixture(api, own, 'hybrid-ec-p256-ml-dsa-65.crt.pem');
 
                 expect(detail.hybridCertificate, 'a hybrid certificate').toBe(true);
                 expect(detail.publicKeyAlgorithm, 'primary key algorithm').toBe('ECDSA');

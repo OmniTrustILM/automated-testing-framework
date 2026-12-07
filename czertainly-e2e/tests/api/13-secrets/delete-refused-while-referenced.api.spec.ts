@@ -239,6 +239,7 @@ test.describe('Secret delete refused while referenced', { tag: tags.api }, () =>
             rule: [FIX, 'a TSP Basic credential owns its secret: deleting the credential deletes the secret (TspProfile basicCredentials, deleteSecretsForProfile)'],
         }),
         async ({ api, own }) => {
+            test.skip(!mayDeleteOwn(), 'API_DELETE_OWN=0: the delete is what this row checks');
             test.setTimeout(CONNECTOR_WRITE_TEST_MS);
             const chain = await vaultProfileOrSkip(api, own.spec);
             const user = await own.user('tsp-user');
@@ -275,8 +276,6 @@ test.describe('Secret delete refused while referenced', { tag: tags.api }, () =>
                 recordDerived('secrets', ref, { spec: own.spec, createdAfter, note: 'secret core made for an own TSP Basic credential (core#2510)', parents: { tspProfile: tsp.uuid, tspBasicCredential: credential!.uuid } });
                 return ref;
             });
-
-            test.skip(!mayDeleteOwn(), 'API_DELETE_OWN=0: the delete is what this row checks; the objects stay for the teardown');
 
             await test.step('Delete the credential (204): its secret reads 404', async () => {
                 const del = await send(api, 'DELETE', `/api/v1/tspProfiles/${tsp.uuid}/basicCredentials/${credential!.uuid}`);

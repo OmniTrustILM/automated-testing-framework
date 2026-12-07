@@ -3,7 +3,8 @@
  * Deletes only objects with a `created` line of this run and tier that pass the own-object check; a delete counts only when a GET proves
  * the object absent.
  */
-import { getAuthenticatedApiContext } from '../../auth/apiContext';
+import { openAuthenticatedApiContext } from '../../auth/apiContext';
+import { renewingContext, RENEW_MARGIN_MS } from '../../auth/renewingContext';
 import { APIRequestContext, FullConfig, request as playwrightRequest } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -208,14 +209,9 @@ export function formatPlan(plan: PlanItem[]): string {
         .join('\n');
 }
 
-type TokenOptions = { minLifetimeMs?: number };
-
-/** A renewed teardown context asks for a token with at least this much life left (a default realm issues 300 s tokens). */
-const RENEWED_TOKEN_MS = 4 * 60_000;
-
 export interface ExecuteOptions {
     runId: string;
-    newApi: (options?: TokenOptions) => Promise<APIRequestContext>;
+    newApi: () => Promise<APIRequestContext>;
     readLines?: () => LedgerLine[];
     handler?: (type: string) => TeardownHandler | undefined;
     onDeleted?: (item: PlanItem, note?: string) => void;
@@ -287,14 +283,11 @@ class TeardownRun {
     };
 
     private contextFor(api: APIRequestContext, lines: LedgerLine[], withKnownBug: boolean): TeardownContext {
-        const ctx: TeardownContext = {
+        return {
             ...contextOf(api, this.opts.runId, lines, this.tier, this.warn),
             ...(withKnownBug ? { knownBug: this.knownBug } : {}),
             ...(this.opts.pollMs !== undefined ? { pollMs: this.opts.pollMs } : {}),
         };
-        // The renewed context replaces this one too, so a retry of the same item does not go back to the expired token.
-        ctx.renewApi = async () => (ctx.api = await this.opts.newApi({ minLifetimeMs: RENEWED_TOKEN_MS }));
-        return ctx;
     }
 
     async execute(): Promise<ExecuteResult> {
@@ -449,12 +442,13 @@ export interface Authenticated {
     dispose: () => Promise<void>;
 }
 
-export async function authenticatedApi(options: TokenOptions = {}): Promise<Authenticated> {
+export async function authenticatedApi(): Promise<Authenticated> {
     // Required lazily: importing utils/env.ts loads the dotenv file, which unit tests and the dry run must not read early.
     const { loadEnv } = require('../../env') as typeof import('../../env');
     const env = loadEnv();
     const base = await playwrightRequest.newContext({ baseURL: env.baseUrl, ignoreHTTPSErrors: true });
-    const api = await getAuthenticatedApiContext(base, env, options);
+    // A teardown outlasts one token (a discovery waits up to six minutes; a default realm issues 300 s tokens): renew before each request.
+    const api = renewingContext(() => openAuthenticatedApiContext(base, env, { minLifetimeMs: RENEW_MARGIN_MS }));
     return { api, dispose: async () => { await api.dispose(); await base.dispose(); } };
 }
 
@@ -546,7 +540,7 @@ function leftoverReport(): string | undefined {
 }
 
 export interface TeardownDeps {
-    authenticate?: (options?: TokenOptions) => Promise<Authenticated>;
+    authenticate?: () => Promise<Authenticated>;
 }
 
 /** Refuses an ad-hoc run id and an API_RUN_ID that differs from REG_RUN_ID. */
@@ -647,8 +641,8 @@ async function deleteAndProve(runId: string, tier: string | null, plan: PlanItem
     const authenticate = deps.authenticate ?? authenticatedApi;
     if (isLocalTier()) await assertLocalBackendBeforeDeleting(authenticate);
     const disposers: Array<() => Promise<void>> = [];
-    const newApi = async (options?: TokenOptions) => {
-        const { api, dispose } = await authenticate(options);
+    const newApi = async () => {
+        const { api, dispose } = await authenticate();
         disposers.push(dispose);
         return api;
     };

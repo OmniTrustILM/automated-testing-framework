@@ -403,17 +403,6 @@ const running = (d: JsonObject): boolean => UNFINISHED.includes(String(d.status)
 /** Discoveries that did not end within one wait: a retry of the same item does not wait again. */
 const waitedOut = new Set<string>();
 
-/** GET of a discovery; a 401 (the token expired during the wait) is retried once on a fresh context. */
-async function readDiscovery(ctx: TeardownContext, uuid: string): Promise<JsonObject> {
-    let res = await ctx.api.get(`/api/v1/discoveries/${uuid}`);
-    if (res.status() === 401 && ctx.renewApi) {
-        ctx.api = await ctx.renewApi();
-        res = await ctx.api.get(`/api/v1/discoveries/${uuid}`);
-    }
-    if (!res.ok()) throw new Error(`GET discovery ${uuid} answered ${res.status()}`);
-    return (await res.json()) as JsonObject;
-}
-
 /** Waits for a running discovery to end, at most once per run; an own v2 run still at its connector is cancelled first. */
 async function settled(ctx: TeardownContext, uuid: string, live: JsonObject): Promise<JsonObject> {
     if (!running(live) || waitedOut.has(uuid)) return live;
@@ -426,12 +415,14 @@ async function settled(ctx: TeardownContext, uuid: string, live: JsonObject): Pr
         }
     }
     const last = await pollUntil(
-        () => readDiscovery(ctx, uuid),
+        async () => {
+            const res = await ctx.api.get(`/api/v1/discoveries/${uuid}`);
+            if (!res.ok()) throw new Error(`GET discovery ${uuid} answered ${res.status()}`);
+            return (await res.json()) as JsonObject;
+        },
         (d) => !running(d),
         { attempts: Math.ceil(DISCOVERY_SETTLE_MS / SETTLE_POLL_MS), timeoutMs: DISCOVERY_SETTLE_MS, intervalMs: ctx.pollMs ?? SETTLE_POLL_MS, onTimeout: 'return' },
     );
-    // The wait can outlast the token (300 s on a default realm): the delete that follows gets a renewed one.
-    if (ctx.renewApi) ctx.api = await ctx.renewApi();
     if (running(last)) {
         waitedOut.add(uuid);
         ctx.warn(`discovery ${uuid} is still ${String(last.status)} after ${DISCOVERY_SETTLE_MS / 60_000} minutes; it cannot be deleted before it ends`);

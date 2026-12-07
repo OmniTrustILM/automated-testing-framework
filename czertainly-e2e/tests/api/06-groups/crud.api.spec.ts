@@ -99,5 +99,4 @@ test.describe('groups', { tag: tags.api }, () => {
             const detail = (await readGroup(api, group.uuid)).json as JsonObject;
             expect(Array.isArray(detail.customAttributes), 'the detail carries the customAttributes array').toBe(true);
         });
-
 });

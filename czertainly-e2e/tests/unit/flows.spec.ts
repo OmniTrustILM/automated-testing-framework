@@ -35,11 +35,11 @@ test('a folder entry matches the files below it only, a file entry exactly that 
     expect(folder.test('C:\\w\\tests\\api\\05-discovery\\a.api.spec.ts'), 'a Windows path').toBe(true);
     expect(folder.test('tests/api/05-discovery-x/a.api.spec.ts')).toBe(false);
     expect(folder.test('tests/api/x05-discovery/a.api.spec.ts')).toBe(false);
-    const file = flowPattern('tests/api/06-groups/crud.api.spec.ts');
-    expect(file.test('/w/czertainly-e2e/tests/api/06-groups/crud.api.spec.ts')).toBe(true);
-    expect(file.test('tests/api/06-groups/crud.api.spec.ts.bak')).toBe(false);
-    expect(file.test('tests/api/06-groups/xcrud.api.spec.ts')).toBe(false);
-    expect(file.test('tests/api/06-groups/crud-api-spec-ts'), 'the dots are literal').toBe(false);
+    const file = flowPattern('tests/api/06-groups/refusals.api.spec.ts');
+    expect(file.test('/w/czertainly-e2e/tests/api/06-groups/refusals.api.spec.ts')).toBe(true);
+    expect(file.test('tests/api/06-groups/refusals.api.spec.ts.bak')).toBe(false);
+    expect(file.test('tests/api/06-groups/xrefusals.api.spec.ts')).toBe(false);
+    expect(file.test('tests/api/06-groups/refusals-api-spec-ts'), 'the dots are literal').toBe(false);
 });
 
 test('main leaves the secondary files out of the row projects, secondary keeps only them, all keeps both', () => {

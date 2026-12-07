@@ -18,8 +18,6 @@ export interface TeardownContext {
     warn: (message: string) => void;
     pollMs?: number;
     knownBug?: (note: WorkaroundNote) => void;
-    /** A new API context with a token that has minutes left; it also replaces `api` of the item's context, for its retries. */
-    renewApi?: () => Promise<APIRequestContext>;
 }
 
 export type RemoveResult = void | 'kept';
