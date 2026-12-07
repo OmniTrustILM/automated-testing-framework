@@ -7,7 +7,7 @@
 import { test, expect, request as playwrightRequest, APIRequestContext } from '@playwright/test';
 import { externalAuthorityProviderEnv, loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, createGroup, send, sendOk } from '../../../utils/epicOwnership';
+import { Cleanup, Json, adminApi, createGroup, issueThroughRaProfile, send, sendOk } from '../../../utils/epicOwnership';
 import { ensureConnectorRegistered, deleteConnector } from '../../../utils/connectorUtils';
 import { createAuthority, deleteAuthority } from '../../../utils/authorityUtils';
 import { Persona, createKey, createRaProfileOfSetup, uploadCertificate } from '../../../utils/epicVisibility';
@@ -238,10 +238,8 @@ test.describe('filter value lists', () => {
 
         const profileA = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s37-a`);
         const profileB = await createRaProfileOfSetup(admin, cleanup, env, `${run}-s37-b`);
-        const caA = await uploadCertificate(admin, cleanup, newKeyMaterial(), `${run}-s37-ca-a.example.com`);
-        const caB = await uploadCertificate(admin, cleanup, newKeyMaterial(), `${run}-s37-ca-b.example.com`);
-        await sendOk(admin, 'PATCH', `/api/v1/certificates/${caA.uuid}`, { raProfileUuid: profileA.uuid });
-        await sendOk(admin, 'PATCH', `/api/v1/certificates/${caB.uuid}`, { raProfileUuid: profileB.uuid });
+        const caA = { uuid: await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: profileA.authorityUuid, raProfileUuid: profileA.uuid }, `${run}-s37-ca-a.example.com`) };
+        const caB = { uuid: await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: profileB.authorityUuid, raProfileUuid: profileB.uuid }, `${run}-s37-ca-b.example.com`) };
 
         const attributes = (await sendOk(admin, 'GET', `/api/v1/connectors/${connector.uuid}/attributes/authorityProvider/External`)).json as Json[];
         const labelOf = (a: Json): string => String(a.properties?.label ?? a.label ?? a.name);
