@@ -15,10 +15,7 @@ import { DISCOVERY_LARGE_RUN_MS, SLOW_LIFECYCLE_MS } from '../../../utils/regres
 import { fingerprintFilter } from '../../../utils/regression/apiReads';
 
 test.describe('Unique certificates per batch and objects paging', { tag: tags.regression }, () => {
-    /**
-     * One batch: eight ports, seven distinct leaves, the own trigger on the run; the run completes and its onboarded certificates
-     * are recorded, also when it does not complete.
-     */
+    /** One batch: eight ports, seven distinct leaves, the own trigger on the run; its onboarded certificates are recorded even when it does not complete. */
     async function scanBatch({ api, own, discoveryTier, tlsTargets }: { api: GuardedApi; own: OwnObjects; discoveryTier: DiscoveryTier; tlsTargets: TlsTargets }, generation: Generation) {
         const connector = discoveryTier[generation]!;
         const target = await tlsTargets.start({ listeners: 8, distinctLeaves: 7, withIntermediate: false, stem: `bat-${generation}` });

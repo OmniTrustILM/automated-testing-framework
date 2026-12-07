@@ -40,10 +40,10 @@ export class DiscoveryDetailPage {
     // Discovery details
     readonly statusRow: Locator;
     readonly statusBadge: Locator;
-    readonly targetsCaption: Locator;
+    readonly targetsCaptionText: Locator;
 
     // Results tab: Discovered Certificates
-    readonly discoveredCertificates: Locator;
+    readonly discoveredCertificatesWidget: Locator;
     readonly resultsBusyOverlay: Locator;
     readonly resultsTable: Locator;
     readonly resultRows: Locator;
@@ -61,15 +61,15 @@ export class DiscoveryDetailPage {
         // Discovery details
         this.statusRow = this.main.locator('tr[data-id="status"]');
         this.statusBadge = this.main.locator('tr[data-id="status"] [data-testid="badge"]');
-        this.targetsCaption = this.main.getByTestId('targets-caption');
+        this.targetsCaptionText = this.main.getByTestId('targets-caption');
 
         // Results tab: Discovered Certificates
-        this.discoveredCertificates = this.main
+        this.discoveredCertificatesWidget = this.main
             .locator('section')
             .filter({ has: page.getByRole('heading', { name: 'Discovered Certificates', exact: true }) })
             .last();
-        this.resultsBusyOverlay = this.discoveredCertificates.getByTestId('widget-busy-overlay');
-        this.resultsTable = this.discoveredCertificates.getByTestId('paged-custom-table');
+        this.resultsBusyOverlay = this.discoveredCertificatesWidget.getByTestId('widget-busy-overlay');
+        this.resultsTable = this.discoveredCertificatesWidget.getByTestId('paged-custom-table');
         this.resultRows = this.resultsTable.locator('tbody tr[data-id]');
     }
 
@@ -126,8 +126,8 @@ export class DiscoveryDetailPage {
 
     /** "<processed> / <total> targets" (v2 discoveries), or undefined when the caption is not shown. */
     async readProgress(): Promise<{ processed: number; total: number } | undefined> {
-        if (!(await this.targetsCaption.count())) return undefined;
-        const m = /(\d[\d,.]*)\s*\/\s*(\d[\d,.]*)/.exec(await this.targetsCaption.first().innerText());
+        if (!(await this.targetsCaptionText.count())) return undefined;
+        const m = /(\d[\d,.]*)\s*\/\s*(\d[\d,.]*)/.exec(await this.targetsCaptionText.first().innerText());
         return m ? { processed: Number(m[1].replace(/[,.]/g, '')), total: Number(m[2].replace(/[,.]/g, '')) } : undefined;
     }
 
@@ -136,12 +136,9 @@ export class DiscoveryDetailPage {
         await expect(this.tab(name)).toHaveAttribute('aria-selected', 'true');
     }
 
-    /**
-     * The Fingerprint column (by its header id) of the result rows, colons and case ignored, sorted. The read waits for the busy overlay
-     * and for the rows (`expectedCount` pins their number), so an empty table is never read as an answer.
-     */
+/** The Fingerprint column of the result rows, colons and case ignored, sorted; waits for the busy overlay and the rows (`expectedCount` pins their number). */
     async readResultFingerprints(expectedCount?: number): Promise<string[]> {
-        await expect(this.discoveredCertificates).toBeVisible();
+        await expect(this.discoveredCertificatesWidget).toBeVisible();
         await expect(this.resultsBusyOverlay).toHaveCount(0);
         if (expectedCount === undefined) await expect(this.resultRows.first()).toBeVisible();
         else await expect(this.resultRows).toHaveCount(expectedCount);

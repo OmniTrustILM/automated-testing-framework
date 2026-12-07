@@ -10,7 +10,3 @@ export async function headerColumnIndex(table: Locator, headerId: string, tableN
     expect(index, `${tableName} has a ${headerId} column`).toBeGreaterThanOrEqual(0);
     return index;
 }
-
-export async function cellByHeader(table: Locator, row: Locator, headerId: string, tableName: string): Promise<Locator> {
-    return row.locator('td').nth(await headerColumnIndex(table, headerId, tableName));
-}

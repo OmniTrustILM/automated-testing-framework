@@ -10,7 +10,7 @@ import { assertHeldFor } from '../../../utils/regression/events/eventHistory';
 import { errorTexts } from '../../../utils/regression/events/workflowRequests';
 import { pollUntil } from '../../../utils/regression/wait';
 import { testMeta, tags } from '../../../utils/regression/tags';
-import { DISCOVERY_LARGE_RUN_MS, EVENT_DELIVERY_MS, SCHEDULED_RUN_WAIT_MS, STATUS_CHANGE_MS } from '../../../utils/regression/timeouts';
+import { DISCOVERY_LARGE_RUN_MS, DISCOVERY_SCHEDULED_TEST_MS, SCHEDULED_RUN_WAIT_MS, STATUS_CHANGE_MS } from '../../../utils/regression/timeouts';
 
 /** The job's next fire time is at most this far ahead of the check (a tick every two minutes, clock skew tolerated). */
 const NEXT_FIRE_WITHIN_MS = 150_000;
@@ -33,7 +33,7 @@ test.describe('One-time scheduled discovery', { tag: tags.regression }, () => {
             }),
             // `localApi` lifts the guard's ownership rule on a proven local stack only (`describeLocalOnly`, a local-stack row).
             async ({ localApi: api, own, discoveryTier, tlsTargets }) => {
-                test.setTimeout(EVENT_DELIVERY_MS);
+                test.setTimeout(DISCOVERY_SCHEDULED_TEST_MS);
                 const connector = discoveryTier[generation]!;
                 const target = await tlsTargets.start({ listeners: 1, withIntermediate: true, stem: `sch-${generation}` });
                 const { job, sent } = await scheduleDiscovery(api, own.spec, connector, {
@@ -86,9 +86,7 @@ test.describe('One-time scheduled discovery', { tag: tags.regression }, () => {
                     await test.step('The one-time job unschedules itself and no second run appears at the next tick', async () => {
                         const detail = await pollUntil(() => getJob(api, job.uuid), (d) => d.scheduleState === 'notScheduled', { what: 'scheduleState notScheduled', timeoutMs: STATUS_CHANGE_MS, intervalMs: 3_000 });
                         expect(detail.scheduleState).toBe('notScheduled');
-                        // "No second run" is an absence: only the clock can show it, so the window of one full cron interval stays, but API
-                        // state is read THROUGH it every 10 s and asserted on each read (a second tick fails at the read that sees it, not
-                        // after one sleep).
+                        // "No second run" is an absence only the clock can show: the window of one cron interval stays, read every 10 s so a second tick fails at once.
                         const startedBefore = history.filter((h) => h.status === 'started').length;
                         const reads = await assertHeldFor({ forMs: ABSENCE_WINDOW_MS, everyMs: ABSENCE_READ_EVERY_MS }, async () => {
                             expect(await runsOfJob(api, job.discoveryName), 'still one run: the job is gone from the scheduler').toHaveLength(1);

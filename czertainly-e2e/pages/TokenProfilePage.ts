@@ -32,7 +32,7 @@ export class TokenProfilePage {
 
     // Token Profile Details
     readonly profileDetails: Locator;
-    readonly enabledRow: Locator;
+    readonly enabledValue: Locator;
     readonly enableButton: Locator;
     readonly disableButton: Locator;
 
@@ -50,7 +50,7 @@ export class TokenProfilePage {
         this.createButton = this.createTokenProfileDialog.getByTestId('progress-button').last();
 
         this.profileDetails = widgetTitled(this.main, 'Token Profile Details');
-        this.enabledRow = this.profileDetails.locator('tr[data-id="enabled"]');
+        this.enabledValue = this.profileDetails.locator('tr[data-id="enabled"] td').last();
         this.enableButton = this.profileDetails.getByTestId('check-button');
         this.disableButton = this.profileDetails.getByTestId('times-button');
     }
@@ -66,10 +66,7 @@ export class TokenProfilePage {
         await expect(this.nameInput).toBeVisible();
     }
 
-    /**
-     * Name, the token (required) and the usages (by the option's value: its text runs the label into a description); sets Enabled when
-     * asked (the form starts with it on). The usages multi-select is closed with Escape.
-     */
+/** Name, the token and the usages (by option value: the text runs the label into a description); sets Enabled when asked (the form starts with it on). */
     async fillProfile(opts: { name: string; tokenName: string; usages: string[]; enabled?: boolean }): Promise<void> {
         await fillText(this.nameInput, opts.name);
         if (opts.enabled !== undefined) await setSwitch(this.createTokenProfileDialog, this.enabledSwitch, opts.enabled);
@@ -94,7 +91,7 @@ export class TokenProfilePage {
 
     /** The badge cell as a whole word: `/Enabled/` would also match "Disabled". */
     async assertProfileEnabled(enabled: boolean): Promise<void> {
-        await expect(this.enabledRow.locator('td').last()).toHaveText(enabled ? /^\s*Enabled\s*$/ : /^\s*Disabled\s*$/);
+        await expect(this.enabledValue).toHaveText(enabled ? /^\s*Enabled\s*$/ : /^\s*Disabled\s*$/);
     }
 
     /** Clicks Enable and returns the answer of the enable request; the caller asserts it. */

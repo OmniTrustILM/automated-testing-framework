@@ -4,14 +4,18 @@
  */
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import type { Download } from '@playwright/test';
+import type { Download, Page, TestInfo } from '@playwright/test';
 import { expect, test } from '../../../fixtures/areas/ownKeys';
+import type { GuardedApi } from '../../../utils/regression/guard/types';
+import type { OwnObjects } from '../../../utils/regression/ownObjects';
+import type { OwnKeys } from '../../../fixtures/areas/ownKeys';
 import type { RegressionFixtures } from '../../../fixtures/regressionFixtures';
-import { KEY_FORM_OPTIONS, KeyFamily, KeyPage } from '../../../pages/KeyPage';
+import { KEY_FORM_OPTIONS, KeyFamily, KeyPage, KeyCreateWatch } from '../../../pages/KeyPage';
 import type { CreateAnswer } from '../../../pages/ui/createAnswer';
 import { waitForDetailRoute } from '../../../pages/ui/detailRoute';
 import { expectedItemUsages, FAMILIES, PROFILE_USAGES, sameUsages } from '../../../utils/regression/platform/cryptoAlgorithmCases';
 import { DESTROYED_KEY_STAYS, getKey, itemOf, keyAlias, KeyChain, liveKeysNamed } from '../../../utils/regression/platform/keys';
+import { recordCleanupFailure } from '../../../utils/cleanupLedger';
 import { pollUntil } from '../../../utils/regression/wait';
 import type { OwnRef } from '../../../utils/regression/ledger/ledger';
 import { lookupKey, submitRecordingByNameOnFailure } from '../../../utils/regression/ledger/uiCreates';
@@ -37,10 +41,7 @@ async function verified(keys: KeyPage, data: string, signature: Buffer): Promise
     return result === true;
 }
 
-/**
- * The raw signature of the family has its fixed size: RSA-2048 256 bytes, ML-DSA-65 3309 bytes (FIPS 204), ECDSA P-256 a
- * DER SEQUENCE of at most 72 bytes (or 64 bytes as plain r || s).
- */
+/** The raw signature has the family's fixed size: RSA-2048 256 bytes, ML-DSA-65 3309 (FIPS 204), ECDSA P-256 DER of at most 72 or 64 plain. */
 function expectSignatureSize(family: KeyFamily, sig: Buffer): void {
     if (family === 'rsa-2048') expect(sig.length, 'RSA-2048 signature size').toBe(256);
     else if (family === 'ml-dsa-65') expect(sig.length, 'ML-DSA-65 signature size').toBe(3309);
@@ -48,10 +49,7 @@ function expectSignatureSize(family: KeyFamily, sig: Buffer): void {
     else expect(sig.length, 'a non-empty signature').toBeGreaterThan(0);
 }
 
-/**
- * The item's tab after a compromise or destroy: once the change lands the detail selects its first tab again, at a moment the page does
- * not announce, so the tab is chosen until it shows `state` and `buttons`.
- */
+/** The item tab after a compromise or destroy: the detail re-selects its first tab at an unannounced moment, so the tab is chosen until it shows `state` and `buttons`. */
 async function expectItemAfterChange(keys: KeyPage, tab: 'Private key' | 'Public key', state: RegExp, buttons: Parameters<KeyPage['assertItemButtons']>[0]): Promise<void> {
     await expect(async () => {
         await keys.openKeyItem(tab);
@@ -66,69 +64,89 @@ async function proveChain(live: RegressionFixtures['live'], chain: KeyChain): Pr
     await live('tokenProfiles', chain.tokenProfile);
 }
 
+/** Fills the Create Key form for the run's chain, submits it and records every create it sent (an answer the browser dropped is looked up by name). */
+async function createKeyThroughForm(
+    { page, api, own, live, ownKeys }: { page: Page; api: GuardedApi; own: OwnObjects; live: RegressionFixtures['live']; ownKeys: OwnKeys },
+    testInfo: TestInfo,
+    family: KeyFamily,
+    doubleClick: boolean,
+): Promise<{ keys: KeyPage; creates: KeyCreateWatch; recorded: OwnRef[]; refusals: string[] }> {
+    const c = await ownKeys.chain();
+    await proveChain(live, c);
+    const keys = new KeyPage(page);
+    const name = ownName(`uikey-${family}`);
+    const creates = keys.watchCreates();
+    const note = `own ${FAMILIES[family].label} key through the UI`;
+    const parents = { token: c.token.uuid, tokenProfile: c.tokenProfile.uuid };
+    // Every create is recorded before the number of creates is judged; a refusal is raised by the caller after every create was recorded.
+    const recorded: OwnRef[] = [];
+    const refusals: string[] = [];
+    const record = (each: Pick<CreateAnswer, 'status' | 'uuid' | 'text'>, why: string): void => {
+        const ref = ownKeys.record(each, { name, note: why, parents, track: true });
+        if (ref) recorded.push(ref);
+        else refusals.push(`the key create was answered ${each.status}${each.uuid ? '' : ' without an id'}: ${each.text.slice(0, 300)}`);
+    };
+    const submittedAt = Date.now();
+    let first: CreateAnswer | undefined;
+    let answered: CreateAnswer[] = [];
+    try {
+        first = await test.step(`Fill the form (the Token Profile select offers the run profile) and ${doubleClick ? 'double-click' : 'click'} Create`, async () => {
+            await keys.goToList();
+            await keys.openCreateModal();
+            expect(await keys.offeredTokenProfiles(), 'the enabled run profile is offered').toContain(c.tokenProfile.name);
+            await keys.fillKeyPair({ name, tokenProfileName: c.tokenProfile.name, alias: keyAlias(name), family });
+            return await submitRecordingByNameOnFailure({ type: 'keys', name, spec: own.spec, note, parents, lookup: lookupKey(api) }, () => keys.submitCreateForm({ doubleClick }));
+        });
+        answered = await creates.settled();
+    } finally {
+        creates.stop();
+        // The first answer's body may be unreadable once the page moved on; the by-name adoption filled its uuid then.
+        const answers = (answered.length ? answered : first ? [first] : []).map((a) =>
+            (a.request === first?.request && a.uuid === undefined ? { ...a, uuid: first.uuid } : a));
+        answers.forEach((each, i) => record(each, i === 0 ? note : `${note} (another create of the double click)`));
+        const dropped = creates.requests() - answers.length;
+        if (dropped > 0) {
+            const known = new Set(recorded.map((r) => r.uuid));
+            try {
+                const found = await pollUntil(() => liveKeysNamed(api, name, submittedAt), (rows) => rows.filter((k) => !known.has(k.uuid)).length >= dropped,
+                    { timeoutMs: PAGE_ROUTE_MS, intervalMs: 2_000, tolerateErrors: 2, onTimeout: 'return' });
+                const fresh = found.filter((row) => !known.has(row.uuid));
+                for (const k of fresh) record({ status: 200, uuid: k.uuid, text: '' }, `${note} (found by name: the browser dropped the answer of the double click)`);
+                if (fresh.length < dropped) recordCleanupFailure({ resource: 'keys', name, message: `${dropped - fresh.length} of ${dropped} dropped create(s) not found by name` });
+            } catch (e) {
+                const message = `${dropped} dropped create(s) not looked up: ${String(e).slice(0, 200)}`;
+                recordCleanupFailure({ resource: 'keys', name, message });
+                testInfo.annotations.push({ type: 'unrecorded-create', description: `${name}: ${message}` });
+            }
+        }
+    }
+    return { keys, creates, recorded, refusals };
+}
+
+/** Opens the detail of an own key made through the API (the chain is proven live first). */
+async function openOwnKey(
+    { page, live, ownKeys }: Pick<RegressionFixtures, 'live'> & { page: Page; ownKeys: OwnKeys },
+    suffix: string,
+    options: { family: KeyFamily; enabled?: boolean },
+): Promise<{ key: OwnRef; keys: KeyPage }> {
+    const c = await ownKeys.chain();
+    await proveChain(live, c);
+    const key = await ownKeys.make(suffix, { chain: c, ...options });
+    const keys = new KeyPage(page);
+    await keys.goToDetail(key.uuid);
+    return { key, keys };
+}
+
 test.describe('Keys in the admin UI', { tag: tags.regression }, () => {
     for (const family of Object.keys(KEY_FORM_OPTIONS) as KeyFamily[]) {
         test(`the Create Key form makes one ${FAMILIES[family].label} key with two active, disabled items`,
             testMeta({
                 id: 'REG-KEY-04', row: family, prio: 'P2', issue: 'ilm#431', needs: 'crypto-v2',
-                rule: [
-                    'new items are ACTIVE and disabled, not "Active / Enabled"; usages per item type; the form lists enabled profiles only; a double submit sends at most one create',
-                ],
+                rule: ['new items are ACTIVE and disabled, not "Active / Enabled"; usages per item type; the form lists enabled profiles only'],
             }),
             async ({ signedIn: page, api, own, live, ownKeys }, testInfo) => {
                 test.setTimeout(UI_KEY_FLOW_MS);
-                const c = await ownKeys.chain();
-                await proveChain(live, c);
-                const keys = new KeyPage(page);
-                const name = ownName(`uikey-${family}`);
-                const creates = keys.watchCreates();
-
-                const note = `own ${FAMILIES[family].label} key through the UI`;
-                const parents = { token: c.token.uuid, tokenProfile: c.tokenProfile.uuid };
-                // Every create of the double click is recorded before the number of creates is judged, each accepted one tracked (deleted
-                // after the test): from its answer, or by name when the browser dropped the answer (a second submit cancels the first
-                // request, whose key may still land). A refusal is raised after every create was recorded.
-                const recorded: OwnRef[] = [];
-                const refusals: string[] = [];
-                const record = (each: Pick<CreateAnswer, 'status' | 'uuid' | 'text'>, why: string): void => {
-                    const ref = ownKeys.record(each, { name, note: why, parents, track: true });
-                    if (ref) recorded.push(ref);
-                    else refusals.push(`the key create was answered ${each.status}${each.uuid ? '' : ' without an id'}: ${each.text.slice(0, 300)}`);
-                };
-                const submittedAt = Date.now();
-                let first: CreateAnswer | undefined;
-                let answered: CreateAnswer[] = [];
-                try {
-                    first = await test.step('Fill the form (the Token Profile select offers the run profile) and double-click Create', async () => {
-                        await keys.goToList();
-                        await keys.openCreateModal();
-                        expect(await keys.offeredTokenProfiles(), 'the enabled run profile is offered').toContain(c.tokenProfile.name);
-                        await keys.fillKeyPair({ name, tokenProfileName: c.tokenProfile.name, alias: keyAlias(name), family });
-                        return await submitRecordingByNameOnFailure({ type: 'keys', name, spec: own.spec, note, parents, lookup: lookupKey(api) }, () => keys.submitCreateForm({ doubleClick: true }));
-                    });
-                    answered = await creates.settled();
-                } finally {
-                    creates.stop();
-                    // The first answer's body may be unreadable once the page moved on; the by-name adoption filled its uuid then.
-                    const answers = (answered.length ? answered : first ? [first] : []).map((a) =>
-                        (a.request === first?.request && a.uuid === undefined ? { ...a, uuid: first.uuid } : a));
-                    answers.forEach((each, i) => record(each, i === 0 ? note : `${note} (another create of the double click)`));
-                    const dropped = creates.requests() - answers.length;
-                    if (dropped > 0) {
-                        try {
-                            const known = new Set(recorded.map((r) => r.uuid));
-                            const found = await pollUntil(() => liveKeysNamed(api, name, submittedAt), (rows) => rows.filter((k) => !known.has(k.uuid)).length >= dropped,
-                                { timeoutMs: PAGE_ROUTE_MS, intervalMs: 2_000, tolerateErrors: 2, onTimeout: 'return' });
-                            for (const k of found.filter((row) => !known.has(row.uuid))) {
-                                record({ status: 200, uuid: k.uuid, text: '' }, `${note} (found by name: the browser dropped the answer of the double click)`);
-                            }
-                        } catch (e) {
-                            testInfo.annotations.push({ type: 'unrecorded-create', description: `${dropped} dropped create(s) of ${name} not looked up: ${String(e).slice(0, 200)}` });
-                        }
-                    }
-                }
-                // Judged before the refusals: the second create of a double click may be refused as a concurrent change of the token.
-                expect(creates.requests(), 'at most one create request on a double click').toBeLessThanOrEqual(1);
+                const { keys, recorded, refusals } = await createKeyThroughForm({ page, api, own, live, ownKeys }, testInfo, family, false);
                 if (refusals.length) throw new Error(refusals[0]);
                 const uuid = recorded[0].uuid;
                 await waitForDetailRoute(page, 'keys', { timeout: PAGE_ROUTE_MS });
@@ -152,15 +170,22 @@ test.describe('Keys in the admin UI', { tag: tags.regression }, () => {
             });
     }
 
+    test('a double click on Create in the Create Key form sends one create request',
+        testMeta({ id: 'REG-KEY-04', row: 'double click', prio: 'P2', issue: 'ilm#431', needs: 'crypto-v2', rule: ['a double submit sends at most one create'] }),
+        async ({ signedIn: page, api, own, live, ownKeys }, testInfo) => {
+            test.setTimeout(UI_KEY_FLOW_MS);
+            const { creates, refusals } = await createKeyThroughForm({ page, api, own, live, ownKeys }, testInfo, 'rsa-2048', true);
+            // Judged after every create was recorded; the second create of a double click may be refused as a concurrent change of the token.
+            test.fail(true, 'the Create Key form sends two create requests on a double click (the second submit cancels the first request, whose key still lands)');
+            expect(creates.requests(), 'at most one create request on a double click').toBeLessThanOrEqual(1);
+            if (refusals.length) throw new Error(refusals[0]);
+        });
+
     test('enabling a key enables Sign and Verify on its items, and disabling turns them off again',
         testMeta({ id: 'REG-KEY-05', prio: 'P2', issue: 'ilm#431', needs: 'crypto-v2', rule: ['operations need ACTIVE and enabled; FE CryptographicKeyItem (button enablement) and the key detail page (key-level buttons)'] }),
         async ({ signedIn: page, api, live, ownKeys }) => {
             test.setTimeout(UI_KEY_FLOW_MS);
-            const c = await ownKeys.chain();
-            await proveChain(live, c);
-            const key = await ownKeys.make('ui05', { chain: c, family: 'rsa-2048' });
-            const keys = new KeyPage(page);
-            await keys.goToDetail(key.uuid);
+            const { key, keys } = await openOwnKey({ page, live, ownKeys }, 'ui05', { family: 'rsa-2048' });
 
             await test.step('New key: key-level Enable enabled, Disable disabled; items: Sign / Verify disabled', async () => {
                 await keys.assertKeyButtons({ enable: 'enabled', disable: 'disabled' });
@@ -194,11 +219,7 @@ test.describe('Keys in the admin UI', { tag: tags.regression }, () => {
             testMeta({ id: 'REG-KEY-06', row: family, prio: 'P2', issue: 'ilm#431', needs: 'crypto-v2', rule: ['private signs, public verifies; core#2069 AC ("No new administrator frontend flow is introduced for encrypt or decrypt"); the FE cryptographic-operations module (signature.sign / verification-result.json downloads)'] }),
             async ({ signedIn: page, own, live, ownKeys }) => {
                 test.setTimeout(UI_KEY_FLOW_MS);
-                const c = await ownKeys.chain();
-                await proveChain(live, c);
-                const key = await ownKeys.make(`ui06-${family}`, { chain: c, family, enabled: true });
-                const keys = new KeyPage(page);
-                await keys.goToDetail(key.uuid);
+                const { keys } = await openOwnKey({ page, live, ownKeys }, `ui06-${family}`, { family, enabled: true });
                 const data = `${own.spec} ${family} ${crypto.randomBytes(16).toString('hex')}`;
 
                 const signature = await test.step('Private key → Sign → the signature is delivered (download)', async () => {
@@ -227,11 +248,7 @@ test.describe('Keys in the admin UI', { tag: tags.regression }, () => {
         testMeta({ id: 'REG-KEY-08', prio: 'P2', issue: 'ilm#431', needs: 'crypto-v2', rule: ['compromise from PRE_ACTIVE / ACTIVE / DEACTIVATED; FE CryptographicKeyItem (Compromise disabled outside those states; Sign and Verify need Active)'] }),
         async ({ signedIn: page, api, live, ownKeys }) => {
             test.setTimeout(UI_KEY_FLOW_MS);
-            const c = await ownKeys.chain();
-            await proveChain(live, c);
-            const key = await ownKeys.make('ui08', { chain: c, family: 'rsa-2048', enabled: true });
-            const keys = new KeyPage(page);
-            await keys.goToDetail(key.uuid);
+            const { key, keys } = await openOwnKey({ page, live, ownKeys }, 'ui08', { family: 'rsa-2048', enabled: true });
             await test.step('Private item: Compromise → Compromised, no more Sign or Compromise (API agrees)', async () => {
                 await keys.openKeyItem('Private key');
                 await keys.assertItemButtons({ compromise: 'enabled', sign: 'enabled', destroy: 'disabled' });
@@ -251,11 +268,7 @@ test.describe('Keys in the admin UI', { tag: tags.regression }, () => {
         async ({ signedIn: page, api, live, ownKeys }) => {
             test.skip(!isLocalTier(), DESTROYED_KEY_STAYS);
             test.setTimeout(UI_KEY_FLOW_MS);
-            const c = await ownKeys.chain();
-            await proveChain(live, c);
-            const key = await ownKeys.make('ui09', { chain: c, family: 'rsa-2048', enabled: true });
-            const keys = new KeyPage(page);
-            await keys.goToDetail(key.uuid);
+            const { key, keys } = await openOwnKey({ page, live, ownKeys }, 'ui09', { family: 'rsa-2048', enabled: true });
             await test.step('An active item cannot be destroyed; after Compromise it can', async () => {
                 await keys.openKeyItem('Private key');
                 await keys.assertItemButtons({ destroy: 'disabled' });

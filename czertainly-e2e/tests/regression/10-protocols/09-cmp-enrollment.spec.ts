@@ -168,7 +168,7 @@ test.describe('CMP with openssl', { tag: tags.regression }, () => {
             await test.step('Second rr on the same certificate → rejected (PKIStatus rejection, exit ≠ 0)', async () => {
                 const r = opensslCmp({ command: 'rr', server: run.server, path: run.path, secret: run.secret, ref: runId(), oldCert: updated.certFile, cwd, timeoutMs: EXTERNAL_TOOL_MS });
                 expect(r.exitCode, describeCmp(r)).not.toBe(0);
-                // The oracle here is the REJECTION; the failInfo is the fixme test below (the endpoint answered systemFailure).
+                // Only the rejection is asserted; the failInfo (certRevoked by the rule) is not checked here.
                 expect(String(r.pkiStatus ?? ''), describeCmp(r)).toMatch(/rejection/i);
             });
 

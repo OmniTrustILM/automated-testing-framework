@@ -56,9 +56,7 @@ test.describe('Compliance profiles (API)', { tag: tags.regression }, () => {
                 expect((await patchOwnComplianceRule(api, profile, rule, keyLengthAttributes(keyLength!, condition, length))).status(), `add the rule ${condition} ${length}`).toBeLessThan(300);
             const remove = async () => expect((await patchOwnComplianceRule(api, profile, rule, [], true)).status(), 'remove the rule').toBeLessThan(300);
 
-            // A profile WITHOUT rules is skipped by core's checkCompliance (`!p.getComplianceRules().isEmpty()`): the result is
-            // not_checked, not na. ilm#70's AC "na if none applies" speaks of rules that exist and do not apply; a rule-less profile is not
-            // in the AC. The na arm needs a provider rule that exists but does not apply and is not built here (annotation, no step).
+            // Core skips a profile without rules (not_checked, not na); the na arm needs an existing rule that does not apply and is not built here.
             await test.step('A profile without rules checks nothing → not_checked (na needs an existing rule that does not apply)', async () => {
                 const result = await checkOwnCertificateCompliance(api, certificate);
                 const detail = await getCertificate(api, certificate.uuid);
@@ -71,9 +69,7 @@ test.describe('Compliance profiles (API)', { tag: tags.regression }, () => {
             await remove();
             await add('Equals', 4096);
             await check('Equals 4096 → nok', 'nok');
-            // Re-adding the same rule replaces it (core addRule deletes the profile's rule of that connector / kind / ruleUuid first), so
-            // one profile cannot hold ok + nok. A SECOND own profile on the same own RA profile holds Equals 4096 while the first holds
-            // Equals 2048; both are in the ledger (the helper records them) and teardown removes compliance profiles before the RA profile.
+            // Re-adding the same rule replaces it, so one profile cannot hold ok + nok: a second own profile holds Equals 4096 while the first holds Equals 2048.
             await add('Equals', 2048);
             await check('Equals 2048 on profile 1 → ok', 'ok');
             const second = await createOwnComplianceProfile(api, own.spec, 'comp2');

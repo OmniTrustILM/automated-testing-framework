@@ -10,6 +10,7 @@ import { certificateFacts } from '../../../utils/regression/protocols/protocolRe
 import { getCertificate, searchCertificates, serverCreatedAfter } from '../../../utils/regression/apiReads';
 import { getCertificateHistory } from '../../../utils/regression/discovery/discoveryApi';
 import { createdAfterMarker } from '../../../utils/regression/ledger/ledger';
+import { recordingIssued } from '../../../utils/regression/issuedRecords';
 import { runName } from '../../../utils/regression/ledger/runState';
 import { testMeta, tags } from '../../../utils/regression/tags';
 import { ACME_FLOW_MS, ACME_ORDER_WAIT_MS, HISTORY_ENTRY_MS, HISTORY_POLL_EVERY_MS, STATUS_CHANGE_MS } from '../../../utils/regression/timeouts';
@@ -55,23 +56,16 @@ test.describe('ACME issue and revoke', { tag: tags.regression }, () => {
 
             const csr = csrWithSan(identifier, [identifier]);
             const { pem, mine } = await test.step('finalize → valid within 120 s → download', async () => {
-                let recorded: string[] = [];
                 const before = new Set((await searchCertificates(api, [{ fieldSource: 'property', fieldIdentifier: 'COMMON_NAME', condition: 'EQUALS', value: identifier }], 100)).map((r) => String(r.uuid)));
-                const fin = await client.finalize(order.body.finalize, csr.derBase64Url);
-                let done: Awaited<ReturnType<typeof client.waitForOrder>> | undefined;
-                try {
-                    if (fin.status < 300) done = await client.waitForOrder(order.url, ACME_ORDER_WAIT_MS);
-                } finally {
-                    // Ledger before assertion, also when the finalize was refused or the order never became valid: every certificate of the
-                    // identifier and its linked key (derived, server clock).
-                    const createdAfter = order.date ? createdAfterMarker(order.date) : await serverCreatedAfter(api);
-                    const uuids = await own.recordNamed(identifier, 'issued via ACME');
-                    for (const uuid of uuids) await own.derivedKey(uuid, createdAfter);
-                    recorded = uuids;
-                }
+                // Ledger before assertion, also when the finalize was refused or the order never became valid.
+                const createdAfter = order.date ? createdAfterMarker(order.date) : await serverCreatedAfter(api);
+                const { result: { fin, done }, uuids } = await recordingIssued(api, identifier, createdAfter, own.spec, 'issued via ACME', async () => {
+                    const f = await client.finalize(order.body.finalize, csr.derBase64Url);
+                    return { fin: f, done: f.status < 300 ? await client.waitForOrder(order.url, ACME_ORDER_WAIT_MS) : undefined };
+                });
                 expect(fin.status, JSON.stringify(fin.body)).toBeLessThan(300);
                 expect(done?.status, JSON.stringify(done)).toBe('valid');
-                return { pem: firstPem(await client.downloadCertificate(done!.certificate)), mine: recorded.filter((u) => !before.has(u)) };
+                return { pem: firstPem(await client.downloadCertificate(done!.certificate)), mine: uuids.filter((u) => !before.has(u)) };
             });
 
             const certUuid = await test.step('Inventory: found by fingerprint, RA profile = the run RA profile, protocol ACME', async () => {

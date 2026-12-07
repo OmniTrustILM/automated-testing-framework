@@ -105,7 +105,8 @@ test.describe('Vaults and secrets (API)', { tag: tags.regression }, () => {
                         const versions = await getSecretVersions(api, secret.uuid);
                         expect(versions.map((v) => Number(v.version)), 'version 1 is listed').toContain(1);
                         expect(stringValues(detail), 'the detail never carries the value').not.toContain(value);
-                        const list = await apiJson<JsonObject>(api, 'POST', '/api/v1/secrets', { itemsPerPage: 100, pageNumber: 1, filters: [] });
+                        const list = await apiJson<JsonObject>(api, 'POST', '/api/v1/secrets', { itemsPerPage: 100, pageNumber: 1, filters: [{ fieldSource: 'property', fieldIdentifier: 'SECRET_NAME', condition: 'EQUALS', value: secret.name }] });
+                        expect(((list.items ?? []) as JsonObject[]).map((row) => row.uuid), 'the list shows the own secret').toContain(secret.uuid);
                         expect(stringValues(list), 'the list never carries the value').not.toContain(value);
                     });
                 }

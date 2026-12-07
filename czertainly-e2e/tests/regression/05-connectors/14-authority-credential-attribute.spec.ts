@@ -24,8 +24,7 @@ async function credentialOnAuthority(api: GuardedApi, own: OwnObjects, source: R
     test.skip(!connector, 'no connected credential connector offering the Basic kind on this tier (REG_CREDENTIAL_CONNECTOR)');
     const src = await findAuthoritySource(api, source);
     test.skip(!src, `no connected pre-existing authority on a ${source} connector to copy the settings from`);
-    // A read before the first write: the connector the authority is created on must answer its LIVE health (a stored `connected` is not
-    // enough).
+    // A read before the first write: the connector must answer its LIVE health (a stored `connected` is not enough).
     const health = await healthByVersion(api, { uuid: String(src!.connectorUuid), name: String(src!.connectorName), status: 'connected' });
     test.skip(!health.healthy, `the connector of the source authority does not answer its live health: ${describeHealth(health)}`);
     const credential = await test.step('Create an own Basic credential', async () => createOwnBasicCredential(api, own.spec, 'cred14', { connector: connector! }));
@@ -40,8 +39,7 @@ async function credentialOnAuthority(api: GuardedApi, own: OwnObjects, source: R
             if (left.length) await own.adoptNamed('authorities', made.name, { note: 'an authority a refused create left behind' });
             expect(left.length, 'a refused creation leaves nothing').toBe(0);
         });
-        // The create was the probe: its answer is recorded and nothing is left behind. A connector that checks the own credential
-        // against its CA refuses it at create; that is the one refusal named as a skip, every other refusal fails.
+        // The create was the probe; a connector that checks the own credential against its CA refuses it: the one refusal that skips.
         test.skip(isCredentialLogonRefusal(text), `the connector validates the credential against its CA and refused the own test credential at create (${made.answer.status}): ${text.slice(0, 200)}`);
         // The gates were reads: the connector is alive and the source authority is connected, so any other refusal is the result.
         throw new Error(`the connector refused the authority with the own credential (${made.answer.status}): ${text.slice(0, 300)}`);
@@ -56,12 +54,13 @@ async function credentialOnAuthority(api: GuardedApi, own: OwnObjects, source: R
 }
 
 test.describe('Own credential on an authority', { tag: tags.regression }, () => {
-    test('an own Basic credential is accepted on an own PyADCS authority and shown in its detail',
-        testMeta({ id: 'REG-CONN-14', prio: 'P2', issue: 'ilm#436', rule: RULES }),
-        async ({ api, own }, testInfo) => {
-            test.setTimeout(CONNECTOR_WRITE_TEST_MS);
-            await credentialOnAuthority(api, own, /pyadcs/i, testInfo);
-        });
+    // The connector logs on to the CA over WinRM with the own credential at create; the suite has only a random one.
+    test.fixme('an own Basic credential is accepted on an own PyADCS authority and shown in its detail',
+        testMeta({
+            id: 'REG-CONN-14', prio: 'P2', issue: 'ilm#436', rule: RULES,
+            parked: 'PyADCS checks the credential over WinRM at create and the suite has no real domain account; waits for an environment credential, ilm#457',
+        }),
+        async () => {});
 
     test.describe('on the local stack (EJBCA-NG)', () => {
         describeLocalOnly(test);

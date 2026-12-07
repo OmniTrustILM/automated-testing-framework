@@ -75,7 +75,7 @@ export class KeyPage {
     readonly disableKeyButton: Locator;
 
     /** The shown item's toolbar: the hook `key-item-actions` (fe-administrator#2325) when the UI has it, else the last tab layout. */
-    readonly itemToolbar: Locator;
+    readonly itemActionsToolbar: Locator;
 
     // Sign Data dialog
     readonly signDataDialog: Locator;
@@ -119,7 +119,7 @@ export class KeyPage {
         this.enableKeyButton = this.keyDetails.getByTestId('check-button');
         this.disableKeyButton = this.keyDetails.getByTestId('times-button');
 
-        this.itemToolbar = this.main.getByTestId('key-item-actions').or(this.main.getByTestId('tab-layout').last()).first();
+        this.itemActionsToolbar = this.main.getByTestId('key-item-actions').or(this.main.getByTestId('tab-layout').last()).first();
 
         this.signDataDialog = page.getByRole('dialog', { name: 'Sign Data', exact: true });
         this.signDataTextarea = this.signDataDialog.locator('[id="data__fileUpload__fileContent"]');
@@ -146,7 +146,7 @@ export class KeyPage {
     }
 
     itemButton(button: ItemButton): Locator {
-        return this.itemToolbar.getByTestId(`${button}-button`);
+        return this.itemActionsToolbar.getByTestId(`${button}-button`);
     }
 
     async goToList(): Promise<void> {
@@ -194,6 +194,11 @@ export class KeyPage {
         return this.main.locator(`tr[data-id="${dataId}"]:visible`);
     }
 
+    /** The value cell of the visible item row `dataId`. */
+    itemValue(dataId: string): Locator {
+        return this.itemRow(dataId).locator('td').last();
+    }
+
     async enableKey(): Promise<void> {
         logger.info('Enabling the key');
         await this.enableKeyButton.click();
@@ -231,10 +236,7 @@ export class KeyPage {
         });
     }
 
-    /**
-     * Collects EVERY key-pair create request of the page and its answer (register it before the click): a double click may send two
-     * creates, and each accepted one is an object on the tier.
-     */
+/** Collects EVERY key-pair create request of the page and its answer (register before the click): a double click may send two. */
     watchCreates(): KeyCreateWatch {
         let sent = 0;
         let failed = 0;
@@ -285,22 +287,19 @@ export class KeyPage {
 
     /** The state badge CELL of the shown item (`Active`, `Compromised`, `Destroyed Compromised`, …), without the row's label. */
     async assertItemState(label: RegExp, timeout?: number): Promise<void> {
-        await expect(this.itemRow('state').locator('td').last()).toContainText(label, timeout === undefined ? undefined : { timeout });
+        await expect(this.itemValue('state')).toContainText(label, timeout === undefined ? undefined : { timeout });
     }
 
     /** The badge CELL, as a whole word: the row's label reads "Enabled" whatever the badge says. */
     async assertItemEnabled(enabled: boolean): Promise<void> {
-        await expect(this.itemRow('enabled').locator('td').last()).toHaveText(enabled ? /^\s*Enabled\s*$/ : /^\s*Disabled\s*$/);
+        await expect(this.itemValue('enabled')).toHaveText(enabled ? /^\s*Enabled\s*$/ : /^\s*Disabled\s*$/);
     }
 
     async assertItemAlgorithm(algorithm: RegExp): Promise<void> {
         await expect(this.itemRow('keyAlgorithm')).toContainText(algorithm);
     }
 
-    /**
-     * Sign Data on the shown private item: types `data` (the UI base64-encodes it), chooses the signature attributes; the download.
-     * The selects come with the connector's answer, seconds after the dialog.
-     */
+/** Sign Data on the shown private item: types `data` (the UI base64-encodes it), chooses the signature attributes, returns the download. */
     async signWithKey(data: string, signatureOption?: string | RegExp): Promise<Download> {
         await this.itemButton('sign').click();
         await this.signDataDialog.waitFor({ state: 'visible' });
@@ -333,10 +332,7 @@ export class KeyPage {
         return file;
     }
 
-    /**
-     * The signature attributes, when the connector asks for any: once the number of selects holds still, every select still showing
-     * "Select …" gets an option, until none is left.
-     */
+/** Chooses an option in every select still showing "Select …" once the number of selects holds still (the connector answers seconds after the dialog). */
     private async chooseEmptySelects(triggers: Locator, option?: string | RegExp): Promise<void> {
         const start = Date.now();
         let count = -1;

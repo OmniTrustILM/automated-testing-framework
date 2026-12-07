@@ -8,7 +8,7 @@ import { getFirings, getObjectHistory } from '../../../utils/regression/events/e
 import { EVENT } from '../../../utils/regression/events/eventVocabulary';
 import { createOwnChain, setCustomAttributeAction } from '../../../utils/regression/events/workflowObjects';
 import { testMeta, tags } from '../../../utils/regression/tags';
-import { DISCOVERY_RUN_MS, SLOW_LIFECYCLE_MS } from '../../../utils/regression/timeouts';
+import { DISCOVERY_RUN_MS, DISCOVERY_TWO_RUNS_TEST_MS } from '../../../utils/regression/timeouts';
 
 test.describe('Fingerprint dedup of discovered certificates', { tag: tags.regression }, () => {
     test('an existing certificate is EXISTING and never re-fires, and a second run onboards nothing',
@@ -17,7 +17,7 @@ test.describe('Fingerprint dedup of discovered certificates', { tag: tags.regres
             rule: ['staging: fingerprint = SHA-256, existing → newlyDiscovered false, metadata + history updated, never fires CERTIFICATE_DISCOVERED; import of NEW only', 'existing certificates are never imported twice or re-fire triggers'],
         }),
         async ({ api, own, discoveryTier, tlsTargets, discoveredTriggersFree: _free }) => {
-            test.setTimeout(SLOW_LIFECYCLE_MS);
+            test.setTimeout(DISCOVERY_TWO_RUNS_TEST_MS);
             const v1 = discoveryTier.v1!;
             const target = await tlsTargets.start({ listeners: 2, withIntermediate: false, stem: 'dedup' });
             const [a, b] = target.served.map((chain) => chain[0]);
