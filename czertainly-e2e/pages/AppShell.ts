@@ -36,6 +36,8 @@ export class AppShell {
 
     // List page
     readonly detailLinks: Locator;
+    /** The frontend's loading markers (TableSkeleton, the Widget busy overlay, Spinner): none left means the page has rendered. */
+    readonly loadingIndicators: Locator;
     constructor(page: Page) {
         this.page = page;
         this.main = page.locator('main');
@@ -43,6 +45,7 @@ export class AppShell {
         this.shell = page.getByTestId('sidebar-sticky');
 
         this.detailLinks = this.main.locator('tbody tr a[href*="/detail/"]');
+        this.loadingIndicators = this.main.getByTestId(/^(table-skeleton|table-skeleton-row|widget-busy-overlay|spinner)$/);
     }
 
     /** Records every `/api/` response until `stop()`; the API recorder of utils/network keeps no status, so it cannot answer "no 401". */

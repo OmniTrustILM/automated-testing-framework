@@ -158,6 +158,7 @@ test.describe('page sweep', { tag: tags.regression }, () => {
                         try {
                             response = await openPage(page, nav, p);
                             await expect(shell.main, `${p.name}: main content`).toBeVisible();
+                            await expect(shell.loadingIndicators, `${p.name}: rendered (no skeleton, busy overlay or spinner left)`).toHaveCount(0);
                             await guards.settle();
                             await guards.scanText(shell.main);
                         } catch (e) {
