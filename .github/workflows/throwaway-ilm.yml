@@ -1,16 +1,23 @@
 name: Throw-away ILM
 
-# Brings the throw-away ILM (throwaway-ilm/) up on a standard runner, checks its edge and writes the ATF env file,
-# so a change to the environment is proven before it is merged. No tests run here yet (ATF #172).
+# Brings the throw-away ILM (throwaway-ilm/) up on a standard runner, checks its edge, writes the ATF env file and runs
+# the timestamping block on it (ATF #172), with the rows that stop the NTP server, the time-quality monitor and two
+# connectors; they first prove the cluster is this run's own kind (utils/regression/tier/kindProof.ts).
 # The only secret is the read-only ilm-private pull login, given to the bring-up step and to nothing else; up.sh
 # deletes it from the cluster once the images are on the node. No logs of the private containers are printed, and no
-# artifacts are uploaded: OUT holds keys.
+# artifacts are uploaded: OUT and the test results hold keys and tokens.
 on:
   workflow_dispatch: {}
   pull_request:
     paths:
       - 'throwaway-ilm/**'
       - '.github/workflows/throwaway-ilm.yml'
+      - 'czertainly-e2e/tests/timestamping/**'
+      - 'czertainly-e2e/utils/timestamping/**'
+      - 'czertainly-e2e/utils/regression/tier/**'
+      - 'czertainly-e2e/tests/dev-blocks/**'
+      - 'czertainly-e2e/utils/devBlocks/**'
+      - 'czertainly-e2e/playwright.devblock.config.ts'
 
 permissions:
   contents: read
@@ -22,7 +29,7 @@ concurrency:
 jobs:
   up:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90 # bring-up ~11 min; the four outage rows may take 15 min each before their own timeout fires
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -39,6 +46,7 @@ jobs:
           bash throwaway-ilm/edge/edge-check.test.sh
           bash throwaway-ilm/atf-env.test.sh
           bash throwaway-ilm/ejbca-setup.test.sh
+          bash throwaway-ilm/kind-rows-ran.test.sh
       - name: Bring the environment up
         env:
           ILM_PRIVATE_PULL_USERNAME: ${{ secrets.ILM_PRIVATE_PULL_USERNAME }}
@@ -60,6 +68,21 @@ jobs:
             if [ "$m" = 600 ]; then echo "ok   $f 600"; else echo "FAIL $f $m, want 600"; bad=1; fi
           done
           exit "$bad"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Timestamping block (kind proof first; stops and restarts NTP, the monitor and two connectors)
+        id: timestamping
+        working-directory: czertainly-e2e
+        run: |
+          echo "127.0.0.1 ilm.kind.local" | sudo tee -a /etc/hosts
+          npm ci --ignore-scripts --no-audit --no-fund
+          # The config's reporters write test-results/dev-timestamping-junit.xml; a --reporter flag would replace them.
+          REG_ENV_FILE="$OUT/atf.env" DEV_BLOCK=timestamping TSA_ALLOW_DISRUPTION=true \
+            npx playwright test -c playwright.devblock.config.ts
+      - name: No kind row was skipped (a skip there means a broken proof or executor)
+        if: ${{ !cancelled() && steps.timestamping.conclusion != 'skipped' }}
+        run: python3 -I throwaway-ilm/kind-rows-ran.py czertainly-e2e/test-results/dev-timestamping-junit.xml
       - name: Diagnostics when a step failed (pod states, events, Platform conditions; no logs)
         if: failure()
         run: |
