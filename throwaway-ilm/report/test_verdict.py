@@ -64,6 +64,18 @@ class Verdict(unittest.TestCase):
 
 
 class Results(unittest.TestCase):
+    def test_unknown_or_unsupported_encoding_is_unreadable(self):
+        import results
+        work = work_dir("ok", green_rows())
+        j = work / "reports" / JUNIT
+        for enc in ("no-such-encoding", "UTF-32"):
+            with self.subTest(encoding=enc):
+                j.write_bytes(f'<?xml version="1.0" encoding="{enc}"?><testsuites/>'.encode())
+                self.assertIsNone(results.read_junit(j))
+        code, out = verdict(work)
+        self.assertEqual(code, 1)
+        self.assertIn("no JUnit in the pack", out)
+
     def test_utf16_doctype_is_refused(self):
         import results
         work = work_dir("ok", green_rows())

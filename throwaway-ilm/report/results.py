@@ -54,7 +54,7 @@ def read_junit(path: Path) -> list[Case] | None:
         scan.StartDoctypeDeclHandler = _refuse_doctype
         scan.Parse(data, True)
         root = ET.fromstring(data)
-    except (OSError, ET.ParseError, expat.ExpatError, _Doctype):
+    except (OSError, ET.ParseError, expat.ExpatError, _Doctype, LookupError, ValueError):  # LookupError, ValueError: encodings
         return None
     cases = []
     for case in root.iter("testcase"):
