@@ -11,7 +11,7 @@ import { recordCleanupFailure, statusOf } from './cleanupLedger';
 import { send as sendGuarded } from './regression/inventory/searchApi';
 import { ROUTES, uploadBody } from './regression/inventory/importFixtures';
 import { listProviderRules } from './regression/platform/complianceProfiles';
-import { listConnectors } from './regression/platform/connectorApi';
+import { connectorVersion, listConnectors } from './regression/platform/connectorApi';
 import type { AttributeDefinition } from './regression/platform/cryptoAlgorithmCases';
 import { requestAttributesFrom, requiredCustomAttributes } from './regression/customAttributes';
 import { runName } from './regression/ledger/runState';
@@ -155,6 +155,9 @@ export function certificateWithoutCommonName(): { pem: string; der: Buffer; fing
 /** The `cus_key_length` rule of a connected x509 compliance provider with its attributes set to "Equals `length`"; undefined when no provider offers it. */
 export async function keyLengthRule(api: GuardedApi, length: number): Promise<{ ref: { ruleUuid: string; connectorUuid: string; kind: string }; attributes: JsonObject[] } | undefined> {
     for (const connector of (await listConnectors(api)).filter((c) => c.status === 'connected')) {
+        const groups = ((await connectorVersion(api, connector.uuid)).detail?.functionGroups ?? []) as JsonObject[];
+        const offersX509 = groups.some((g) => (g.functionGroupCode === 'complianceProvider' || g.code === 'complianceProvider') && ((g.kinds ?? []) as string[]).includes('x509'));
+        if (!offersX509) continue;
         const rule = (await listProviderRules(api, { connectorUuid: connector.uuid, kind: 'x509' })).find((r) => String(r.name) === 'cus_key_length');
         if (!rule) continue;
         const defs = (rule.attributes ?? []) as AttributeDefinition[];
