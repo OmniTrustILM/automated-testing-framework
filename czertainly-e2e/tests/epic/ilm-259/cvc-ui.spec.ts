@@ -13,7 +13,7 @@ import { test } from '../../../utils/epic259Utils';
 test.describe('CVC certificate detail page', () => {
     test.describe.configure({ timeout: 240_000 });
 
-    test('S42: the CVC detail opens with the shared properties and offers no X.509-only action', { tag: ['@epic-259'] }, async ({ env, page, made }) => {
+    test('S42: the CVC detail opens with the shared properties and offers no X.509-only action', { tag: ['@epic-259', '@exclusive'] }, async ({ env, page, made }) => {
         // bug draft: The detail page of a CVC certificate offers Download
         test.fail();
         const answer = await made.upload(CVCA_DER, 'cvca.cvc-der');

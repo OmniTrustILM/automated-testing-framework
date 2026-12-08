@@ -17,7 +17,8 @@ import { createKeystoreEntity, createKeystoreLocation, L1_PATH, pushCertificate 
 import { loadEnv } from '../../../utils/env';
 import { Made, test } from '../../../utils/epic259Utils';
 
-const REGRESSION = ['@epic-259', '@regression'];
+// All CVC tests upload the same file, and the product stores one certificate per fingerprint: they must not run in parallel (@exclusive: own execution, one worker).
+const REGRESSION = ['@epic-259', '@regression', '@exclusive'];
 const uploadedCvc = async (made: Made): Promise<string> => {
     const answer = await made.upload(CVCA_DER, 'cvca.cvc-der');
     expect(answer.status, answer.text.slice(0, 300)).toBe(201);
@@ -91,6 +92,6 @@ test.describe('CVC certificates', () => {
         const secondResult = (second.json as { results: Array<{ certificateOutcome: string; certificateUuid?: string }> }).results[0];
         if (secondResult.certificateUuid && secondResult.certificateUuid !== firstResult.certificateUuid) made.trackUpload(secondResult.certificateUuid);
         expect(secondResult.certificateOutcome, 'the second import answers that it already exists').toBe('existing');
-        expect(secondResult.certificateUuid ?? firstResult.certificateUuid).toBe(firstResult.certificateUuid);
+        expect(secondResult.certificateUuid, 'the second import points at the first certificate').toBe(firstResult.certificateUuid);
     });
 });
