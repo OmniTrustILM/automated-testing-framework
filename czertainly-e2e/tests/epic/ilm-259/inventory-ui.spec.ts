@@ -30,7 +30,7 @@ test.describe('Type column and filter in the inventory', () => {
         await expect.poll(() => inventory.commonNames(), { message: 'the two certificates of this test are listed' }).toEqual(expect.arrayContaining(names));
         expect(await inventory.cellTexts(TYPE_COLUMN), 'the Type column').toEqual(['X.509', 'X.509']);
 
-        await inventory.addFilter({ source: labels.source('property'), field: 'Certificate Type', condition: labels.condition('EQUALS'), value: 'X.509' });
+        await inventory.addFilter({ source: labels.source('property'), field: 'Type', condition: labels.condition('EQUALS'), value: 'X.509' });
         await expect.poll(() => inventory.commonNames(), { message: 'the filter keeps the X.509 certificates of this test' }).toEqual(expect.arrayContaining(names));
         expect(await inventory.cellTexts(TYPE_COLUMN), 'every row is X.509').toEqual(['X.509', 'X.509']);
     });
