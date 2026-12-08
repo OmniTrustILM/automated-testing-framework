@@ -31,6 +31,8 @@ test.describe('Add Certificate form', () => {
         await expect(form.certificateTypeTrigger, 'the Certificate Type field is preselected with X.509').toContainText('X.509');
         await expect(form.certificateTypeTrigger, 'the Certificate Type field is read-only').toBeDisabled();
         await expect(form.main.getByText(/request format/i), 'there is no format choice').toHaveCount(0);
+        await expect(form.main.getByText(/\b(pkcs\s?#?10|crmf)\b/i), 'neither request format is offered as a choice').toHaveCount(0);
+        await expect(form.main.getByRole('combobox').filter({ hasText: /pkcs|crmf/i }), 'no format selector').toHaveCount(0);
 
         await form.pasteCsr(csr.pem);
         const uuid = await form.submitIssue({ acceptWarnings: true });

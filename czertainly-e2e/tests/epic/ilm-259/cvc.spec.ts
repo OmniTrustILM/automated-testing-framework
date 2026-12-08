@@ -90,7 +90,7 @@ test.describe('CVC certificates', () => {
         expect(second.status, second.text.slice(0, 300)).toBe(200);
         const secondResult = (second.json as { results: Array<{ certificateOutcome: string; certificateUuid?: string }> }).results[0];
         if (secondResult.certificateUuid && secondResult.certificateUuid !== firstResult.certificateUuid) made.trackUpload(secondResult.certificateUuid);
-        expect(secondResult.certificateOutcome, 'the second import creates nothing').not.toBe('created');
+        expect(secondResult.certificateOutcome, 'the second import answers that it already exists').toBe('existing');
         expect(secondResult.certificateUuid ?? firstResult.certificateUuid).toBe(firstResult.certificateUuid);
     });
 });
