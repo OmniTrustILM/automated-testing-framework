@@ -1222,9 +1222,12 @@ test.describe('locations tab of a certificate', () => {
         };
         const checkPush = async (location: KeystoreLocation, label: string, allowed: boolean) => {
             const dialog = await openPushDialog();
-            await checkRow(dialog, location.name, true);
-            if (allowed) await expectEnabled(pushButton(), label);
-            else await expectDisabledByPermission(pushButton(), label);
+            if (allowed) {
+                await checkRow(dialog, location.name, true);
+                await expectEnabled(pushButton(), label);
+            } else {
+                await expect(rowCheckbox(dialog, location.name), `${label}: the location is not offered`).toHaveCount(0);
+            }
             await dismissToasts(page);
             await certificatePage.locationsDialogButton('Cancel').click();
         };
@@ -1249,7 +1252,8 @@ test.describe('locations tab of a certificate', () => {
                 await openLocations(f.own.uuid);
                 await checkRemove([f.l1, f.l2], `${label}: Remove with L1 and L2`, allowed);
                 await openLocations(f.push.uuid);
-                await checkPush(f.l2, `${label}: Push to L2`, allowed);
+                if (allowed) await checkPush(f.l2, `${label}: Push to L2`, true);
+                else await expectDisabledByPermission(certificatePage.addLocationButton, `${label}: Push to location`);
             }
 
             await persona.restore();
