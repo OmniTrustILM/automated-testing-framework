@@ -50,8 +50,8 @@ export interface CmpOptions {
     tlsTrusted?: string;
 }
 
-/** The Debian / Ubuntu CA bundle, as in the runner image. */
-export const SYSTEM_CA_BUNDLE = '/etc/ssl/certs/ca-certificates.crt';
+/** The system CA bundle: Debian / Ubuntu (the runner image), RHEL, Alpine and macOS. */
+const SYSTEM_CA_BUNDLES = ['/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/cert.pem'];
 
 export interface CmpResult extends ToolRun, CmpStatus {
     certificatePem?: string;
@@ -76,7 +76,7 @@ export function cmpArgs(o: CmpOptions): string[] {
 }
 
 export function opensslCmp(o: CmpOptions): CmpResult {
-    const tlsTrusted = o.tlsTrusted ?? (fs.existsSync(SYSTEM_CA_BUNDLE) ? SYSTEM_CA_BUNDLE : undefined);
+    const tlsTrusted = o.tlsTrusted ?? SYSTEM_CA_BUNDLES.find((file) => fs.existsSync(file));
     const run = runTool(o.bin ?? toolCommand('openssl'), cmpArgs({ ...o, tlsTrusted }), { cwd: o.cwd, timeoutMs: o.timeoutMs ?? 90_000, env: { [CMP_SECRET_ENV]: o.secret } });
     let certificatePem: string | undefined;
     if (o.certOut) {
