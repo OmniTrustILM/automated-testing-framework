@@ -20,7 +20,7 @@ test.describe('Certificate detail page', () => {
         await detail.goToDetail(issued.uuid);
         await expect(detail.certificateProperties, 'the properties table is shown').toBeVisible();
         for (const [name, button] of [['Revoke', detail.revokeButton], ['Renew', detail.renewButton], ['Rekey', detail.rekeyButton], ['Check compliance', detail.checkComplianceButton]] as const) {
-            await expect(button, `${name} is offered and enabled`).toBeDisabled();
+            await expect(button, `${name} is offered and enabled`).toBeEnabled();
         }
     });
 });

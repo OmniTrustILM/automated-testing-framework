@@ -42,7 +42,7 @@ test.describe('Upload of X.509 certificates', () => {
         const leafUuid = created(await made.upload(Buffer.from(leaf.pem), leaf.cn));
         const orphanUuid = created(await made.upload(Buffer.from(orphan.pem), orphan.cn));
 
-        expect((await getCertificate(api, leafUuid)).issuerCertificateUuid, 'the leaf points at the intermediate').toBe(leafUuid);
+        expect((await getCertificate(api, leafUuid)).issuerCertificateUuid, 'the leaf points at the intermediate').toBe(intermediateUuid);
         const stored = await getCertificate(api, orphanUuid);
         expect(stored.issuerCertificateUuid ?? null, 'no issuer link').toBeNull();
         expect(stored.fingerprint, 'the orphan is stored').toBe(orphan.fingerprint);
@@ -57,7 +57,7 @@ test.describe('Upload of X.509 certificates', () => {
         test(`S19: ${what} is refused with 422 and nothing is created`, { tag: REGRESSION }, async ({ api, made }) => {
             const cn = ownCommonName('s19');
             const answer = await made.upload(file(cn), cn);
-            expectRefused(answer, { status: 400, text });
+            expectRefused(answer, { status: 422, text });
             expect(await certificatesNamed(api, cn), 'nothing is created').toEqual([]);
         });
     }
@@ -71,6 +71,6 @@ test.describe('Upload of X.509 certificates', () => {
         expect(run(['-q', '-s', join(dir, 'ca'), '-I', 'epic259', '-n', 'qa', join(dir, 'user.pub')]).status, 'signing').toBe(0);
         const file = readFileSync(join(dir, 'user-cert.pub'));
         const answer = await made.upload(file, 'openssh-user-certificate');
-        expectRefused(answer, { status: 422, text: 'mutated' });
+        expectRefused(answer, { status: 422, text: REFUSAL.uploadInvalid });
     });
 });

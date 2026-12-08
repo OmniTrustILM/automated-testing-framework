@@ -70,7 +70,7 @@ test.describe('Requests built from a token key', () => {
             const rekeyedUuid = track(String((rekey.json as Json).uuid));
             await waitIssued(admin, rekeyedUuid);
 
-            for (const [what, uuid, key] of [['issued', issuedUuid, first.uuid], ['renewed', renewedUuid, second.uuid], ['rekeyed', rekeyedUuid, second.uuid]] as const) {
+            for (const [what, uuid, key] of [['issued', issuedUuid, first.uuid], ['renewed', renewedUuid, first.uuid], ['rekeyed', rekeyedUuid, second.uuid]] as const) {
                 const detail = await getCertificate(admin, uuid);
                 expect(detail.certificateType, `${what} certificate type`).toBe('X.509');
                 expect((detail.key as Json | undefined)?.uuid, `${what} certificate is linked to the expected key`).toBe(key);

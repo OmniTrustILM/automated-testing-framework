@@ -40,7 +40,7 @@ test.describe('Display name and renew with a foreign key', () => {
         const ra = await made.raProfile('ejbca');
         const cert = await made.issue(ra, { suffix: 's36-req', sans: { ip: [] } });
         const request = (await getCertificate(api, cert.uuid)).certificateRequest as { displayName?: string; commonName?: string };
-        expect(request.displayName).toBe(`${cert.cn}-x`);
+        expect(request.displayName).toBe(cert.cn);
         expect(request.commonName).toBe(cert.cn);
     });
 
