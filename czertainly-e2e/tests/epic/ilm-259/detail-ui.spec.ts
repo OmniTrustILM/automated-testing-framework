@@ -24,7 +24,7 @@ test.describe('Certificate detail page', () => {
             await expect(button, `${name} is offered and enabled`).toBeEnabled();
         }
         await detail.openTab('Validation');
-        await expect(detail.main.getByRole('heading', { name: 'Validation Statusx' }), 'Validate is offered: the Validation Status widget is shown').toBeVisible();
+        await expect(detail.main.getByRole('heading', { name: 'Validation Status' }), 'Validate is offered: the Validation Status widget is shown').toBeVisible();
         await detail.openTab('Locations');
         // The page leaves the button out when the type lacks the operation; whether it is enabled depends on the account's grants on locations, not on the type.
         await expect(detail.addLocationButton, 'Push to location is offered').toBeVisible();
