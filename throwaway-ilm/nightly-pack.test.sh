@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Runs nightly-pack.sh with a throw-away key pair: the pack must decrypt to the reports and the run files only, never to
+# a key, a password, the kubeconfig or the env file from OUT, not even through a symlink; a missing or wrong recipient
+# must leave no pack at all. Needs age and age-keygen on PATH.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+command -v age >/dev/null && command -v age-keygen >/dev/null || { echo "age not installed" >&2; exit 2; }
+T="$(mktemp -d "${TMPDIR:-/tmp}/nightly-pack.XXXXXX")" && [ -d "$T" ] || { echo "cannot create a temporary directory" >&2; exit 2; }; trap 'rm -rf "$T"' EXIT
+fails=0
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1"; sed 's/^/     /' "$T/log"; fails=$((fails+1)); }
+
+age-keygen -o "$T/key" 2>/dev/null; age-keygen -y "$T/key" > "$T/recipient"
+mkdir -p "$T/repo/czertainly-e2e/test-results/x" "$T/out"
+echo "tsa reply" > "$T/repo/czertainly-e2e/test-results/x/response.tsr"
+echo "ADMIN-KEY-CONTENT" > "$T/out/admin.key"; echo "PASSWORD=ADMIN-KEY-CONTENT" > "$T/out/atf.env"; echo "kube" > "$T/out/kubeconfig"
+ln -s "$T/out/admin.key" "$T/repo/czertainly-e2e/test-results/link"
+echo "12s kind" > "$T/out/times.log"; echo "operator-ref abc" > "$T/out/versions.txt"
+
+pack() { bash "$HERE/nightly-pack.sh" "$1" "$2" "$3" "$T/pack.tar.age" > "$T/log" 2>&1; echo $?; }
+open() { rm -rf "$T/open"; mkdir "$T/open"; age -d -i "$T/key" "$T/pack.tar.age" | tar -x -C "$T/open"; }
+
+rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/recipient")
+[ "$got" = 0 ] && [ -s "$T/pack.tar.age" ] && ok "a pack is written" || bad "exit $got or no pack"
+open
+[ -f "$T/open/test-results/x/response.tsr" ] && ok "the test results are in it" || bad "no test results"
+[ -f "$T/open/times.log" ] && [ -f "$T/open/versions.txt" ] && ok "times and versions are in it" || bad "no times or versions"
+for p in playwright-report run.log diagnostics.txt; do grep -qx "$p" "$T/open/MISSING" && ok "MISSING names $p" || bad "MISSING does not name $p"; done
+if grep -rq "ADMIN-KEY-CONTENT" "$T/open" || [ -e "$T/open/test-results/link" ] || [ -e "$T/open/kubeconfig" ]; then
+  bad "a secret from OUT or a symlink got into the pack"; else ok "nothing from OUT but the run files, no symlink"; fi
+if grep -q "ADMIN-KEY-CONTENT\|tsa reply" "$T/log"; then bad "the script printed file contents"; else ok "the script prints no contents"; fi
+
+: > "$T/empty"; rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/empty")
+[ "$got" = 1 ] && [ ! -e "$T/pack.tar.age" ] && ok "an empty recipient file: no pack, exit 1" || bad "empty recipient: exit $got"
+echo "not-a-key" > "$T/wrong"; rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/wrong")
+[ "$got" = 1 ] && [ ! -e "$T/pack.tar.age" ] && ok "a recipient that is not an age key: no pack, exit 1" || bad "wrong recipient: exit $got"
+rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/none")
+[ "$got" = 1 ] && [ ! -e "$T/pack.tar.age" ] && ok "no recipient file: no pack, exit 1" || bad "no recipient file: exit $got"
+
+mkdir -p "$T/bare" "$T/bareout"; rm -f "$T/pack.tar.age"; got=$(pack "$T/bare" "$T/bareout" "$T/recipient")
+[ "$got" = 0 ] && ok "a run that left nothing still gets a pack" || bad "empty run: exit $got"
+open
+[ "$(wc -l < "$T/open/MISSING")" -eq 6 ] && ok "MISSING lists all six parts" || bad "MISSING: $(tr '\n' ' ' < "$T/open/MISSING")"
+exit $((fails > 0))
