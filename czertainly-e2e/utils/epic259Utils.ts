@@ -13,6 +13,8 @@ import { ROUTES, uploadBody } from './regression/inventory/importFixtures';
 import { requiredCustomAttributes } from './regression/customAttributes';
 import { runName } from './regression/ledger/runState';
 import { issueOwnCertificate, IssuedCertificate } from './regression/ownCertificates';
+import * as forge from 'node-forge';
+import { newKeyPair, sha256Hex } from './regression/pkiBuilders';
 import { ApiAnswer, apiJson } from './regression/apiReads';
 import { opsBase } from './regression/lifecycle/certificateLabels';
 import { sendRaw } from './regression/lifecycle/rawAnswers';
@@ -119,3 +121,18 @@ export const test = regressionTest.extend<{ made: Made }>({
         }
     },
 });
+
+/** A self-signed X.509 certificate whose subject is `O=QA` and has no common name, as PEM and its DER bytes. */
+export function certificateWithoutCommonName(): { pem: string; der: Buffer; fingerprint: string } {
+    const keys = newKeyPair();
+    const cert = forge.pki.createCertificate();
+    cert.publicKey = keys.publicKey;
+    cert.serialNumber = `01${forge.util.bytesToHex(forge.random.getBytesSync(15))}`;
+    cert.validity.notBefore = new Date(Date.now() - 60_000);
+    cert.validity.notAfter = new Date(Date.now() + 30 * 24 * 3600 * 1000);
+    cert.setSubject([{ name: 'organizationName', value: 'QA' }]);
+    cert.setIssuer([{ name: 'organizationName', value: 'QA' }]);
+    cert.sign(keys.privateKey, forge.md.sha256.create());
+    const der = Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), 'binary');
+    return { pem: forge.pki.certificateToPem(cert), der, fingerprint: sha256Hex(der) };
+}
