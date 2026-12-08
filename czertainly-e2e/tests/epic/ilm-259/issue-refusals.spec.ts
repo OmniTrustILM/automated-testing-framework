@@ -9,7 +9,7 @@ import { csrFromKey, newKeyPair } from '../../../utils/regression/pkiBuilders';
 import { sendRaw } from '../../../utils/regression/lifecycle/rawAnswers';
 import { opsBase } from '../../../utils/regression/lifecycle/certificateLabels';
 import { ownCommonName } from '../../../utils/regression/ledger/runState';
-import { Adapter, certificatesNamed, test } from '../../../utils/epic259Utils';
+import { Adapter, certificatesNamed, certificatesOfRaProfile, test } from '../../../utils/epic259Utils';
 
 const ADAPTERS: Adapter[] = ['ejbca', 'adcs'];
 const nameOfAdapter = (adapter: Adapter): string => (adapter === 'ejbca' ? 'EJBCA-NG (v2)' : 'MS-ADCS-NG (v3)');
@@ -41,6 +41,7 @@ test.describe('Issue refusals by certificate type', () => {
                 const answer = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates`, body);
                 expectRefused(answer, { status: 422, text: refusal.message(ra.name) });
                 expect(await certificatesNamed(api, cn), 'nothing is created').toEqual([]);
+                expect(await certificatesOfRaProfile(api, ra.name), 'the own RA profile has no certificate: no request reached the authority').toEqual([]);
             });
         }
     }

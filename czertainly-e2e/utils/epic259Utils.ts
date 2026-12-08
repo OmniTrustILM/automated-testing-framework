@@ -52,6 +52,15 @@ export async function certificatesNamed(api: APIRequestContext, commonName: stri
     return rowsOf(body.certificates);
 }
 
+/** The certificates of the inventory under the RA profile of this name (any state). */
+export async function certificatesOfRaProfile(api: APIRequestContext, raProfileName: string): Promise<JsonObject[]> {
+    const body = await apiJson<JsonObject>(api, 'POST', '/api/v1/certificates', {
+        itemsPerPage: 50, pageNumber: 1,
+        filters: [{ fieldSource: 'property', fieldIdentifier: 'RA_PROFILE_NAME', condition: 'EQUALS', value: raProfileName }],
+    });
+    return rowsOf(body.certificates);
+}
+
 type IssueOptions = Parameters<typeof issueOwnCertificate>[3];
 
 /** What a test of this Epic creates; removed in reverse order after the test, whatever its result. */

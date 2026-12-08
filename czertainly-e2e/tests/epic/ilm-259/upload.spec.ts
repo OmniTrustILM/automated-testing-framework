@@ -72,5 +72,6 @@ test.describe('Upload of X.509 certificates', () => {
         const file = readFileSync(join(dir, 'user-cert.pub'));
         const answer = await made.upload(file, 'openssh-user-certificate');
         expectRefused(answer, { status: 422, text: REFUSAL.uploadInvalid });
+        expect(answer.text, 'the refusal names no created certificate').not.toMatch(/"uuid"/);
     });
 });
