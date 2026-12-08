@@ -15,8 +15,23 @@ import type { GuardedApi } from '../../../utils/regression/guard/types';
 
 const ISSUES = ['ilm#428', 'ilm#442'];
 
+interface ListingScope {
+    sorts: boolean;
+    /** Mapped fields left to their own known-bug row: field id → the bug. */
+    heldOut?: Readonly<Record<string, string>>;
+    /** Only the mapped fields' own oracles: no unmapped fields and no AND pairs. */
+    fieldsOnly?: boolean;
+}
+
+type Annotated = { annotations: Array<{ type: string; description?: string }> };
+
 /** The oracles of one listing over its live data: mapped and unmapped property fields, AND pairs and the sort composition of every sortable field. */
-async function runListing(api: GuardedApi, testInfo: { annotations: Array<{ type: string; description?: string }> }, spec: ListingSpec, opts: { sorts: boolean }): Promise<void> {
+async function runListing(api: GuardedApi, testInfo: Annotated, spec: ListingSpec, opts: ListingScope): Promise<void> {
+    const problems = await listingProblems(api, testInfo, spec, opts);
+    expect(problems.join('\n'), `${spec.name}: fields whose oracles failed`).toBe('');
+}
+
+async function listingProblems(api: GuardedApi, testInfo: Annotated, spec: ListingSpec, opts: ListingScope): Promise<string[]> {
     const t: Transport = transportThroughGuard(api);
     const log = new RunLog();
     const served = await readAnswer(api, spec.catalogueUrl);
@@ -35,7 +50,12 @@ async function runListing(api: GuardedApi, testInfo: { annotations: Array<{ type
         }
     };
 
+    const held = opts.heldOut ?? {};
     for (const field of spec.fields) {
+        if (held[field.id]) {
+            log.note(`${field.id}: checked in its own row (${held[field.id]})`);
+            continue;
+        }
         const l = live.get(field.id);
         if (!l) {
             problems.push(`${field.id}: the field table maps it but the live catalogue does not publish it`);
@@ -47,7 +67,7 @@ async function runListing(api: GuardedApi, testInfo: { annotations: Array<{ type
     // Fields the table does not map (a newer core adds some) and attribute fields: the count relations alone.
     const mapped = new Set(spec.fields.map((f) => f.id));
     const disabled = await disabledCustomAttributeNames(t);
-    for (const group of catalogue) {
+    for (const group of opts.fieldsOnly ? [] : catalogue) {
         for (const l of group.searchFieldData ?? []) {
             if (group.filterFieldSource === 'property' && mapped.has(l.fieldIdentifier)) continue;
             if (group.filterFieldSource === 'custom' && disabled.has(l.fieldIdentifier.split('|')[0])) {
@@ -58,7 +78,8 @@ async function runListing(api: GuardedApi, testInfo: { annotations: Array<{ type
         }
     }
 
-    for (const pair of findAndPairs(spec.fields, run.baseline.rows, new Set(live.keys()), 2)) await attempt(pair.describe, () => runAndOracle(run, pair));
+    const paired = opts.fieldsOnly ? [] : spec.fields.filter((f) => !held[f.id]);
+    for (const pair of findAndPairs(paired, run.baseline.rows, new Set(live.keys()), 2)) await attempt(pair.describe, () => runAndOracle(run, pair));
 
     let sorted = 0;
     if (opts.sorts && spec.configurable) {
@@ -71,7 +92,7 @@ async function runListing(api: GuardedApi, testInfo: { annotations: Array<{ type
 
     testInfo.annotations.push({ type: 'checked', description: `${run.baseline.total} row(s) (${run.baseline.complete ? 'all walked' : 'first rows only'}), ${log.steps.length} relation(s), ${sorted} sorted field(s)` });
     for (const n of log.notes) testInfo.annotations.push({ type: 'note', description: n });
-    expect(problems.join('\n'), `${spec.name}: fields whose oracles failed`).toBe('');
+    return problems;
 }
 
 /** The audit log is part of the build, or the named skip. */
@@ -88,7 +109,22 @@ test.describe('listing property oracles', { tag: tags.api }, () => {
         }),
         async ({ api }, testInfo) => {
             test.setTimeout(LISTING_ORACLES_MS);
-            await runListing(api, testInfo, KEYS, { sorts: true });
+            await runListing(api, testInfo, KEYS, { sorts: true, heldOut: { CKI_FORMAT: 'core#2848' } });
+        });
+
+    test('keys list: the Key format filter agrees with the format the list shows',
+        testMeta({
+            id: 'API-GEN-13', row: 'key-format', prio: 'P1', issue: ISSUES, bug: 'core#2848',
+            rule: ['|EMPTY| + |NOT_EMPTY| = total; a row EMPTY returns shows no format; a row EQUALS v returns shows v', 'the list shows Custom for an item stored without a format (core#2958), while CKI_FORMAT filters the stored column; core#2848'],
+        }),
+        async ({ api }, testInfo) => {
+            test.setTimeout(LISTING_ORACLES_MS);
+            const keyFormat: ListingSpec = { ...KEYS, fields: KEYS.fields.filter((f) => f.id === 'CKI_FORMAT') };
+            const problems = await listingProblems(api, testInfo, keyFormat, { sorts: false, fieldsOnly: true });
+            const rowMismatch = /returned row\(s\) do not satisfy (EMPTY|NOT_EQUALS|EQUALS) /;
+            expect(problems.filter((p) => !rowMismatch.test(p)), 'Key format problems other than core#2848 (catalogue, totals, partitions)').toEqual([]);
+            test.fail(true, 'core#2848: an item stored without a format is shown as Custom but matched by Key format EMPTY');
+            expect(problems.join('\n'), 'keys: the Key format oracles').toBe('');
         });
 
     test('discoveries list holds the same property oracles, datetime conditions and sort',
