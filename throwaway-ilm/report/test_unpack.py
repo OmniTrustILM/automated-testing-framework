@@ -79,6 +79,18 @@ class Unpack(unittest.TestCase):
         with mock.patch.object(unpack, "MAX_TOTAL", 10):
             self.assertRefused(tar_of(f("./a", b"0123456789A")), "large")
 
+    def test_negative_size_refused(self):
+        neg = tarfile.TarInfo("./d")
+        neg.type = tarfile.DIRTYPE
+        neg.size = -(1 << 40)
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w", format=tarfile.GNU_FORMAT) as t:
+            t.addfile(neg)
+            info, data = f("./big", b"0123456789A")
+            t.addfile(info, io.BytesIO(data))
+        with mock.patch.object(unpack, "MAX_TOTAL", 10):
+            self.assertRefused(buf.getvalue(), "size")
+
     def test_not_a_tar_refused(self):
         self.assertRefused(b"this is not a tar", "not a readable tar")
 

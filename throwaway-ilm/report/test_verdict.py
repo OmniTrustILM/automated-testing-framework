@@ -64,6 +64,16 @@ class Verdict(unittest.TestCase):
 
 
 class Results(unittest.TestCase):
+    def test_utf16_doctype_is_refused(self):
+        import results
+        work = work_dir("ok", green_rows())
+        j = work / "reports" / JUNIT
+        text = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x [<!ENTITY a "b">]><testsuites><testsuite>' \
+               '<testcase name="&a;" classname="a.spec.ts"/></testsuite></testsuites>'
+        j.write_bytes(text.encode("utf-16"))
+        self.assertIsNone(results.read_junit(j))
+
+
     def test_skip_reason_from_message_and_property(self):
         import results
         work = work_dir("ok", [("a.spec.ts", "a", "skipped", "tier lacks X")])

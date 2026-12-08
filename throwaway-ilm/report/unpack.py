@@ -34,6 +34,8 @@ def check(members: list[tarfile.TarInfo]) -> list[tarfile.TarInfo]:
         path = PurePosixPath(m.name)
         if path.is_absolute() or ".." in path.parts or "\\" in m.name or "\0" in m.name:
             raise Refused("the pack holds a path outside its folder")
+        if m.size < 0:
+            raise Refused("the pack holds a member with a negative size")
         total += m.size
         if total > MAX_TOTAL:
             raise Refused("the pack is too large unpacked")

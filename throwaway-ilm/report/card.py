@@ -109,6 +109,12 @@ def build(work: Path, testkube_url: str, report_url: str):
     return full, small, color
 
 
+def render(full: dict, small: dict, max_bytes: int) -> str:
+    """The full card if it fits the budget as Power Automate passes it on (a JSON string), else the small one."""
+    out = json.dumps(full)
+    return out if len(json.dumps(out).encode()) <= max_bytes else json.dumps(small)
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("work", type=Path)
@@ -116,9 +122,7 @@ def main() -> int:
     p.add_argument("--report-url", default="")
     args = p.parse_args()
     full, small, color = build(args.work, args.testkube_url, args.report_url)
-    out = json.dumps(full)
-    if len(json.dumps(out).encode()) > MAX_BYTES:
-        out = json.dumps(small)
+    out = render(full, small, MAX_BYTES)
     (args.work / "card.json").write_text(out)
     print(f"card: {len(out.encode())} bytes, {'green' if color == 'Good' else 'red'}")
     return 0

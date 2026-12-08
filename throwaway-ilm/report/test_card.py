@@ -111,6 +111,14 @@ class Card(unittest.TestCase):
         c, _ = card(work_dir("ok", green_rows(), {"run_id": "5; rm"}))
         self.assertNotIn("GitHub run", buttons(c))
 
+    def test_card_over_the_budget_becomes_the_small_card(self):
+        import card as card_module
+        full, small, _ = card_module.build(work_dir("ok", green_rows()), TK, REPORT)
+        self.assertEqual(json.loads(card_module.render(full, small, 10**6)), full)
+        out = json.loads(card_module.render(full, small, 100))
+        self.assertEqual(out, small)
+        self.assertIn("does not fit into a Teams message", texts(out))
+
     def test_huge_card_shrinks(self):
         rows = [("timestamping/x.spec.ts", f"row {i} " + "y" * 200, "failed") for i in range(3000)]
         c, raw = card(work_dir("ok", rows))

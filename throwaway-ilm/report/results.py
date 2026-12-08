@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from xml.parsers import expat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +35,14 @@ def load_status(work: Path) -> dict:
     return status
 
 
+class _Doctype(Exception):
+    pass
+
+
+def _refuse_doctype(*_):
+    raise _Doctype()
+
+
 def read_junit(path: Path) -> list[Case] | None:
     """None when the report is absent, too large, declares a DOCTYPE (entities) or does not parse."""
     try:
@@ -41,10 +50,11 @@ def read_junit(path: Path) -> list[Case] | None:
         if path.stat().st_size > MAX_JUNIT:
             return None
         data = path.read_bytes()
-        if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
-            return None
+        scan = expat.ParserCreate()  # a first pass that reads any encoding: no DTD, so no entities
+        scan.StartDoctypeDeclHandler = _refuse_doctype
+        scan.Parse(data, True)
         root = ET.fromstring(data)
-    except (OSError, ET.ParseError):
+    except (OSError, ET.ParseError, expat.ExpatError, _Doctype):
         return None
     cases = []
     for case in root.iter("testcase"):
