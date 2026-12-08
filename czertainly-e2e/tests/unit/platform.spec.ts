@@ -191,7 +191,7 @@ test('deleteEachKey: a refused delete of a destroyed key warns (core#2455), the 
     expect(removed, 'a failure does not skip the keys after it').toEqual(['c']);
 });
 
-test('Quartz subset: the six system crons parse; next fire in UTC; isFireTime; system-job problems', () => {
+test('Quartz subset: the system crons parse; next fire in UTC; isFireTime; system-job problems', () => {
     for (const j of SYSTEM_JOBS) expect(() => parseQuartzCron(j.cron)).not.toThrow();
     const from = new Date('2026-10-14T10:17:30Z');
     expect(nextFireUtc('0 0 * ? * *', from).toISOString()).toBe('2026-10-14T11:00:00.000Z');
