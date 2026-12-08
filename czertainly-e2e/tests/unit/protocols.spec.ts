@@ -3,7 +3,9 @@
  */
 import { expect, test } from '@playwright/test';
 import * as crypto from 'crypto';
-import { cmpArgs, CMP_SECRET_ENV, describeCmp, parseOpensslCmpOutput } from '../../utils/regression/protocols/cmpClient';
+import * as fs from 'fs';
+import * as path from 'path';
+import { cmpArgs, CMP_SECRET_ENV, defaultTlsTrusted, describeCmp, parseOpensslCmpOutput } from '../../utils/regression/protocols/cmpClient';
 import { buildErrorPkiMessage, errorRejectionProblems, parsePkiMessage, PKI_FAILURE_INFO } from '../../utils/regression/protocols/cmpMessageParser';
 import { selfSignedPem, challengePasswordOf, csrWithChallengePassword, pemToDer } from '../../utils/regression/pkiBuilders';
 import { connectorsOfKind, keyItemProblems, pickOption, providerTokenName, schemaRequestAttribute, signatureAttributesFrom, SOFT_PROVIDER_GROUP } from '../../utils/regression/protocols/protocolCa';
@@ -60,6 +62,24 @@ test.describe('openssl cmp output and arguments', () => {
         const rr = cmpArgs({ command: 'rr', server: 'https://ilm.example', path: '/p', secret: 's3', oldCert: 'c.pem', revReason: 1, cwd: '/tmp' });
         expect(rr).toEqual(expect.arrayContaining(['-cmd', 'rr', '-oldcert', 'c.pem', '-revreason', '1']));
         expect(rr).not.toContain('-newkey');
+    });
+
+    test('an https server gets -tls_used and the trusted CAs (OpenSSL 3.0 sends SNI only with them), a plain http one neither', () => {
+        expect(cmpArgs({ command: 'ir', server: 'https://ilm.example', path: '/p', secret: 's3', cwd: '/tmp', tlsTrusted: 'ca.pem' })).toEqual(expect.arrayContaining(['-tls_used', '-tls_trusted', 'ca.pem']));
+        expect(cmpArgs({ command: 'ir', server: 'https://ilm.example', path: '/p', secret: 's3', cwd: '/tmp' })).not.toContain('-tls_trusted');
+        const plain = cmpArgs({ command: 'ir', server: 'http://localhost:8080', path: '/p', secret: 's3', cwd: '/tmp', tlsTrusted: 'ca.pem' });
+        expect(plain).not.toContain('-tls_used');
+        expect(plain).not.toContain('-tls_trusted');
+    });
+
+    test('the default CA file: SSL_CERT_FILE first, else the first system bundle that exists, else none', ({}, testInfo) => {
+        const present = testInfo.outputPath('bundle.pem');
+        fs.mkdirSync(path.dirname(present), { recursive: true });
+        fs.writeFileSync(present, '');
+        const missing = testInfo.outputPath('missing.pem');
+        expect(defaultTlsTrusted({ SSL_CERT_FILE: '/tier/ca.pem' }, [present])).toBe('/tier/ca.pem');
+        expect(defaultTlsTrusted({}, [missing, present])).toBe(present);
+        expect(defaultTlsTrusted({ SSL_CERT_FILE: ' ' }, [missing])).toBeUndefined();
     });
 
     test('a failure description never shows a secret', () => {

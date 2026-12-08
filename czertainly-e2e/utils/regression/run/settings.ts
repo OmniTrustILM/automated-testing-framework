@@ -97,6 +97,8 @@ export function settings(env: NodeJS.ProcessEnv = process.env) {
         get dockerBinOverride(): string | undefined { return env.REG_DOCKER_BIN || undefined; },
         get kubectlBin(): string { return env.REG_KUBECTL_BIN || 'kubectl'; },
         toolBin(tool: 'openssl' | 'sscep' | 'docker' | 'kubectl'): string { return env[TOOL_VARIABLES[tool]] ?? tool; },
+        /** OpenSSL's own variable: the CA file `openssl cmp` trusts for the TLS server (a tier with a private CA sets it). */
+        get sslCertFile(): string | undefined { return nonEmpty(env.SSL_CERT_FILE); },
 
         get scanHost(): string { return (env.REG_SCAN_HOST ?? '').trim(); },
         get scanBind(): string { return (env.REG_SCAN_BIND ?? '0.0.0.0').trim() || '0.0.0.0'; },
