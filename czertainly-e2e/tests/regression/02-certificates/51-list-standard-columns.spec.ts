@@ -15,6 +15,8 @@ const ISSUE = 'ilm#428';
 
 /** First-group name lengths around the crash band of fe-administrator#2565 (35–38 "x" in Chromium, 2026-12-08). */
 const FIRST_GROUP_LENGTHS = Array.from({ length: 25 }, (_, i) => 26 + i);
+/** Renders with the bug too: proves the stub before the known failure is declared. */
+const CONTROL_LENGTH = 26;
 const FIRST_GROUP_UUID = '00000000-0000-4000-8000-000000002564';
 const SECOND_GROUP = { uuid: '00000000-0000-4000-8000-000000002565', name: 'second-group' };
 
@@ -108,16 +110,25 @@ test.describe('Certificate list: standard columns', { tag: tags.regression }, ()
                 await route.fulfill({ response: answer, json: { ...body, certificates, totalItems: certificates.length, totalPages: 1 } });
             });
 
+            await test.step(`Control, before the known failure: a first group of ${CONTROL_LENGTH} characters shows the one stubbed row with +1`, async () => {
+                firstGroup = 'x'.repeat(CONTROL_LENGTH);
+                expect(await list.openFreshCrashed(), 'the list crashed on the control length').toBe(false);
+                expect(await list.cellTexts(COLUMN.groups), 'the stub answered: one row, two groups').toEqual([expect.stringContaining('+1')]);
+            });
+
             const crashed: number[] = [];
             test.fail(true, 'fe-administrator#2565: a first group name in a narrow width band crashes the certificate list (React #185)');
             for (const length of FIRST_GROUP_LENGTHS) {
                 await test.step(`First group of ${length} characters: the row shows it with +1`, async () => {
                     firstGroup = 'x'.repeat(length);
-                    if (await list.openFreshCrashed()) {
+                    const fellBefore = await list.openFreshCrashed();
+                    const cells = fellBefore ? [] : await list.cellTexts(COLUMN.groups);
+                    // The width is measured again after the first paint, so the crash can land after the row was read.
+                    if (fellBefore || (await list.errorBoundary.isVisible())) {
                         crashed.push(length);
                         return;
                     }
-                    expect(await list.cellTexts(COLUMN.groups)).toEqual([expect.stringContaining('+1')]);
+                    expect(cells).toEqual([expect.stringContaining('+1')]);
                 });
             }
             expect(crashed, 'first group lengths whose list showed the error boundary instead of the table').toEqual([]);
