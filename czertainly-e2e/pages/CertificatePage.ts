@@ -47,6 +47,7 @@ export class CertificatePage {
     readonly requestTypeIssue: Locator;
     readonly raProfileTrigger: Locator;
     readonly keySourceTrigger: Locator;
+    readonly certificateTypeTrigger: Locator;
     readonly csrTextarea: Locator;
     readonly submitButton: Locator;
 
@@ -86,6 +87,7 @@ export class CertificatePage {
         this.requestTypeIssue = this.main.getByTestId('requestType-issue');
         this.raProfileTrigger = this.main.getByTestId('select-raProfile-trigger');
         this.keySourceTrigger = this.main.getByTestId('keySource-trigger');
+        this.certificateTypeTrigger = this.main.getByTestId('certificateType-trigger');
         this.csrTextarea = this.main.locator('#__fileUpload__fileContent');
         this.submitButton = this.main.getByTestId('progress-button');
 
