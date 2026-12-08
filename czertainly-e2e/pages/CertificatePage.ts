@@ -291,7 +291,8 @@ export class CertificatePage {
         await expect(cnRow).toContainText(expected.commonName);
 
         const formatRow = this.main.locator('tr[data-id="certificateRequestFormat"]');
-        await expect(formatRow).toContainText('pkcs10');
+        // The platform enum's label: "PKCS#10" since interfaces#1195, the raw value "pkcs10" on older builds.
+        await expect(formatRow).toContainText(/PKCS#10|pkcs10/);
     }
 
     /** The common name row, the state `Issued` and the RA profile name. The caller reloads first: the page opened by Create does not poll. */

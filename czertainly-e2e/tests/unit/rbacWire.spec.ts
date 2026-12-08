@@ -434,7 +434,7 @@ test('applyFixture: the fixture role is built from its document, becomes DED\'s 
 test('ensureRbacObjects: two own RA profiles under the pre-existing authority, two groups, six certificates (issued on their RA profile, or uploaded and given their groups); a second call sends nothing', async () => {
     const refs = await ensureRbacObjects(api, 'T');
     expect(refs.authorityUuid).toBe(A_EJBCA);
-    expect([refs.p1.name, refs.p2.name, refs.g1.name, refs.g2.name]).toEqual([runName('rbac-p1'), runName('rbac-p2'), runName('rbac-g1'), runName('rbac-g2')]);
+    expect([refs.p1.name, refs.p2.name, refs.g1.name, refs.g2.name]).toEqual([runName('rbac-p1'), runName('rbac-p2'), runName('rbac-g1-fixture-group'), runName('rbac-g2-fixture-group')]);
     expect(Object.keys(refs.certs).sort()).toEqual(['c1', 'c2', 'c3', 'cg1', 'cg12', 'cg2']);
     expect(wire().filter((w) => w.includes(R_SRC))).toEqual([]);
     expect(wire().filter((w) => w.startsWith('POST /api/v1/authorities/'))).toHaveLength(2);

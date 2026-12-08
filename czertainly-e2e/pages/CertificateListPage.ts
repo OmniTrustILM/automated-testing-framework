@@ -86,6 +86,8 @@ export class CertificateListPage {
     readonly tableSkeleton: Locator;
     readonly tableSkeletonRows: Locator;
     readonly busyOverlay: Locator;
+    /** The app's error boundary, shown in place of a page that crashed while rendering. */
+    readonly errorBoundary: Locator;
 
     // Pager: page size, page buttons, the "Showing a to b items of n" line
     readonly pageSizeSelect: SelectHandle;
@@ -135,6 +137,7 @@ export class CertificateListPage {
         this.tableSkeleton = this.main.getByTestId('table-skeleton');
         this.tableSkeletonRows = this.main.getByTestId('table-skeleton-row');
         this.busyOverlay = this.main.getByTestId('widget-busy-overlay');
+        this.errorBoundary = page.getByRole('heading', { name: 'Something went wrong' });
 
         // Pager
         this.pageSizeSelect = selectById(page, this.main, 'pageSize');
@@ -155,6 +158,14 @@ export class CertificateListPage {
         await openHashRoute(this.page, 'certificates');
         await this.page.reload();
         await this.waitForTableLoaded();
+    }
+
+    /** `openFresh` for a list that may crash: waits for a row or the error boundary and answers whether the list crashed. */
+    async openFreshCrashed(): Promise<boolean> {
+        await openHashRoute(this.page, 'certificates');
+        await this.page.reload();
+        await expect(this.rows.first().or(this.errorBoundary)).toBeVisible();
+        return this.errorBoundary.isVisible();
     }
 
     /** `th[data-id=<column id>]`. */
