@@ -15,7 +15,7 @@ mkdir -p "$T/repo/czertainly-e2e/test-results/x" "$T/out"
 echo "tsa reply" > "$T/repo/czertainly-e2e/test-results/x/response.tsr"
 echo "ADMIN-KEY-CONTENT" > "$T/out/admin.key"; echo "PASSWORD=ADMIN-KEY-CONTENT" > "$T/out/atf.env"; echo "kube" > "$T/out/kubeconfig"
 ln -s "$T/out/admin.key" "$T/repo/czertainly-e2e/test-results/link"
-echo "12s kind" > "$T/out/times.log"; echo "operator-ref abc" > "$T/out/versions.txt"
+echo "12s kind" > "$T/out/times.log"; echo "operator-ref abc" > "$T/out/versions.txt"; echo "bring-up output" > "$T/out/up.log"
 
 pack() { bash "$HERE/nightly-pack.sh" "$1" "$2" "$3" "$T/pack.tar.age" > "$T/log" 2>&1; echo $?; }
 open() { rm -rf "$T/open"; mkdir "$T/open"; age -d -i "$T/key" "$T/pack.tar.age" | tar -x -C "$T/open"; }
@@ -26,6 +26,7 @@ rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/recipient")
 open
 [ -f "$T/open/test-results/x/response.tsr" ] && ok "the test results are in it" || bad "no test results"
 [ -f "$T/open/times.log" ] && [ -f "$T/open/versions.txt" ] && ok "times and versions are in it" || bad "no times or versions"
+[ -f "$T/open/up.log" ] && ok "the bring-up output is in it" || bad "no up.log"
 for p in playwright-report run.log diagnostics.txt; do grep -qx "$p" "$T/open/MISSING" && ok "MISSING names $p" || bad "MISSING does not name $p"; done
 if grep -rq "ADMIN-KEY-CONTENT" "$T/open" || [ -e "$T/open/test-results/link" ] || [ -e "$T/open/kubeconfig" ]; then
   bad "a secret from OUT or a symlink got into the pack"; else ok "nothing from OUT but the run files, no symlink"; fi
@@ -41,5 +42,5 @@ rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/none")
 mkdir -p "$T/bare" "$T/bareout"; rm -f "$T/pack.tar.age"; got=$(pack "$T/bare" "$T/bareout" "$T/recipient")
 [ "$got" = 0 ] && ok "a run that left nothing still gets a pack" || bad "empty run: exit $got"
 open
-[ "$(wc -l < "$T/open/MISSING")" -eq 6 ] && ok "MISSING lists all six parts" || bad "MISSING: $(tr '\n' ' ' < "$T/open/MISSING")"
+[ "$(wc -l < "$T/open/MISSING")" -eq 7 ] && ok "MISSING lists all seven parts" || bad "MISSING: $(tr '\n' ' ' < "$T/open/MISSING")"
 exit $((fails > 0))

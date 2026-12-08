@@ -17,25 +17,26 @@ TRAEFIK_CHART=42.4.3
 chart_version=(); [[ $OPERATOR_CHART == oci://* ]] && chart_version=(--version 0.0.0)
 : "${ILM_PRIVATE_PULL_USERNAME:?read-only pull login for ilm-private}" "${ILM_PRIVATE_PULL_PASSWORD:?}"
 mkdir -p "$OUT"; export KUBECONFIG="$OUT/kubeconfig"
+# What this run installs, written first and completed as it goes, so a bring-up that fails early still names it.
+{ echo "operator-ref $OPERATOR_REF"
+  echo "operator-chart $OPERATOR_CHART ${chart_version[*]-}"
+  echo "operator-image-tag $OPERATOR_IMAGE_TAG"
+  echo "kind $(kind version)"
+  echo "traefik-chart $TRAEFIK_CHART"; } > "$OUT/versions.txt"
 T0=$(date +%s); mark() { echo "$(( $(date +%s) - T0 ))s $1" | tee -a "$OUT/times.log"; }
 
 kind create cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" --config "$HERE/kind-config.yaml" --wait 3m; mark kind
 curl -fsSL "https://raw.githubusercontent.com/OmniTrustILM/operator/${OPERATOR_REF}/hack/install-upstream-operators.sh" \
   -o "$OUT/install-upstream-operators.sh"
+grep -E '^[A-Z_]+_VERSION=' "$OUT/install-upstream-operators.sh" >> "$OUT/versions.txt" || true # a renamed variable must not stop the bring-up
 bash "$OUT/install-upstream-operators.sh" >/dev/null; mark upstream-operators
 helm install ilm-operator "$OPERATOR_CHART" ${chart_version[@]+"${chart_version[@]}"} -n ilm-system --create-namespace \
   --set image.tag="$OPERATOR_IMAGE_TAG" --wait --timeout 5m >/dev/null; mark ilm-operator
 
 kubectl apply -f "$HERE/ejbca.yaml" >/dev/null   # EJBCA starts while ILM comes up
 python3 -I "$HERE/resolve-digests.py" "$HERE/k/image-refs.yaml"
-{ echo "operator-ref $OPERATOR_REF"
-  echo "operator-chart $OPERATOR_CHART ${chart_version[*]-}"
-  echo "operator-image-tag $OPERATOR_IMAGE_TAG"
-  echo "operator-image $(kubectl -n ilm-system get pods -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
-  grep -E '^[A-Z_]+_VERSION=' "$OUT/install-upstream-operators.sh"
-  echo "kind $(kind version)"
-  echo "traefik-chart $TRAEFIK_CHART"
-  sed -n 's/^ *image: //p' "$HERE/k/image-refs.yaml"; } > "$OUT/versions.txt"
+{ echo "operator-image $(kubectl -n ilm-system get pods -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
+  sed -n 's/^ *image: //p' "$HERE/k/image-refs.yaml"; } >> "$OUT/versions.txt"
 kubectl create ns ilm >/dev/null
 kubectl -n ilm create secret docker-registry regcred --docker-server=hub.omnitrustregistry.com \
   --docker-username="$ILM_PRIVATE_PULL_USERNAME" --docker-password="$ILM_PRIVATE_PULL_PASSWORD" >/dev/null

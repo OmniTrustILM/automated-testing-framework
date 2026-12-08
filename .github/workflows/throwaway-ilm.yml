@@ -73,6 +73,7 @@ jobs:
           bash throwaway-ilm/junit-summary.test.sh
           bash throwaway-ilm/nightly-pack.test.sh
           bash throwaway-ilm/operator-at-main.test.sh
+          bash throwaway-ilm/up.test.sh
       - name: Operator from one main commit (nightly)
         if: ${{ env.NIGHTLY == 'true' }}
         run: bash throwaway-ilm/operator-at-main.sh "$RUNNER_TEMP/operator" >> "$GITHUB_ENV"
