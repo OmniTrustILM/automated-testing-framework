@@ -6,7 +6,8 @@ import { expect, test } from '../../../fixtures/regressionFixtures';
 import { CatalogueGroup, fieldsOf, readJsonOk, propertyFilter, send, readAnswer } from '../../../utils/regression/inventory/searchApi';
 import { activityFilters, ActivityQuery, auditGate, closedAuditWindow, disabledCustomAttributeNames, readLoggingSettings, waitForActivity } from '../../../utils/regression/inventory/oracles/auditLog';
 import { AUDIT_LOGS, DISCOVERIES, KEYS } from '../../../utils/regression/inventory/oracles/listingTables';
-import { Baseline, ListingRun, transportThroughGuard, ListingSpec, listingTotal, loadBaseline, RunLog, Transport, retryWithFreshBaseline } from '../../../utils/regression/inventory/oracles/listing';
+import { Baseline, fetchRows, ListingRun, transportThroughGuard, ListingSpec, listingTotal, loadBaseline, RunLog, Transport, retryWithFreshBaseline } from '../../../utils/regression/inventory/oracles/listing';
+import type { FieldMap } from '../../../utils/regression/inventory/oracles/values';
 import { findAndPairs, runAndOracle, runFieldOracles, runGenericFieldOracles } from '../../../utils/regression/inventory/oracles/fieldOracles';
 import { runSortComposition, targetOf } from '../../../utils/regression/inventory/oracles/sortOracles';
 import { LISTING_ORACLES_MS } from '../../../utils/regression/timeouts';
@@ -21,6 +22,8 @@ interface ListingScope {
     heldOut?: Readonly<Record<string, string>>;
     /** Only the mapped fields' own oracles: no unmapped fields and no AND pairs. */
     fieldsOnly?: boolean;
+    /** The view of a mapped field the oracles hold to, rebuilt on every attempt (a known bug's model). */
+    fieldView?: (run: ListingRun, field: FieldMap) => Promise<FieldMap>;
 }
 
 type Annotated = { annotations: Array<{ type: string; description?: string }> };
@@ -61,7 +64,7 @@ async function listingProblems(api: GuardedApi, testInfo: Annotated, spec: Listi
             problems.push(`${field.id}: the field table maps it but the live catalogue does not publish it`);
             continue;
         }
-        await attempt(field.id, () => runFieldOracles(run, field, l));
+        await attempt(field.id, async () => runFieldOracles(run, opts.fieldView ? await opts.fieldView(run, field) : field, l));
     }
 
     // Fields the table does not map (a newer core adds some) and attribute fields: the count relations alone.
@@ -120,13 +123,19 @@ test.describe('listing property oracles', { tag: tags.api }, () => {
         async ({ api }, testInfo) => {
             test.setTimeout(LISTING_ORACLES_MS);
             const keyFormat: ListingSpec = { ...KEYS, fields: KEYS.fields.filter((f) => f.id === 'CKI_FORMAT') };
-            const problems = await listingProblems(api, testInfo, keyFormat, { sorts: false, fieldsOnly: true });
-            // The bug's symptom: a row shown as Custom where EMPTY, EQUALS or NOT_EQUALS selects it by the stored column.
-            const bugSymptom = (p: string): boolean => /"Custom"/.test(p)
-                && /CKI_FORMAT (EMPTY|NOT_EQUALS|EQUALS)\b.*(returned row\(s\) do not satisfy|the returned set differs)/.test(p);
-            expect(problems.filter((p) => !bugSymptom(p)), 'Key format problems other than core#2848 (catalogue, totals, partitions)').toEqual([]);
+            // The bug's model: an item EMPTY returns and the list shows as Custom is stored without a format. Every other
+            // relation (totals, partitions, EQUALS / NOT_EQUALS rows and sets) must hold over that view.
+            let shownCustom: string[] = [];
+            const storedView = async (run: ListingRun, field: FieldMap): Promise<FieldMap> => {
+                const empty = await fetchRows(run.transport, run.spec, [propertyFilter(field.id, 'EMPTY')], run.spec.maxWalkRows);
+                shownCustom = empty.rows.filter((r) => field.get(r).length === 1 && field.get(r)[0] === 'Custom').map(run.spec.rowKey);
+                const stored = new Set(shownCustom);
+                return { ...field, get: (r) => (stored.has(run.spec.rowKey(r)) ? [] : field.get(r)) };
+            };
+            const problems = await listingProblems(api, testInfo, keyFormat, { sorts: false, fieldsOnly: true, fieldView: storedView });
+            expect(problems, 'Key format oracles, with the items EMPTY returns and the list shows as Custom taken as stored without a format').toEqual([]);
             test.fail(true, 'core#2848: an item stored without a format is shown as Custom but matched by Key format EMPTY; remove this marker once core#2848 is fixed');
-            expect(problems.join('\n'), 'keys: the Key format oracles').toBe('');
+            expect(shownCustom, 'key items Key format EMPTY returns although the list shows them as Custom').toEqual([]);
         });
 
     test('discoveries list holds the same property oracles, datetime conditions and sort',
