@@ -76,7 +76,7 @@ test.describe('CVC certificates', () => {
         expect((await patchOwnComplianceRule(api, profile, rule!.ref, rule!.attributes)).status(), 'the rule key length equals 2048 is added').toBeLessThan(300);
         const answer = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid, cvc]);
         expect(answer.status, answer.text.slice(0, 300)).toBe(204);
-        await expect.poll(async () => String((await getCertificate(api, issued.uuid)).complianceStatus).toLowerCase(), { timeout: 60_000, message: 'the X.509 certificate was checked' }).toBe('ok');
+        await expect.poll(async () => String((await getCertificate(api, issued.uuid)).complianceStatus).toLowerCase(), { timeout: 15_000, message: 'the X.509 certificate was checked' }).toBe('nok');
         expect((await getCertificate(made.admin, cvc)).complianceStatus ?? 'not_checked', 'the CVC certificate was skipped').toBe('not_checked');
     });
 

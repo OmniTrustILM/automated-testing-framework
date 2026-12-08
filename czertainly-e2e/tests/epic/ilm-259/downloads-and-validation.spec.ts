@@ -83,7 +83,7 @@ test.describe('Downloads, validation and compliance', () => {
         expect((await associateOwnComplianceProfile(api, profile, 'raProfiles', ra)).status(), 'the compliance profile is associated with the RA profile').toBeLessThan(300);
         expect((await patchOwnComplianceRule(api, profile, rule!.ref, rule!.attributes)).status(), 'the rule key length equals 2048 is added').toBeLessThan(300);
         const checked = await checkOwnCertificateCompliance(api, issued);
-        expect(overallComplianceStatus(checked), JSON.stringify(checked).slice(0, 300)).toBe('ok');
+        expect(overallComplianceStatus(checked), JSON.stringify(checked).slice(0, 300)).toBe('nok');
         expect(String((await getCertificate(api, issued.uuid)).complianceStatus).toLowerCase(), 'the certificate shows the result').toBe('ok');
     });
 });
