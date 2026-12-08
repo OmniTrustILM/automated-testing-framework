@@ -8,6 +8,7 @@ import { activityFilters, ActivityQuery, auditGate, closedAuditWindow, disabledC
 import { AUDIT_LOGS, DISCOVERIES, KEYS } from '../../../utils/regression/inventory/oracles/listingTables';
 import { Baseline, fetchRows, ListingRun, transportThroughGuard, ListingSpec, listingTotal, loadBaseline, RunLog, Transport, retryWithFreshBaseline } from '../../../utils/regression/inventory/oracles/listing';
 import type { FieldMap } from '../../../utils/regression/inventory/oracles/values';
+import type { ListRow } from '../../../utils/regression/inventory/listInvariants';
 import { findAndPairs, runAndOracle, runFieldOracles, runGenericFieldOracles } from '../../../utils/regression/inventory/oracles/fieldOracles';
 import { runSortComposition, targetOf } from '../../../utils/regression/inventory/oracles/sortOracles';
 import { LISTING_ORACLES_MS } from '../../../utils/regression/timeouts';
@@ -128,9 +129,10 @@ test.describe('listing property oracles', { tag: tags.api }, () => {
             let shownCustom: string[] = [];
             const storedView = async (run: ListingRun, field: FieldMap): Promise<FieldMap> => {
                 const empty = await fetchRows(run.transport, run.spec, [propertyFilter(field.id, 'EMPTY')], run.spec.maxWalkRows);
-                shownCustom = empty.rows.filter((r) => field.get(r).length === 1 && field.get(r)[0] === 'Custom').map(run.spec.rowKey);
+                const custom = (r: ListRow): boolean => field.get(r).length === 1 && field.get(r)[0] === 'Custom';
+                shownCustom = empty.rows.filter(custom).map(run.spec.rowKey);
                 const stored = new Set(shownCustom);
-                return { ...field, get: (r) => (stored.has(run.spec.rowKey(r)) ? [] : field.get(r)) };
+                return { ...field, get: (r) => (stored.has(run.spec.rowKey(r)) && custom(r) ? [] : field.get(r)) };
             };
             const problems = await listingProblems(api, testInfo, keyFormat, { sorts: false, fieldsOnly: true, fieldView: storedView });
             expect(problems, 'Key format oracles, with the items EMPTY returns and the list shows as Custom taken as stored without a format').toEqual([]);
