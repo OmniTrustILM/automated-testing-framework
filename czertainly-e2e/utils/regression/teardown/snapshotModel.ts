@@ -13,6 +13,8 @@ export interface ItemMark {
 export interface ResourceSnapshot {
     total: number;
     foreign: Record<string, ItemMark>;
+    /** Rows of Epic-test objects (`isEpicTestNamed`) in the total; set only when every row of the collection was read. */
+    epicTests?: number;
     window?: number;
     newest?: number;
     newestUuids?: string[];
@@ -94,6 +96,21 @@ export function isRunNamed(name: string | undefined): boolean {
     return hasRunFamilyPrefix(name) || (!!m && hasRunFamilyPrefix(m[1]));
 }
 
+/**
+ * Objects of ATF's Epic tests (`atf-e<N>-…`, their keys `certKey_atf-e<N>-…`, custom attributes `atf_e<N>_…`). Another QA tool on the
+ * same tier that removes its own objects: the nightly Epic timelines delete their earlier timelines' objects while the regression
+ * runs. They are not foreign, and a total read whole on both sides leaves their change out (compare.ts), so their seeding is not
+ * read as interference.
+ */
+const EPIC_TEST_NAME = /^(?:certKey_|altCertKey_)?atf[-_]e\d+[-_]/;
+
+export function isEpicTestNamed(name: string | undefined): boolean {
+    return !!name && EPIC_TEST_NAME.test(name);
+}
+
+/** Not foreign to the snapshot: this run family's objects and the Epic tests' objects. */
+export const isQaToolNamed = (name: string | undefined): boolean => isRunNamed(name) || isEpicTestNamed(name);
+
 export const keyWrapperOf = (row: Json): string => String(row.keyWrapperUuid ?? row.uuid);
 
 export function keyMarksFromRows(rows: Json[]): ItemMark {
@@ -123,15 +140,15 @@ export function foreignKeyRows(def: ResourceDef, rows: Json[]): Record<string, I
     for (const i of rows) byKey.set(uuidOf(i), [...(byKey.get(uuidOf(i)) ?? []), i]);
     const out: Record<string, ItemMark> = {};
     for (const [uuid, keyRows] of byKey) {
-        if (!keyRows.some((r) => isRunNamed(String(def.name(r) ?? '')))) out[uuid] = keyMarksFromRows(keyRows);
+        if (!keyRows.some((r) => isQaToolNamed(String(def.name(r) ?? '')))) out[uuid] = keyMarksFromRows(keyRows);
     }
     return out;
 }
 
-/** Keys on a window cut are re-read by detail: a run-named item outside the windows makes the key the run's own. */
+/** Keys on a window cut are re-read by detail: a run-named or Epic-test item outside the windows makes the key not foreign. */
 export const keyWindowCuts: NonNullable<ResourceDef['windowCuts']> = {
     find: keysChangedDuringRun,
-    markOf: (detail) => (((detail.items as Json[] | undefined) ?? []).some((it) => isRunNamed(String(it?.name ?? ''))) ? undefined : keyMarksFromDetail(detail)),
+    markOf: (detail) => (((detail.items as Json[] | undefined) ?? []).some((it) => isQaToolNamed(String(it?.name ?? ''))) ? undefined : keyMarksFromDetail(detail)),
 };
 
 /** The change of the keys total the ledger explains, as a range (keys count key items; an own certificate brings up to one `certKey_` item). */
