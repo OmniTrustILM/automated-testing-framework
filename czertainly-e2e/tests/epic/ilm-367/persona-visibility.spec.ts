@@ -1226,6 +1226,7 @@ test.describe('locations tab of a certificate', () => {
                 await checkRow(dialog, location.name, true);
                 await expectEnabled(pushButton(), label);
             } else {
+                await expect(rowCheckbox(dialog, f.l1.name), `${label}: the dialog lists the updatable location`).toBeVisible();
                 await expect(rowCheckbox(dialog, location.name), `${label}: the location is not offered`).toHaveCount(0);
             }
             await dismissToasts(page);
