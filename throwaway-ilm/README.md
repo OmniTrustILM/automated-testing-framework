@@ -129,8 +129,8 @@ definition is in the team's private repository; it names no secret here.
    100 MB; otherwise nothing is extracted and the state becomes `bad-pack`.
 3. `card.py` builds the Teams card (titles as plain text, links only from Testkube and the run id); the workflow posts it.
 4. `index.py` writes the Report index (`reports/index.html`, everything escaped).
-5. `verdict.py` makes the execution green only for state `ok`, a readable JUnit with no failure and every kind row run
-   (`kind-rows-ran.py`).
+5. `verdict.py` makes the execution green only for state `ok`, a readable JUnit with no failure, every kind row run
+   (`kind-rows-ran.py`) and the nightly's GitHub run ended in success. The card uses the same rule (`results.green`).
 
 The JUnit reaches Test Insights from the stored artifacts; Test Insights groups by UTC day, so the nightly starts after
 00:00 UTC and the report runs the same UTC day. The tests (`test_*.py`, a fake GitHub API and a real age key) run in

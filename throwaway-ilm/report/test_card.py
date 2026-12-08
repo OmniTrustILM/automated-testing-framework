@@ -95,6 +95,11 @@ class Card(unittest.TestCase):
         c, _ = card(work_dir("ok", [("a.spec.ts", "nothing", "passed")]))
         self.assertEqual(c["body"][0]["color"], "Attention")
 
+    def test_failed_github_run_is_a_red_card(self):
+        c, _ = card(work_dir("ok", green_rows(), {"run_conclusion": "failure"}))
+        self.assertEqual(c["body"][0]["color"], "Attention")
+        self.assertIn("the nightly run ended failure", texts(c))
+
     def test_titles_are_plain_text(self):
         rows = [("a.spec.ts", "see [here](https://evil.example) <at>bob</at> @channel now", "failed")]
         c, raw = card(work_dir("ok", rows))

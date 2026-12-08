@@ -84,8 +84,8 @@ def counts(cases: list[Case]) -> dict:
 def green(work: Path) -> tuple[bool, str]:
     """The night's one verdict, shared by the card and the execution's result: (green, one line).
 
-    Green only when fetch and unpack ended in ok, the JUnit is in the pack and reads, no test failed, and every row that
-    must run on the kind ILM ran (kind-rows-ran.py).
+    Green only when fetch and unpack ended in ok, the JUnit is in the pack and reads, no test failed, every row that
+    must run on the kind ILM ran (kind-rows-ran.py), and the nightly's GitHub run itself ended in success.
     """
     work = Path(work)
     status = load_status(work)
@@ -102,4 +102,6 @@ def green(work: Path) -> tuple[bool, str]:
     rows = subprocess.run([sys.executable, "-I", str(KIND_ROWS_RAN), str(junit)], capture_output=True, text=True)
     if rows.returncode != 0:
         return False, f"the kind rows did not all run (night {night})"
+    if status.get("run_conclusion") != "success":  # a step outside the tests failed (bring-up, teardown, a check)
+        return False, f"the nightly run ended {status.get('run_conclusion') or 'without a conclusion'} (night {night})"
     return True, f"{c['passed']} passed, 0 failed, {c['skipped']} skipped (night {night})"

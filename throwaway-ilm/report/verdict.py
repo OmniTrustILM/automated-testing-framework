@@ -1,7 +1,8 @@
 """verdict.py <work dir> — the report execution's result: exit 0 only for a green night, else exit 1 with the reason.
 
-The rule is results.green, the same one the card uses: state ok, the night's JUnit in the pack, no failed test, and
-every row that must run on the kind ILM ran (kind-rows-ran.py). Prints one line.
+The rule is results.green, the same one the card uses: state ok, the night's JUnit in the pack, no failed test, every
+row that must run on the kind ILM ran (kind-rows-ran.py), and the nightly's GitHub run ended in success.
+Prints one line.
 """
 import sys
 from pathlib import Path

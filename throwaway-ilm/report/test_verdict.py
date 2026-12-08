@@ -18,6 +18,11 @@ class Verdict(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("green: 8 passed, 0 failed, 0 skipped (night 2026-12-09)", out)
 
+    def test_failed_github_run_is_red_even_with_green_tests(self):
+        code, out = verdict(work_dir("ok", green_rows(), {"run_conclusion": "failure"}))
+        self.assertEqual(code, 1)
+        self.assertIn("the nightly run ended failure", out)
+
     def test_failed_test_is_red(self):
         rows = green_rows() + [("timestamping/20-x.spec.ts", "x › breaks", "failed")]
         code, out = verdict(work_dir("ok", rows))
