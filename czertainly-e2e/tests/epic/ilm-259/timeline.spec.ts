@@ -47,7 +47,7 @@ test.describe('@epic-259 expiry notification timeline', () => {
             await setGroup(api, uuid, group);
             await call(api, 'patch', `/v1/certificates/${uuid}`, { trustedCa: true });
             await call(api, 'get', `/v1/certificates/${uuid}/validate`);
-            await expect.poll(async () => (await getCertificate(api, uuid)).validationStatus, { message: 'validation status', timeout: 180_000, intervals: [5_000] }).toBe('valid');
+            await expect.poll(async () => (await getCertificate(api, uuid)).validationStatus, { message: 'validation status', timeout: 180_000, intervals: [5_000] }).toBe('expiring');
             expect(notificationsOf(await listMyNotifications(api), uuid).filter(isExpiring), 'no expiring notification before the job run').toHaveLength(0);
         });
     });

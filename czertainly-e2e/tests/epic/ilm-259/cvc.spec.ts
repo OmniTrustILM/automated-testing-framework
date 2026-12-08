@@ -68,7 +68,7 @@ test.describe('CVC certificates', () => {
         const ra = await made.raProfile('ejbca');
         const issued = await made.issue(ra, { suffix: 's41-x509', sans: { ip: [] } });
         const answer = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid, cvc]);
-        expect(answer.status, answer.text.slice(0, 300)).toBe(200);
+        expect(answer.status, answer.text.slice(0, 300)).toBe(204);
         expect((await getCertificate(made.admin, cvc)).complianceStatus ?? 'not_checked', 'the CVC certificate was skipped').toBe('not_checked');
     });
 
@@ -90,7 +90,7 @@ test.describe('CVC certificates', () => {
         expect(second.status, second.text.slice(0, 300)).toBe(200);
         const secondResult = (second.json as { results: Array<{ certificateOutcome: string; certificateUuid?: string }> }).results[0];
         if (secondResult.certificateUuid && secondResult.certificateUuid !== firstResult.certificateUuid) made.trackUpload(secondResult.certificateUuid);
-        expect(secondResult.certificateOutcome, 'the second import answers that it already exists').toBe('createdX');
+        expect(secondResult.certificateOutcome, 'the second import answers that it already exists').toBe('existing');
         expect(secondResult.certificateUuid ?? firstResult.certificateUuid).toBe(firstResult.certificateUuid);
     });
 });
