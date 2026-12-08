@@ -8,7 +8,9 @@ import { test as regressionTest } from '../fixtures/regressionFixtures';
 import { loadEnv } from './env';
 import { adminApi, send } from './epicOwnership';
 import { issueOwnCertificate, IssuedCertificate } from './regression/ownCertificates';
-import { apiJson } from './regression/apiReads';
+import { ApiAnswer, apiJson } from './regression/apiReads';
+import { opsBase } from './regression/lifecycle/certificateLabels';
+import { sendRaw } from './regression/lifecycle/rawAnswers';
 import type { GuardedApi } from './regression/guard/types';
 import type { JsonObject } from './regression/json';
 import { rowsOf } from './regression/json';
@@ -51,6 +53,8 @@ export interface Made {
     raProfile(adapter: Adapter): Promise<OwnRaProfile>;
     /** A certificate issued through the RA profile with an external CSR, waited until issued. */
     issue(ra: RaLike, options?: IssueOptions): Promise<IssuedCertificate>;
+    /** A raw v2 issue; the certificate it creates, if any, is removed after the test. */
+    postIssue(ra: RaLike, body: JsonObject): Promise<ApiAnswer>;
     /** A certificate or RA profile the test created by other means. */
     track(kind: 'certificate' | 'raProfile', uuid: string, authorityUuid?: string): void;
 }
@@ -70,6 +74,12 @@ export const test = regressionTest.extend<{ made: Made }>({
                 const issued = await issueOwnCertificate(api, ra, own.spec, options);
                 certificates.push(issued.uuid);
                 return issued;
+            },
+            async postIssue(ra, body) {
+                const answer = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates`, body);
+                const uuid = (answer.json as JsonObject | undefined)?.uuid;
+                if (typeof uuid === 'string') certificates.push(uuid);
+                return answer;
             },
             track(kind, uuid, authorityUuid) {
                 if (kind === 'certificate') certificates.push(uuid);
