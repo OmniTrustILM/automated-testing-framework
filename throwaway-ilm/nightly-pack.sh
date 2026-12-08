@@ -7,7 +7,7 @@
 set -euo pipefail
 ROOT="${1:?repo root}"; OUT="${2:?OUT dir}"; RECIPIENT_FILE="${3:?recipient file}"; DEST="${4:?pack path}"
 recipient="$(cat "$RECIPIENT_FILE" 2>/dev/null || true)"
-if ! [[ $recipient =~ ^age1[0-9a-z]{58}$ ]]; then
+if ! [[ $recipient =~ ^age1[0-9a-z]+$ ]]; then # one line; X25519 and post-quantum keys differ in length, age checks the rest
   echo "no age public key in $RECIPIENT_FILE: no pack written" >&2; exit 1
 fi
 S="$(mktemp -d "${TMPDIR:-/tmp}/nightly-pack.XXXXXX")"; trap 'rm -rf "$S"' EXIT

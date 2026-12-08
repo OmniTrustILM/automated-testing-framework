@@ -21,7 +21,8 @@ pack() { bash "$HERE/nightly-pack.sh" "$1" "$2" "$3" "$T/pack.tar.age" > "$T/log
 open() { rm -rf "$T/open"; mkdir "$T/open"; age -d -i "$T/key" "$T/pack.tar.age" | tar -x -C "$T/open"; }
 
 rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/recipient")
-[ "$got" = 0 ] && [ -s "$T/pack.tar.age" ] && ok "a pack is written" || bad "exit $got or no pack"
+[ "$got" = 0 ] && [ -s "$T/pack.tar.age" ] && ok "a pack is written" \
+  || bad "exit $got or no pack; recipient $(head -c 8 "$T/recipient")…, $(wc -l < "$T/recipient") line(s), $(wc -c < "$T/recipient") bytes, $(age --version)"
 open
 [ -f "$T/open/test-results/x/response.tsr" ] && ok "the test results are in it" || bad "no test results"
 [ -f "$T/open/times.log" ] && [ -f "$T/open/versions.txt" ] && ok "times and versions are in it" || bad "no times or versions"
