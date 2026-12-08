@@ -6,7 +6,12 @@
 import { request as playwrightRequest, type APIRequestContext } from '@playwright/test';
 import { test as regressionTest } from '../fixtures/regressionFixtures';
 import { loadEnv } from './env';
-import { adminApi, send } from './epicOwnership';
+import { adminApi, removeFromInventory, send } from './epicOwnership';
+import { recordCleanupFailure, statusOf } from './cleanupLedger';
+import { send as sendGuarded } from './regression/inventory/searchApi';
+import { ROUTES, uploadBody } from './regression/inventory/importFixtures';
+import { requiredCustomAttributes } from './regression/customAttributes';
+import { runName } from './regression/ledger/runState';
 import { issueOwnCertificate, IssuedCertificate } from './regression/ownCertificates';
 import { ApiAnswer, apiJson } from './regression/apiReads';
 import { opsBase } from './regression/lifecycle/certificateLabels';
@@ -55,6 +60,8 @@ export interface Made {
     issue(ra: RaLike, options?: IssueOptions): Promise<IssuedCertificate>;
     /** A raw v2 issue; the certificate it creates, if any, is removed after the test. */
     postIssue(ra: RaLike, body: JsonObject): Promise<ApiAnswer>;
+    /** A plain upload (`POST /v1/certificates/upload`) of the file; the certificate it creates, if any, is removed with its key after the test. */
+    upload(file: Buffer, name: string): Promise<ApiAnswer>;
     /** A certificate or RA profile the test created by other means. */
     track(kind: 'certificate' | 'raProfile', uuid: string, authorityUuid?: string): void;
 }
@@ -62,6 +69,7 @@ export interface Made {
 export const test = regressionTest.extend<{ made: Made }>({
     made: async ({ api, own }, use, testInfo) => {
         const certificates: string[] = [];
+        const uploads: string[] = [];
         const raProfiles: Array<{ uuid: string; authorityUuid: string }> = [];
         const made: Made = {
             async raProfile(adapter) {
@@ -81,6 +89,13 @@ export const test = regressionTest.extend<{ made: Made }>({
                 if (typeof uuid === 'string') certificates.push(uuid);
                 return answer;
             },
+            async upload(file, name) {
+                const answer = await sendGuarded(api, 'POST', ROUTES.upload, { data: uploadBody(file, await requiredCustomAttributes(api, 'certificates', runName('ca'))) });
+                own.probe('certificates', answer, { name, note: 'Epic ilm#259 upload' });
+                const uuid = (answer.json as JsonObject | undefined)?.uuid;
+                if (typeof uuid === 'string') uploads.push(uuid);
+                return answer;
+            },
             track(kind, uuid, authorityUuid) {
                 if (kind === 'certificate') certificates.push(uuid);
                 else raProfiles.push({ uuid, authorityUuid: authorityUuid! });
@@ -92,6 +107,7 @@ export const test = regressionTest.extend<{ made: Made }>({
             const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
             try {
                 const admin = adminApi(grant, loadEnv());
+                for (const uuid of uploads) await removeFromInventory(admin, uuid).catch((e: unknown) => recordCleanupFailure({ resource: 'certificate', name: uuid, status: statusOf(e), message: String(e) }));
                 for (const uuid of certificates) await send(admin, 'DELETE', `/api/v1/certificates/${uuid}`);
                 for (const ra of raProfiles) await send(admin, 'DELETE', `/api/v1/raProfiles/${ra.uuid}`);
             } finally {
