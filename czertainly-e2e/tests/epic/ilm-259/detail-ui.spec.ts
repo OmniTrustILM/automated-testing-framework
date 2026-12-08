@@ -1,0 +1,26 @@
+/**
+ * detail-ui — Epic ilm#259: the detail page of an issued X.509 certificate offers its actions.
+ * WHY: the page decides its buttons from the certificate's supported operations; X.509 declares the full set, so nothing may disappear.
+ * HOW: issue a certificate on EJBCA-NG, open its detail page and check the buttons.
+ */
+import { expect } from '../../../fixtures/regressionFixtures';
+import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
+import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
+import { test } from '../../../utils/epic259Utils';
+
+test.describe('Certificate detail page', () => {
+    test.describe.configure({ timeout: 240_000 });
+
+    test('S24: the detail page of an issued X.509 certificate offers revoke, renew, rekey and check compliance', { tag: ['@epic-259', '@regression'] }, async ({ env, page, made }) => {
+        const ra = await made.raProfile('ejbca');
+        const issued = await made.issue(ra, { suffix: 's24', sans: { ip: [] } });
+
+        await loginAsSmokeUser(page, env);
+        const detail = new CertificateDetailPage(page);
+        await detail.goToDetail(issued.uuid);
+        await expect(detail.certificateProperties, 'the properties table is shown').toBeVisible();
+        for (const [name, button] of [['Revoke', detail.revokeButton], ['Renew', detail.renewButton], ['Rekey', detail.rekeyButton], ['Check compliance', detail.checkComplianceButton]] as const) {
+            await expect(button, `${name} is offered and enabled`).toBeEnabled();
+        }
+    });
+});
