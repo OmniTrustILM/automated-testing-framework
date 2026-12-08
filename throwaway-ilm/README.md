@@ -91,7 +91,9 @@ The scheduled run (and a manual run with `nightly` ticked) differs in four ways:
 - **Operator from one commit.** `operator-at-main.sh` takes the newest commit of operator `main` whose image
   `develop-<sha>` is published, and the upstream-operators script, the chart and the image all come from it. Pull requests
   and normal manual runs keep the pinned `OPERATOR_REF`, chart `0.0.0` and `develop-latest`. Platform images are
-  `develop-latest` resolved to digests in both. kind, Traefik and EJBCA are pinned by hand in the scripts.
+  `develop-latest` resolved to digests in both. kind, Traefik and EJBCA are pinned by hand in the scripts. A commit that
+  changes only the operator's chart publishes no image, so the nightly keeps the previous commit (and its chart) until
+  the next commit with code.
 - **Quiet public log.** Error texts and captured output can hold replies of private components, and this repository's
   logs are public. The bring-up output goes to `up.log`, the test output to `run.log` and the diagnostics to
   `diagnostics.txt`, all in the pack; the log
@@ -100,13 +102,37 @@ The scheduled run (and a manual run with `nightly` ticked) differs in four ways:
   `czertainly-e2e/playwright-report/`, `up.log`, `run.log`, `diagnostics.txt`, `versions.txt` (what was installed: operator commit
   and image, upstream operators, kind, Traefik, the Platform's image digests, and before packing the image and digest
   of every container in the cluster) and `times.log`, never the keys, passwords,
-  kubeconfig or env file in `OUT`. It encrypts the pack with [age](https://age-encryption.org) to the public key in
-  `nightly-recipient.pub` and uploads it as `nightly-<date>` for 2 days, after a failed run too. Parts the run did not
+  kubeconfig or env file in `OUT`. It encrypts the pack with [age](https://age-encryption.org) to every public key in
+  `nightly-recipient.pub` (one per line, `#` comments allowed: the Lead QA's and the Testkube report's) and uploads it as `nightly-<date>` for 2 days, after a failed run too. Parts the run did not
   leave are named in `MISSING`.
 - **Results go to Testkube.** A report workflow in Testkube takes the pack of the scheduled run on `main` only, decrypts it
-  with the private key, which is not in GitHub, and stores the reports (#172).
+  with the private key, which is not in GitHub, and stores the reports (#172). See "Report in Testkube".
 
-To read a pack by hand, with the private key: `age -d -i nightly.key nightly.tar.age | tar -x`.
+To read a pack by hand, with the private key: `age -d -i nightly.key nightly.tar.age | tar -x`. A new key pair:
+`age-keygen -o nightly.key` keeps the private key in `nightly.key` and prints the public line (`age-keygen -y nightly.key`
+prints it again); only that `age1…` line goes into `nightly-recipient.pub`.
+
+### Report in Testkube
+
+Every morning the Testkube workflow `nightly-throwaway-report` runs the scripts in `report/`, one step each. Its
+definition is in the team's private repository; it names no secret here.
+
+1. `fetch.py` (the only step with secrets: a read-only GitHub token and the report's age key; the workflow pins this file
+   by its sha256, so a change here needs a change there too) finds the newest run of `throwaway-ilm.yml` that is a
+   scheduled run of `main` in this repository, started on the current UTC day and less than 20 h ago, completed, with
+   one artifact `nightly-*`. It downloads the zip with the token on GitHub's API only, not on the redirect to the blob
+   store, and decrypts it. It writes `status.json`, whose state is `ok` or one of `no-run`, `running`, `no-artifact`,
+   `bad-pack`, `stale`, `github-auth`, `github-error`, `report-error`, with a one-line reason.
+2. `unpack.py` extracts the pack: regular files and directories only, inside its folder, at most 2000 files and
+   100 MB; otherwise nothing is extracted and the state becomes `bad-pack`.
+3. `card.py` builds the Teams card (titles as plain text, links only from Testkube and the run id); the workflow posts it.
+4. `index.py` writes the Report index (`reports/index.html`, everything escaped).
+5. `verdict.py` makes the execution green only for state `ok`, a readable JUnit with no failure and every kind row run
+   (`kind-rows-ran.py`).
+
+The JUnit reaches Test Insights from the stored artifacts; Test Insights groups by UTC day, so the nightly starts after
+00:00 UTC and the report runs the same UTC day. The tests (`test_*.py`, a fake GitHub API and a real age key) run in
+"Script verdicts": `REQUIRE_AGE=1 python3 -I -m unittest discover -s throwaway-ilm/report -t throwaway-ilm/report`.
 
 ## Traps worth knowing
 
