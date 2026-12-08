@@ -134,6 +134,9 @@ test.describe('listing property oracles', { tag: tags.api }, () => {
             };
             const problems = await listingProblems(api, testInfo, keyFormat, { sorts: false, fieldsOnly: true, fieldView: storedView });
             expect(problems, 'Key format oracles, with the items EMPTY returns and the list shows as Custom taken as stored without a format').toEqual([]);
+            if (!shownCustom.length) {
+                testInfo.annotations.push({ type: 'note', description: 'Key format EMPTY returns no item shown as Custom: core#2848 is fixed, or no item stored without a format is left on this tier; check core#2848 before removing the marker' });
+            }
             test.fail(true, 'core#2848: an item stored without a format is shown as Custom but matched by Key format EMPTY; remove this marker once core#2848 is fixed');
             expect(shownCustom, 'key items Key format EMPTY returns although the list shows them as Custom').toEqual([]);
         });
