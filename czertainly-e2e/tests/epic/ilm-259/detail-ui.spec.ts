@@ -6,6 +6,7 @@
 import { expect } from '../../../fixtures/regressionFixtures';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
+import { getCertificate } from '../../../utils/regression/apiReads';
 import { test } from '../../../utils/epic259Utils';
 
 test.describe('Certificate detail page', () => {
@@ -21,6 +22,28 @@ test.describe('Certificate detail page', () => {
         await expect(detail.certificateProperties, 'the properties table is shown').toBeVisible();
         for (const [name, button] of [['Revoke', detail.revokeButton], ['Renew', detail.renewButton], ['Rekey', detail.rekeyButton], ['Check compliance', detail.checkComplianceButton]] as const) {
             await expect(button, `${name} is offered and enabled`).toBeEnabled();
+        }
+    });
+
+    test('S22: one properties table holds the common and the X.509 rows with the values of the API', { tag: ['@epic-259', '@regression'] }, async ({ env, page, made }) => {
+        const ra = await made.raProfile('ejbca');
+        const issued = await made.issue(ra, { suffix: 's22', sans: { ip: [] } });
+        const api = await getCertificate(made.admin, issued.uuid);
+
+        await loginAsSmokeUser(page, env);
+        const detail = new CertificateDetailPage(page);
+        await detail.goToDetail(issued.uuid);
+        await expect(detail.certificateProperties, 'the properties table is shown').toBeVisible();
+        const valueOf = (id: string) => detail.certificateProperties.locator(`tr[data-id="${id}"] td`).nth(1);
+        const shown: Record<string, unknown> = {
+            commonName: api.commonName, issuerDN: api.issuerDn, subjectDN: api.subjectDn, publicKeyAlgorithm: api.publicKeyAlgorithm,
+            signatureAlgorithm: api.signatureAlgorithm, fingerprint: api.fingerprint, keySize: api.keySize,
+        };
+        for (const [id, value] of Object.entries(shown)) {
+            await expect(valueOf(id), `row ${id}`).toContainText(String(value));
+        }
+        for (const id of ['serialNumber', 'key', 'certState', 'validationStatus', 'complianceStatus', 'keyUsage', 'subjectType', 'asn1structure']) {
+            await expect(detail.certificateProperties.locator(`tr[data-id="${id}"]`), `row ${id} is in the same table`).toBeVisible();
         }
     });
 });
