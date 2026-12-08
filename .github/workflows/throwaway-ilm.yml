@@ -4,10 +4,22 @@ name: Throw-away ILM
 # the timestamping block on it (ATF #172), with the rows that stop the NTP server, the time-quality monitor and two
 # connectors; they first prove the cluster is this run's own kind (utils/regression/tier/kindProof.ts).
 # The only secret is the read-only ilm-private pull login, given to the bring-up step and to nothing else; up.sh
-# deletes it from the cluster once the images are on the node. No logs of the private containers are printed, and no
-# artifacts are uploaded: OUT and the test results hold keys and tokens.
+# deletes it from the cluster once the images are on the node. No logs of the private containers are printed.
+#
+# Nightly (schedule on main, or by hand with `nightly`): the operator comes from one commit of operator main
+# (operator-at-main.sh); the bring-up and test output and the diagnostics go to OUT instead of this public log, which shows only each
+# test's title and status (junit-summary.py); the reports, the run files and versions.txt are packed and encrypted to
+# the public key in throwaway-ilm/nightly-recipient.pub (nightly-pack.sh) and uploaded for 2 days. A report workflow in
+# Testkube takes the pack of the scheduled run only. Other runs upload nothing: OUT and the test results hold keys.
 on:
-  workflow_dispatch: {}
+  schedule:
+    - cron: '17 1 * * *' # after 00:00 UTC: Test Insights groups by UTC day, and the morning report must fall on the same day
+  workflow_dispatch:
+    inputs:
+      nightly:
+        description: Run as the nightly (operator from main, quiet log, encrypted pack uploaded)
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'throwaway-ilm/**'
@@ -26,13 +38,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: throwaway-ilm-${{ github.ref }}
+  group: throwaway-ilm-${{ github.event_name }}-${{ github.ref }} # a manual run on main must not cancel the nightly
   cancel-in-progress: true
 
 jobs:
   up:
     runs-on: ubuntu-latest
     timeout-minutes: 180 # bring-up ~11 min + the block's own 120 min cap + the check and diagnostics after it
+    env:
+      NIGHTLY: ${{ github.event_name == 'schedule' || inputs.nightly == true }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -40,16 +54,29 @@ jobs:
       - name: Runner
         run: |
           echo "OUT=$RUNNER_TEMP/throwaway-ilm" >> "$GITHUB_ENV"
+          echo "DAY=$(date -u +%F)" >> "$GITHUB_ENV"
           nproc; free -m; df -h / | tail -1
           kubectl version --client; helm version --short
       - name: Install kind v0.33.0 (the runner image's own kind would move the Kubernetes version under the run)
         run: curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64 && sudo install kind /usr/local/bin/kind && kind version
-      - name: Script verdicts (fake curl, kubectl and openssl; no cluster)
+      - name: Install age v1.4.0 (encrypts the nightly's pack)
+        run: |
+          curl -fsSLo age.tgz https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-linux-amd64.tar.gz
+          echo "63d2f666efd5456eff86c956449ecb322f2b6eb6c5a5af4714ebb318650867cd  age.tgz" | sha256sum -c -
+          tar -xzf age.tgz && sudo install age/age age/age-keygen /usr/local/bin/ && rm -rf age age.tgz && age --version
+      - name: Script verdicts (fake curl, git, kubectl and openssl; no cluster)
         run: |
           bash throwaway-ilm/edge/edge-check.test.sh
           bash throwaway-ilm/atf-env.test.sh
           bash throwaway-ilm/ejbca-setup.test.sh
           bash throwaway-ilm/kind-rows-ran.test.sh
+          bash throwaway-ilm/junit-summary.test.sh
+          bash throwaway-ilm/nightly-pack.test.sh
+          bash throwaway-ilm/operator-at-main.test.sh
+          bash throwaway-ilm/up.test.sh
+      - name: Operator from one main commit (nightly)
+        if: ${{ env.NIGHTLY == 'true' }}
+        run: bash throwaway-ilm/operator-at-main.sh "$RUNNER_TEMP/operator" >> "$GITHUB_ENV"
       - name: Bring the environment up
         env:
           ILM_PRIVATE_PULL_USERNAME: ${{ secrets.ILM_PRIVATE_PULL_USERNAME }}
@@ -59,7 +86,10 @@ jobs:
             msg="No pull login for the private images (secrets ILM_PRIVATE_PULL_USERNAME / ILM_PRIVATE_PULL_PASSWORD). Pull requests from forks get no secrets."
             echo "::error::$msg"; echo "$msg" >> "$GITHUB_STEP_SUMMARY"; exit 1
           fi
-          bash throwaway-ilm/up.sh
+          # Nightly: bootstrap and kubectl errors can quote replies of private components; the output goes to the pack.
+          if [ "$NIGHTLY" = true ]; then
+            mkdir -p "$OUT"; echo "bring-up output: up.log in the encrypted pack"; bash throwaway-ilm/up.sh > "$OUT/up.log" 2>&1
+          else bash throwaway-ilm/up.sh; fi
       - name: Edge checks (client certificates, forged headers, unknown CA, kind network)
         run: bash throwaway-ilm/edge/edge-check.sh "$OUT"
       - name: ATF env file, and every key in OUT is mode 600
@@ -85,16 +115,25 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           # The config's reporters write test-results/dev-timestamping-junit.xml; a --reporter flag would replace them.
           # Node's own fetch (utils/epicDelegation.ts) has no ignoreHTTPSErrors: it trusts the edge through its throw-away CA.
-          REG_ENV_FILE="$OUT/atf.env" DEV_BLOCK=timestamping TSA_ALLOW_DISRUPTION=true NODE_EXTRA_CA_CERTS="$OUT/edge-ca.pem" \
-            npx playwright test -c playwright.devblock.config.ts
+          # Nightly: Playwright adds its own console reporter on CI and prints error texts, which can hold replies of
+          # private components; the whole output goes to the encrypted pack, and the step "Results" lists the outcome.
+          run() { REG_ENV_FILE="$OUT/atf.env" DEV_BLOCK=timestamping TSA_ALLOW_DISRUPTION=true NODE_EXTRA_CA_CERTS="$OUT/edge-ca.pem" \
+            npx playwright test -c playwright.devblock.config.ts; }
+          if [ "$NIGHTLY" = true ]; then echo "test output: run.log in the encrypted pack"; run > "$OUT/run.log" 2>&1; else run; fi
       - name: No kind row was skipped (a skip there means a broken proof or executor)
         if: ${{ always() && steps.timestamping.conclusion != 'skipped' }}
         run: python3 -I throwaway-ilm/kind-rows-ran.py czertainly-e2e/test-results/dev-timestamping-junit.xml
-      - name: Diagnostics when a step failed (pod states, events, Platform conditions; no logs)
+      - name: Results (title and status of each test, no messages)
+        if: ${{ always() && steps.timestamping.conclusion != 'skipped' }}
+        run: python3 -I throwaway-ilm/junit-summary.py czertainly-e2e/test-results/dev-timestamping-junit.xml
+      - name: Diagnostics when a step failed (pod states, events, Platform conditions; no logs; nightly - into the pack)
         if: ${{ failure() || cancelled() }}
         run: |
           export KUBECONFIG="$OUT/kubeconfig"
           [ -f "$KUBECONFIG" ] || { echo "no cluster was created"; exit 0; }
+          if [ "$NIGHTLY" = true ]; then
+            echo "diagnostics: diagnostics.txt in the encrypted pack"; mkdir -p "$OUT"; exec > "$OUT/diagnostics.txt" 2>&1; echo "nightly $DAY"
+          fi
           echo "--- pods, all namespaces"
           kubectl get pods -A -o wide || true
           echo "--- Core pod containers: state, reason, last exit (no logs of the private container)"
@@ -109,3 +148,21 @@ jobs:
       - name: Timings
         if: always()
         run: cat "$OUT/times.log" 2>/dev/null || echo "no timings"
+      - name: Pack the nightly's reports, encrypted (nightly)
+        if: ${{ always() && env.NIGHTLY == 'true' }}
+        run: |
+          mkdir -p "$OUT"
+          if [ -f "$OUT/kubeconfig" ]; then # every container's image and digest, also when the bring-up stopped half-way
+            { echo "--- running images (all namespaces, init containers included)"
+              KUBECONFIG="$OUT/kubeconfig" kubectl get pods -A -o jsonpath='{range .items[*]}{range .status.initContainerStatuses[*]}{.image} {.imageID}{"\n"}{end}{range .status.containerStatuses[*]}{.image} {.imageID}{"\n"}{end}{end}' | sort -u
+            } >> "$OUT/versions.txt" 2>&1 || true
+          fi
+          bash throwaway-ilm/nightly-pack.sh "$GITHUB_WORKSPACE" "$OUT" throwaway-ilm/nightly-recipient.pub "$RUNNER_TEMP/nightly.tar.age"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() && env.NIGHTLY == 'true' }}
+        with:
+          name: nightly-${{ env.DAY }} # public: the name carries the date only
+          path: ${{ runner.temp }}/nightly.tar.age
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error
