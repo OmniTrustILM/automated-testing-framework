@@ -13,6 +13,8 @@ import { parseCertificate, sha256Fingerprint } from '../../../utils/regression/p
 import { pollUntil } from '../../../utils/regression/wait';
 import { send } from '../../../utils/epicOwnership';
 import { test } from '../../../utils/epic259Utils';
+import { associateOwnComplianceProfile, checkOwnCertificateCompliance, createOwnComplianceProfile, overallComplianceStatus, patchOwnComplianceRule } from '../../../utils/regression/platform/complianceProfiles';
+import { keyLengthRule } from '../../../utils/epic259Utils';
 import * as forge from 'node-forge';
 
 const REGRESSION = ['@epic-259', '@regression'];
@@ -63,7 +65,7 @@ test.describe('Downloads, validation and compliance', () => {
         expectRefused(rawDer, { status: 422, text: 'DER encoding of raw format is unsupported for certificate chain.' });
     });
 
-    test('S31: validation runs after issue and explicitly, and a compliance check is accepted', { tag: REGRESSION }, async ({ api, made }) => {
+    test('S31: validation runs after issue and explicitly, and a compliance check is accepted', { tag: REGRESSION }, async ({ api, own, made }) => {
         const ra = await made.raProfile('ejbca');
         const issued = await made.issue(ra, { suffix: 's31', sans: { ip: [] } });
         const validated = await pollUntil(() => getCertificate(api, issued.uuid), (detail) => !!detail.validationStatus && detail.validationStatus !== 'not_checked', { timeoutMs: 90_000, intervalMs: 3000, tolerateErrors: 0, onTimeout: 'return' });
@@ -74,5 +76,14 @@ test.describe('Downloads, validation and compliance', () => {
 
         const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid]);
         expect(compliance.status, compliance.text.slice(0, 300)).toBe(204);
+
+        const rule = await keyLengthRule(api, 2048);
+        test.skip(!rule, 'no connected x509 compliance provider with the key length rule');
+        const profile = await createOwnComplianceProfile(api, own.spec, 's31');
+        expect((await associateOwnComplianceProfile(api, profile, 'raProfiles', ra)).status(), 'the compliance profile is associated with the RA profile').toBeLessThan(300);
+        expect((await patchOwnComplianceRule(api, profile, rule!.ref, rule!.attributes)).status(), 'the rule key length equals 2048 is added').toBeLessThan(300);
+        const checked = await checkOwnCertificateCompliance(api, issued);
+        expect(overallComplianceStatus(checked), JSON.stringify(checked).slice(0, 300)).toBe('ok');
+        expect(String((await getCertificate(api, issued.uuid)).complianceStatus).toLowerCase(), 'the certificate shows the result').toBe('ok');
     });
 });

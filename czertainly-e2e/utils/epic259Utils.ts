@@ -10,7 +10,10 @@ import { adminApi, removeFromInventory, send } from './epicOwnership';
 import { recordCleanupFailure, statusOf } from './cleanupLedger';
 import { send as sendGuarded } from './regression/inventory/searchApi';
 import { ROUTES, uploadBody } from './regression/inventory/importFixtures';
-import { requiredCustomAttributes } from './regression/customAttributes';
+import { listProviderRules } from './regression/platform/complianceProfiles';
+import { listConnectors } from './regression/platform/connectorApi';
+import type { AttributeDefinition } from './regression/platform/cryptoAlgorithmCases';
+import { requestAttributesFrom, requiredCustomAttributes } from './regression/customAttributes';
 import { runName } from './regression/ledger/runState';
 import { issueOwnCertificate, IssuedCertificate } from './regression/ownCertificates';
 import * as forge from 'node-forge';
@@ -147,4 +150,20 @@ export function certificateWithoutCommonName(): { pem: string; der: Buffer; fing
     cert.sign(keys.privateKey, forge.md.sha256.create());
     const der = Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), 'binary');
     return { pem: forge.pki.certificateToPem(cert), der, fingerprint: sha256Hex(der) };
+}
+
+/** The `cus_key_length` rule of a connected x509 compliance provider with its attributes set to "Equals `length`"; undefined when no provider offers it. */
+export async function keyLengthRule(api: GuardedApi, length: number): Promise<{ ref: { ruleUuid: string; connectorUuid: string; kind: string }; attributes: JsonObject[] } | undefined> {
+    for (const connector of (await listConnectors(api)).filter((c) => c.status === 'connected')) {
+        const rule = (await listProviderRules(api, { connectorUuid: connector.uuid, kind: 'x509' })).find((r) => String(r.name) === 'cus_key_length');
+        if (!rule) continue;
+        const defs = (rule.attributes ?? []) as AttributeDefinition[];
+        const values: Record<string, unknown> = {};
+        for (const d of defs) {
+            if (/condition/i.test(d.name)) values[d.name] = (d.content ?? []).find((o) => String(o.reference ?? o.data).toLowerCase() === 'equals')?.data ?? 'Equals';
+            else if (/length|value/i.test(d.name) || /integer/i.test(String(d.contentType))) values[d.name] = length;
+        }
+        return { ref: { ruleUuid: String(rule.uuid), connectorUuid: connector.uuid, kind: 'x509' }, attributes: requestAttributesFrom(defs, values, String(length)) };
+    }
+    return undefined;
 }
