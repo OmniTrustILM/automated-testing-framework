@@ -3,23 +3,39 @@
 # develop-latest images, the connectors the timestamping block needs (with the two private images: time-quality
 # monitor, timestamp formatting), an own NTP server and an own EJBCA. Prints timings and memory.
 #   OUT=<dir> CLUSTER=<name> OPERATOR_REF=<commit> ILM_PRIVATE_PULL_USERNAME=... ILM_PRIVATE_PULL_PASSWORD=... ./up.sh
+# The operator defaults to the published develop chart 0.0.0 with the image develop-latest; the nightly sets
+# OPERATOR_REF, OPERATOR_CHART (a chart directory) and OPERATOR_IMAGE_TAG to one commit (operator-at-main.sh).
+# Writes OUT/versions.txt: what this run installed (operator, upstream operators, kind, Traefik, every image digest).
 # The pull login is read-only on ilm-private. It lives in the cluster as `regcred` only until the private images are on
 # the node, then it is deleted, so nothing that runs later (tests, npm packages) can read it from the cluster.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; OUT="${OUT:?OUT dir}"; CLUSTER="${CLUSTER:-throwaway-ilm}"
 OPERATOR_REF="${OPERATOR_REF:-12b28cb271b51a981d6eecf9a4c573186bf129e2}"
+OPERATOR_CHART="${OPERATOR_CHART:-oci://hub.omnitrustregistry.com/ilm-helm/ilm-operator}"
+OPERATOR_IMAGE_TAG="${OPERATOR_IMAGE_TAG:-develop-latest}"
+TRAEFIK_CHART=42.4.3
+chart_version=(); [[ $OPERATOR_CHART == oci://* ]] && chart_version=(--version 0.0.0)
 : "${ILM_PRIVATE_PULL_USERNAME:?read-only pull login for ilm-private}" "${ILM_PRIVATE_PULL_PASSWORD:?}"
 mkdir -p "$OUT"; export KUBECONFIG="$OUT/kubeconfig"
 T0=$(date +%s); mark() { echo "$(( $(date +%s) - T0 ))s $1" | tee -a "$OUT/times.log"; }
 
 kind create cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" --config "$HERE/kind-config.yaml" --wait 3m; mark kind
-curl -fsSL "https://raw.githubusercontent.com/OmniTrustILM/operator/${OPERATOR_REF}/hack/install-upstream-operators.sh" | bash >/dev/null
-mark upstream-operators
-helm install ilm-operator oci://hub.omnitrustregistry.com/ilm-helm/ilm-operator --version 0.0.0 -n ilm-system --create-namespace \
-  --set image.tag=develop-latest --wait --timeout 5m >/dev/null; mark ilm-operator
+curl -fsSL "https://raw.githubusercontent.com/OmniTrustILM/operator/${OPERATOR_REF}/hack/install-upstream-operators.sh" \
+  -o "$OUT/install-upstream-operators.sh"
+bash "$OUT/install-upstream-operators.sh" >/dev/null; mark upstream-operators
+helm install ilm-operator "$OPERATOR_CHART" ${chart_version[@]+"${chart_version[@]}"} -n ilm-system --create-namespace \
+  --set image.tag="$OPERATOR_IMAGE_TAG" --wait --timeout 5m >/dev/null; mark ilm-operator
 
 kubectl apply -f "$HERE/ejbca.yaml" >/dev/null   # EJBCA starts while ILM comes up
 python3 -I "$HERE/resolve-digests.py" "$HERE/k/image-refs.yaml"
+{ echo "operator-ref $OPERATOR_REF"
+  echo "operator-chart $OPERATOR_CHART ${chart_version[*]-}"
+  echo "operator-image-tag $OPERATOR_IMAGE_TAG"
+  echo "operator-image $(kubectl -n ilm-system get pods -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
+  grep -E '^[A-Z_]+_VERSION=' "$OUT/install-upstream-operators.sh"
+  echo "kind $(kind version)"
+  echo "traefik-chart $TRAEFIK_CHART"
+  sed -n 's/^ *image: //p' "$HERE/k/image-refs.yaml"; } > "$OUT/versions.txt"
 kubectl create ns ilm >/dev/null
 kubectl -n ilm create secret docker-registry regcred --docker-server=hub.omnitrustregistry.com \
   --docker-username="$ILM_PRIVATE_PULL_USERNAME" --docker-password="$ILM_PRIVATE_PULL_PASSWORD" >/dev/null
@@ -29,7 +45,7 @@ kubectl apply -f "$HERE/edge/edge-tls.yaml" >/dev/null
 kubectl -n ilm wait certificate/edge-ca certificate/ilm-edge-tls --for=condition=Ready --timeout=3m >/dev/null
 kubectl -n ilm get secret edge-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > "$OUT/edge-ca.pem"
 kubectl -n ilm create secret generic ilm-trusted-ca --from-file=ca.crt="$OUT/edge-ca.pem" >/dev/null
-helm install traefik traefik --repo https://traefik.github.io/charts --version 42.4.3 -n kube-system \
+helm install traefik traefik --repo https://traefik.github.io/charts --version "$TRAEFIK_CHART" -n kube-system \
   -f "$HERE/edge/traefik-values.yaml" --wait --timeout 5m >/dev/null
 kubectl apply -f "$HERE/edge/edge-route.yaml" >/dev/null; mark edge
 rm -f "$OUT/admin-password" "$OUT/admin.crt" "$OUT/admin.key" # umask below sets the mode of new files only
