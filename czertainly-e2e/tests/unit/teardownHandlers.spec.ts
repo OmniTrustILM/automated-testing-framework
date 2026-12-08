@@ -189,15 +189,18 @@ test('an issued certificate without parents is revoked through its own RA profil
 test('a trusted own certificate loses its trust before the delete; a refused untrust stops before any delete', async () => {
     const cert = line('certificates', { name: `${RUN}-trusted-ca` });
     const detail = `/api/v1/certificates/${cert.uuid}`;
+    const patches: unknown[] = [];
     const core = new FakeCore()
         .set(detail, { uuid: cert.uuid, commonName: cert.name, state: 'unknown', trustedCa: true })
         .route('PATCH', /^\/api\/v1\/certificates\//, (_p, data) => {
+            patches.push(data);
             core.store.get(detail)!.trustedCa = (data as Json).trustedCa;
             return { status: 204 };
         });
     const { error } = await run(core, cert);
     expect(error).toBeUndefined();
     expect(core.mutations()).toEqual(['POST /api/v1/keys', `PATCH ${detail}`, `DELETE ${detail}`]);
+    expect(patches, 'the PATCH removes the trust').toEqual([{ trustedCa: false }]);
 
     const refused = line('certificates', { name: `${RUN}-trusted-ca-2` });
     const coreRefused = new FakeCore()
