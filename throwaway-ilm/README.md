@@ -98,7 +98,8 @@ The scheduled run (and a manual run with `nightly` ticked) differs in four ways:
   shows only each test's title and status (`junit-summary.py`) and the kind-row check.
 - **Encrypted pack.** `nightly-pack.sh` packs `czertainly-e2e/test-results/` (with the TSA queries and replies),
   `czertainly-e2e/playwright-report/`, `up.log`, `run.log`, `diagnostics.txt`, `versions.txt` (what was installed: operator commit
-  and image, upstream operators, kind, Traefik, every image digest) and `times.log`, never the keys, passwords,
+  and image, upstream operators, kind, Traefik, the Platform's image digests, and before packing the image and digest
+  of every container in the cluster) and `times.log`, never the keys, passwords,
   kubeconfig or env file in `OUT`. It encrypts the pack with [age](https://age-encryption.org) to the public key in
   `nightly-recipient.pub` and uploads it as `nightly-<date>` for 2 days, after a failed run too. Parts the run did not
   leave are named in `MISSING`.

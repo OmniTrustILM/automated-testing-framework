@@ -152,6 +152,11 @@ jobs:
         if: ${{ always() && env.NIGHTLY == 'true' }}
         run: |
           mkdir -p "$OUT"
+          if [ -f "$OUT/kubeconfig" ]; then # every container's image and digest, also when the bring-up stopped half-way
+            { echo "--- running images (all namespaces, init containers included)"
+              KUBECONFIG="$OUT/kubeconfig" kubectl get pods -A -o jsonpath='{range .items[*]}{range .status.initContainerStatuses[*]}{.image} {.imageID}{"\n"}{end}{range .status.containerStatuses[*]}{.image} {.imageID}{"\n"}{end}{end}' | sort -u
+            } >> "$OUT/versions.txt" 2>&1 || true
+          fi
           bash throwaway-ilm/nightly-pack.sh "$GITHUB_WORKSPACE" "$OUT" throwaway-ilm/nightly-recipient.pub "$RUNNER_TEMP/nightly.tar.age"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() && env.NIGHTLY == 'true' }}
