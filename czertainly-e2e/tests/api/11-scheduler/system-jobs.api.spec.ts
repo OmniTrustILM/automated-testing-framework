@@ -1,5 +1,5 @@
 /**
- * API-CORE-01, API-CORE-04 — The scheduler lists exactly the six system jobs with their UTC Quartz crons and reachable schedules, and a
+ * API-CORE-01, API-CORE-04 — The scheduler lists exactly the system jobs with their UTC Quartz crons and reachable schedules, and a
  * system job refuses a cron update and a delete (422). ilm#433. The refusal row runs only on a proven local stack.
  */
 import { expect, test } from '../../../fixtures/regressionFixtures';
@@ -10,11 +10,11 @@ import { describeLocalOnly } from '../../../utils/regression/tier/localProof';
 import { API_READ_TEST_MS, API_SHORT_TEST_MS } from '../../../utils/regression/timeouts';
 
 test.describe('Scheduler jobs', { tag: tags.api }, () => {
-    test('the job list holds exactly the six system jobs with their UTC schedules',
+    test('the job list holds exactly the system jobs of core with their UTC schedules',
         testMeta({
             id: 'API-CORE-01', prio: 'P1', issue: 'ilm#433',
             rule: [
-                'six system jobs registered at boot, Quartz crons in UTC',
+                'the system jobs core registers at boot (SystemScheduledJobs), Quartz crons in UTC',
                 'observed scheduleState mapping; every job unknown = scheduler unreachable, still 200; the zone is UTC',
             ],
         }),
@@ -23,7 +23,7 @@ test.describe('Scheduler jobs', { tag: tags.api }, () => {
             const jobs = await test.step('List the jobs', async () => listJobs(api));
             const system = systemJobsOf(jobs);
             expect(systemJobProblems(jobs), 'the system jobs equal the system-job table (names, crons, oneTime, jobType)').toEqual([]);
-            expect(system.map((j) => String(j.jobName)).sort(), 'exactly the six system jobs').toEqual([...SYSTEM_JOB_NAMES].sort());
+            expect(system.map((j) => String(j.jobName)).sort(), 'exactly the system jobs of the table').toEqual([...SYSTEM_JOB_NAMES].sort());
 
             await test.step('The scheduler answered: not every job is unknown', async () => {
                 const states = jobs.map((j) => String(j.scheduleState));
@@ -85,9 +85,9 @@ test.describe('Scheduler jobs', { tag: tags.api }, () => {
                     expect(expect422Messages(text)).toContain('Unable to delete system job.');
                 });
 
-                await test.step('The detail is unchanged and the system set is still six', async () => {
+                await test.step('The detail and the system set are unchanged', async () => {
                     expect(jobFingerprint(await getJob(localApi, String(job!.uuid)))).toEqual(before);
-                    expect(systemJobsOf(await listJobs(localApi)).length).toBe(6);
+                    expect(systemJobsOf(await listJobs(localApi)).length).toBe(SYSTEM_JOBS.length);
                 });
             });
     });
