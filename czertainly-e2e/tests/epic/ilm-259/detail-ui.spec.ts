@@ -24,7 +24,7 @@ test.describe('Certificate detail page', () => {
             await expect(button, `${name} is offered and enabled`).toBeEnabled();
         }
         await detail.openTab('Validation');
-        await expect(detail.main.getByRole('heading', { name: 'Validation Status' }).or(detail.main.getByText('Validation Status')).first(), 'Validate is offered: the Validation Status widget is shown').toBeVisible();
+        await expect(detail.main.getByRole('heading', { name: 'Validation StatusX' }).or(detail.main.getByText('Validation StatusX')).first(), 'Validate is offered: the Validation Status widget is shown').toBeVisible();
         await detail.openTab('Locations');
         await expect(detail.addLocationButton, 'Push to location is offered').toBeEnabled();
     });
