@@ -23,6 +23,7 @@ interface Download { format: string; encoding: string; content: string }
 function fingerprintsIn(download: Download): string[] {
     const bytes = Buffer.from(download.content, 'base64');
     const text = bytes.toString('latin1');
+    expect(text.includes('-----BEGIN'), `${download.format} ${download.encoding} is delivered as ${download.encoding}`).toBe(download.encoding.toLowerCase() === 'pem');
     if (download.format === 'pkcs7') {
         const message = text.includes('BEGIN PKCS7') ? forge.pkcs7.messageFromPem(text) : forge.pkcs7.messageFromAsn1(forge.asn1.fromDer(bytes.toString('binary')));
         return (message as unknown as { certificates: forge.pki.Certificate[] }).certificates.map((c) => sha256Fingerprint(c));

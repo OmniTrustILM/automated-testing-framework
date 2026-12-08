@@ -35,8 +35,8 @@ test.describe('CVC certificate detail page', () => {
             for (const [name, button] of [
                 ['Revoke', detail.revokeButton],
                 ['Check compliance', detail.checkComplianceButton],
-                ['Download', page.getByTestId(/^(page-action-download|download-button)$/)],
-                ['Copy', page.getByTestId(/^(page-action-copy|copy-button)$/)],
+                ['Download', page.getByRole('button', { name: 'Download' })],
+                ['Copy', page.getByRole('button', { name: /^Copy/ })],
             ] as const) {
                 await expect(button, `${name} is not offered`).toHaveCount(0);
             }
