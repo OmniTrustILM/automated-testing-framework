@@ -121,9 +121,11 @@ test.describe('listing property oracles', { tag: tags.api }, () => {
             test.setTimeout(LISTING_ORACLES_MS);
             const keyFormat: ListingSpec = { ...KEYS, fields: KEYS.fields.filter((f) => f.id === 'CKI_FORMAT') };
             const problems = await listingProblems(api, testInfo, keyFormat, { sorts: false, fieldsOnly: true });
-            const rowMismatch = /returned row\(s\) do not satisfy (EMPTY|NOT_EQUALS|EQUALS) /;
-            expect(problems.filter((p) => !rowMismatch.test(p)), 'Key format problems other than core#2848 (catalogue, totals, partitions)').toEqual([]);
-            test.fail(true, 'core#2848: an item stored without a format is shown as Custom but matched by Key format EMPTY');
+            // The bug's symptom: a row shown as Custom where EMPTY, EQUALS or NOT_EQUALS selects it by the stored column.
+            const bugSymptom = (p: string): boolean => /"Custom"/.test(p)
+                && /CKI_FORMAT (EMPTY|NOT_EQUALS|EQUALS)\b.*(returned row\(s\) do not satisfy|the returned set differs)/.test(p);
+            expect(problems.filter((p) => !bugSymptom(p)), 'Key format problems other than core#2848 (catalogue, totals, partitions)').toEqual([]);
+            test.fail(true, 'core#2848: an item stored without a format is shown as Custom but matched by Key format EMPTY; remove this marker once core#2848 is fixed');
             expect(problems.join('\n'), 'keys: the Key format oracles').toBe('');
         });
 
