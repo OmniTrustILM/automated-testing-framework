@@ -15,6 +15,7 @@ import { CVCA_DER } from '../../../utils/cvcFixtures';
 import { Cleanup, adminApi } from '../../../utils/epicOwnership';
 import { createKeystoreEntity, createKeystoreLocation, L1_PATH, pushCertificate } from '../../../utils/keystoreEntity';
 import { loadEnv } from '../../../utils/env';
+import { pollUntil } from '../../../utils/regression/wait';
 import { test } from '../../../utils/epic259Utils';
 
 const REGRESSION = ['@epic-259', '@regression'];
@@ -54,6 +55,17 @@ test.describe('CVC certificates', () => {
             await cleanup.run(admin);
             await grant.dispose();
         }
+    });
+
+    test('S41: a compliance check on an X.509 and a CVC certificate together succeeds and skips the CVC', { tag: REGRESSION }, async ({ api, made }) => {
+        const cvc = await uploadedCvc(made);
+        const ra = await made.raProfile('ejbca');
+        const issued = await made.issue(ra, { suffix: 's41-x509', sans: { ip: [] } });
+        const answer = await sendRaw(api, 'POST', '/api/v2/compliance/certificates', [issued.uuid, cvc]);
+        expect(answer.status, answer.text.slice(0, 300)).toBe(204);
+        const checked = await pollUntil(() => getCertificate(api, issued.uuid), (detail) => !!detail.complianceStatus && detail.complianceStatus !== 'notChecked', { timeoutMs: 60_000, intervalMs: 3000, tolerateErrors: 0, onTimeout: 'return' });
+        expect(checked?.complianceStatus, 'the X.509 certificate was checked').not.toBe('notChecked');
+        expect((await getCertificate(api, cvc)).complianceStatus ?? 'notChecked', 'the CVC certificate was skipped').toBe('notChecked');
     });
 
     test('S43: inspect lists one CVC entry; the first import registers it, the second says it exists and creates nothing', { tag: REGRESSION }, async ({ api, made }) => {
