@@ -19,6 +19,9 @@ if [ -r "$RECIPIENT_FILE" ]; then
   done < "$RECIPIENT_FILE"
 fi
 if [ "$keys" -le 0 ]; then echo "no age public key in $RECIPIENT_FILE: no pack written" >&2; exit 1; fi
+if grep -q '^age1pq1' "$S/recipients" && grep -qv '^age1pq1' "$S/recipients"; then
+  echo "$RECIPIENT_FILE mixes post-quantum and classic keys (age cannot encrypt to both): no pack written" >&2; exit 1
+fi
 mkdir "$S/pack"; : > "$S/pack/MISSING"
 take() { # <source> <name in the pack>
   if [ -e "$1" ]; then cp -R -P "$1" "$S/pack/$2"; echo "packed  $2"

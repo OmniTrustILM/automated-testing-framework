@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # run as python3 -I: the script's folder is not on the path
-from results import JUNIT, counts, load_status, read_junit  # noqa: E402
+from results import JUNIT, counts, green, load_status, read_junit  # noqa: E402
 
 MAX_BYTES = 25_000  # as Power Automate passes the card on: a JSON string, as the regression card measures it
 MAX_FAILED_SHOWN = 25
@@ -64,8 +64,8 @@ def build(work: Path, testkube_url: str, report_url: str):
     if status["state"] == "ok":
         cases = read_junit(work / "reports" / JUNIT)
         c = counts(cases) if cases is not None else None
-    green = c is not None and c["failed"] == 0
-    color = "Good" if green else "Attention"
+    is_green, verdict_line = green(work)
+    color = "Good" if is_green else "Attention"
     if status["state"] != "ok":
         title = "Throw-away ILM nightly: NOT READ"
         today = datetime.now(timezone.utc).date().isoformat()
@@ -75,8 +75,8 @@ def build(work: Path, testkube_url: str, report_url: str):
         title = f"Throw-away ILM nightly {plain(night)}: FAILED"
         lines = ["The pack was read, but there is no JUnit in the pack."]
     else:
-        title = f"Throw-away ILM nightly {plain(night)}: {'passed' if green else 'FAILED'}"
-        lines = []
+        title = f"Throw-away ILM nightly {plain(night)}: {'passed' if is_green else 'FAILED'}"
+        lines = [] if is_green or c["failed"] else [plain(verdict_line)]
     header = [block(title, weight="Bolder", size="Large", color=color)]
     sub = f"run {run_id}" if run_id else ""
     if sub:

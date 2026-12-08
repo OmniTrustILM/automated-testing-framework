@@ -85,6 +85,16 @@ class Card(unittest.TestCase):
         self.assertIn("no JUnit in the pack", texts(c))
         self.assertEqual(c["body"][0]["color"], "Attention")
 
+    def test_card_and_verdict_agree_on_skipped_kind_rows(self):
+        from fixtures import KIND_ROWS
+        rows = [(f, t, "skipped", "no kind") for f, t in KIND_ROWS]
+        c, _ = card(work_dir("ok", rows))
+        self.assertEqual(c["body"][0]["color"], "Attention")
+        self.assertIn("FAILED", texts(c))
+        self.assertIn("kind rows", texts(c))
+        c, _ = card(work_dir("ok", [("a.spec.ts", "nothing", "passed")]))
+        self.assertEqual(c["body"][0]["color"], "Attention")
+
     def test_titles_are_plain_text(self):
         rows = [("a.spec.ts", "see [here](https://evil.example) <at>bob</at> @channel now", "failed")]
         c, raw = card(work_dir("ok", rows))

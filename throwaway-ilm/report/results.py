@@ -4,12 +4,15 @@ Shared by card.py, index.py and verdict.py. fetch.py does not import it: fetch.p
 secrets, so it stays self-contained.
 """
 import json
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
 JUNIT = "test-results/dev-timestamping-junit.xml"
 MAX_JUNIT = 20 * 1024 * 1024
+KIND_ROWS_RAN = Path(__file__).resolve().parent.parent / "kind-rows-ran.py"
 NO_STATUS = {"state": "report-error", "reason": "the report failed before it could read the night"}
 
 
@@ -66,3 +69,27 @@ def counts(cases: list[Case]) -> dict:
         c[case.status] += 1
     c["total"] = len(cases)
     return c
+
+
+def green(work: Path) -> tuple[bool, str]:
+    """The night's one verdict, shared by the card and the execution's result: (green, one line).
+
+    Green only when fetch and unpack ended in ok, the JUnit is in the pack and reads, no test failed, and every row that
+    must run on the kind ILM ran (kind-rows-ran.py).
+    """
+    work = Path(work)
+    status = load_status(work)
+    night = status.get("night") or "unknown"
+    if status["state"] != "ok":
+        return False, f"{status['state']}: {status.get('reason', '')}"
+    junit = work / "reports" / JUNIT
+    cases = read_junit(junit)
+    if cases is None:
+        return False, f"no JUnit in the pack (night {night})"
+    c = counts(cases)
+    if c["failed"]:
+        return False, f"{c['failed']} failed, {c['passed']} passed, {c['skipped']} skipped (night {night})"
+    rows = subprocess.run([sys.executable, "-I", str(KIND_ROWS_RAN), str(junit)], capture_output=True, text=True)
+    if rows.returncode != 0:
+        return False, f"the kind rows did not all run (night {night})"
+    return True, f"{c['passed']} passed, 0 failed, {c['skipped']} skipped (night {night})"

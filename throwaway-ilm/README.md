@@ -110,7 +110,9 @@ The scheduled run (and a manual run with `nightly` ticked) differs in four ways:
 
 To read a pack by hand, with the private key: `age -d -i nightly.key nightly.tar.age | tar -x`. A new key pair:
 `age-keygen -o nightly.key` keeps the private key in `nightly.key` and prints the public line (`age-keygen -y nightly.key`
-prints it again); only that `age1…` line goes into `nightly-recipient.pub`.
+prints it again); only that `age1…` line goes into `nightly-recipient.pub`. Use age 1.3 or newer and plain `age-keygen`:
+its keys are post-quantum (`age1pq1…`), and age cannot encrypt to a post-quantum and a classic key at once, so
+`nightly-pack.sh` refuses such a mix by name.
 
 ### Report in Testkube
 

@@ -204,23 +204,31 @@ def install_age(bindir: Path) -> Path:
     return bindir / "age"
 
 
-def decrypt(age: str, key: str, enc: Path, dest: Path, tmp: Path):
-    keyfile = tmp / "key"
+def decrypt(age: str, key: str, enc: Path, dest: Path):
+    """The key reaches age through a pipe (/dev/fd/N), never a file: a killed step leaves no key on the shared /data,
+    where later steps run code from main that is not pinned."""
+    data = key.encode()
+    if len(data) > 60_000:  # stays below the pipe buffer, so the write cannot block
+        raise Stop("report-error", "the age key credential is too large")
+    rfd, wfd = os.pipe()
+    part = dest.with_suffix(".part")
     try:
-        fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(key)
-        part = dest.with_suffix(".part")
-        r = subprocess.run([age, "-d", "-i", str(keyfile), "-o", str(part), str(enc)], capture_output=True, timeout=600)
-        if r.returncode != 0:
-            part.unlink(missing_ok=True)
-            raise Stop("bad-pack", "The pack does not decrypt with the report's key")
-        if part.stat().st_size > MAX_TAR:
-            part.unlink()
-            raise Stop("bad-pack", "The decrypted pack is larger than its cap")
-        part.rename(dest)
+        os.write(wfd, data)
+        os.close(wfd)
+        wfd = -1
+        r = subprocess.run([age, "-d", "-i", f"/dev/fd/{rfd}", "-o", str(part), str(enc)], capture_output=True,
+                           timeout=300, pass_fds=(rfd,))
     finally:
-        keyfile.unlink(missing_ok=True)
+        os.close(rfd)
+        if wfd >= 0:
+            os.close(wfd)
+    if r.returncode != 0:
+        part.unlink(missing_ok=True)
+        raise Stop("bad-pack", "The pack does not decrypt with the report's key")
+    if part.stat().st_size > MAX_TAR:
+        part.unlink()
+        raise Stop("bad-pack", "The decrypted pack is larger than its cap")
+    part.rename(dest)
 
 
 def fetch(args, status: dict):
@@ -241,7 +249,7 @@ def fetch(args, status: dict):
         gh.download(f"/repos/{REPO}/actions/artifacts/{art['id']}/zip", tmp / "artifact.zip")
         unzip(tmp / "artifact.zip", tmp / "nightly.tar.age")
         age = args.age or str(install_age(args.out / "bin"))
-        decrypt(age, key, tmp / "nightly.tar.age", args.out / "pack.tar", tmp)
+        decrypt(age, key, tmp / "nightly.tar.age", args.out / "pack.tar")
     finally:
         for name in ("artifact.zip", "nightly.tar.age"):
             (tmp / name).unlink(missing_ok=True)

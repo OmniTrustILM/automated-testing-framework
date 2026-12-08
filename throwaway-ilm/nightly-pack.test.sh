@@ -56,4 +56,9 @@ else bad "two recipients: exit $got or a key does not open it"; fi
   || bad "one bad line: exit $got"
 printf '# only a comment\n\n' > "$T/comments"; rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/comments")
 [ "$got" = 1 ] && [ ! -e "$T/pack.tar.age" ] && ok "only comments: no pack, exit 1" || bad "only comments: exit $got"
+# A post-quantum and a classic key cannot be mixed (age: "incompatible recipients"): refused before packing, by name.
+age-keygen -pq=false -o "$T/classic" 2>/dev/null
+{ cat "$T/recipient"; age-keygen -y "$T/classic"; } > "$T/mixed"; rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/mixed")
+[ "$got" = 1 ] && [ ! -e "$T/pack.tar.age" ] && grep -q "mixes post-quantum and classic" "$T/log" \
+  && ok "a post-quantum and a classic key: refused by name, no pack" || bad "mixed keys: exit $got"
 exit $((fails > 0))

@@ -162,6 +162,16 @@ class FetchWithAge(FetchBase):
         self.assertEqual(status["run_url"], f"https://github.com/{REPO}/actions/runs/101")
         self.assertFalse((self.out / "tmp" / "key").exists(), "the key file is left behind")
 
+    def test_key_never_written_to_disk(self):
+        # A wrapper in place of age: it refuses an identity that is a file on disk, so the key must come through a pipe.
+        wrapper = self.tmp / "age-wrapper"
+        wrapper.write_text("#!/bin/sh\nprev=\nfor a in \"$@\"; do\n"
+                           "  if [ \"$prev\" = -i ] && [ -f \"$a\" ]; then echo 'identity on disk' >&2; exit 3; fi\n"
+                           "  prev=$a\ndone\nexec " + shutil.which("age") + " \"$@\"\n")
+        wrapper.chmod(0o755)
+        self.green()
+        self.assertState(self.fetch("--age", str(wrapper)), "ok")
+
     def test_token_not_sent_to_blob(self):
         self.green()
         self.fetch()

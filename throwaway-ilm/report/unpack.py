@@ -47,6 +47,8 @@ def main(work: Path) -> int:
     if status["state"] != "ok":
         return 0
     reports = work / "reports"
+    # Until the extraction has finished, the night is not ok: a killed or crashed step must not leave a green state.
+    (work / "status.json").write_text(json.dumps({**status, "state": "report-error", "reason": "unpack did not finish"}))
     try:
         with tarfile.open(pack, mode="r:") as t:
             members = check(t.getmembers())
@@ -59,10 +61,11 @@ def main(work: Path) -> int:
         status.update(state="bad-pack", reason=reason)
         (work / "status.json").write_text(json.dumps(status))
         print(f"bad-pack: {reason}")
+    else:
+        (work / "status.json").write_text(json.dumps(status))
+        print(f"unpacked into {reports}")
     finally:
         pack.unlink(missing_ok=True)
-    if status["state"] == "ok":
-        print(f"unpacked into {reports}")
     return 0
 
 

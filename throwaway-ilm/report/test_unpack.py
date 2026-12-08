@@ -82,6 +82,14 @@ class Unpack(unittest.TestCase):
     def test_not_a_tar_refused(self):
         self.assertRefused(b"this is not a tar", "not a readable tar")
 
+    def test_interrupted_unpack_is_not_ok(self):
+        work = work_dir("ok")
+        (work / "pack.tar").write_bytes(tar_of(f("./a")))
+        with mock.patch.object(tarfile.TarFile, "extractall", side_effect=MemoryError):
+            with self.assertRaises(MemoryError):
+                unpack.main(work)
+        self.assertEqual(json.loads((work / "status.json").read_text())["state"], "report-error")
+
     def test_other_state_untouched(self):
         work, status = self.unpack(tar_of(f("./a")), state="stale")
         self.assertEqual(status["state"], "stale")
