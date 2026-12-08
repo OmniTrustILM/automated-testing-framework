@@ -28,7 +28,7 @@ test.describe('Add Certificate form', () => {
         await form.selectRaProfile(ra.name);
         await form.selectKeySourceExternal();
 
-        await expect(form.certificateTypeTrigger, 'the Certificate Type field is preselected with X.509').toContainText('CVC');
+        await expect(form.certificateTypeTrigger, 'the Certificate Type field is preselected with X.509').toContainText('X.509');
         await expect(form.certificateTypeTrigger, 'the Certificate Type field is read-only').toBeDisabled();
         await expect(form.main.getByText(/request format/i), 'there is no format choice').toHaveCount(0);
 
