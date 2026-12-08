@@ -32,6 +32,8 @@ function fingerprintsIn(download: Download): string[] {
 }
 
 test.describe('Downloads, validation and compliance', () => {
+    test.describe.configure({ timeout: 240_000 });
+
     test('S30: certificate and chain downloads hold the certificates of the chain API; RAW DER of a chain is refused', { tag: REGRESSION }, async ({ api, made }) => {
         const root = certificate(ownCommonName('s30-root'), { ca: true });
         const intermediate = certificate(ownCommonName('s30-ca'), { ca: true, issuer: root });

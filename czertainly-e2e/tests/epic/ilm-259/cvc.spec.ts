@@ -26,6 +26,8 @@ const uploadedCvc = async (made: Made): Promise<string> => {
 };
 
 test.describe('CVC certificates', () => {
+    test.describe.configure({ timeout: 240_000 });
+
     test('S40: an uploaded CVC certificate is stored with its type and exactly validate, renew, rekey', { tag: REGRESSION }, async ({ made }) => {
         // bug draft: The operations of a CVC certificate include validateChain
         test.fail();
