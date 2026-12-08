@@ -18,7 +18,8 @@ export interface DevBlockEntry {
 }
 
 export const LOCAL_PROOF_DIR = './tests/dev-blocks';
-export const LOCAL_PROOF_FILE = /(^|[\\/])local-proof\.setup\.ts$/;
+/** The local-stack proof (TIER_KIND=local) and the kind proof (TIER_KIND=kind); each skips on the other tiers. */
+export const LOCAL_PROOF_FILE = /(^|[\\/])(local|kind)-proof\.setup\.ts$/;
 export const LOCAL_PROOF_TIMEOUT_MS = 180_000;
 
 export const DEV_BLOCKS: Record<DevBlockName, DevBlockEntry> = {
@@ -53,7 +54,7 @@ export function devBlockProjects(block: DevBlockEntry | DevBlockName, env: NodeJ
     const b = typeof block === 'string' ? DEV_BLOCKS[block] : block;
     return withTierFilters<PlaywrightTestProject>(
         [
-            // The local-backend proof every `@local` row needs.
+            // The local-backend or kind proof every `@local` / `@kind` row needs.
             { name: `${b.name}-proof`, testDir: LOCAL_PROOF_DIR, testMatch: LOCAL_PROOF_FILE, timeout: LOCAL_PROOF_TIMEOUT_MS },
             {
                 name: `${b.name}-setup`,

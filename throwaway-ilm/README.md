@@ -65,15 +65,23 @@ the directory.
 
 ## On GitHub
 
-`.github/workflows/throwaway-ilm.yml` brings the environment up, checks the edge and writes the env file:
+`.github/workflows/throwaway-ilm.yml` brings the environment up, checks the edge, writes the env file and runs the
+timestamping block on it (`czertainly-e2e/tests/timestamping/README.md`):
 
 - by hand (Actions → Throw-away ILM → Run workflow);
-- on every pull request that changes `throwaway-ilm/` or the workflow itself.
+- on every pull request that changes `throwaway-ilm/`, the workflow itself, or the timestamping block, its components
+  helpers, the tier code and row filters, the run preparation, the kubectl runner or the dev-block runner.
+
+The env file sets `TIER_KIND=kind`, so the block's first project proves the cluster is this run's own kind cluster on
+a GitHub-hosted runner before any row stops a component; a failed proof fails the run. The rows that stop the NTP
+server, the time-quality monitor and the two connectors run here with `TSA_ALLOW_DISRUPTION=true`. After the block,
+`kind-rows-ran.py` fails the run when the report misses the kind proof or one of the six rows by name, or skips a row of
+the proof, `00-environment`, `50-time-quality` or `55-connector-outage`.
 
 The pull login comes from the repository secrets `ILM_PRIVATE_PULL_USERNAME` and `ILM_PRIVATE_PULL_PASSWORD`, given to
 the bring-up step only. Pull requests from forks get no secrets, so their run stops at once with "No pull login for the
 private images". A failed run prints pod states and events, never the logs of the private containers. No artifacts
-are uploaded.
+are uploaded: `OUT` and the test results hold keys and tokens.
 
 ## Traps worth knowing
 
