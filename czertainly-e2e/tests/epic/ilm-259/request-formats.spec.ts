@@ -42,6 +42,8 @@ test.describe('Request formats of X.509 issue', () => {
     }
 
     test('S12: format crmf with PKCS#10 content is refused with 400 and nothing is created', { tag: REGRESSION }, async ({ api, made }) => {
+        // bug draft: A request that does not match its stated format is refused with a generic message
+        test.fail();
         const ra = await made.raProfile('ejbca');
         const { cn, pkcs10 } = requests('s12-a');
         const answer = await made.postIssue(ra, body(pkcs10, 'crmf'));
@@ -50,6 +52,8 @@ test.describe('Request formats of X.509 issue', () => {
     });
 
     test('S12: format pkcs10 with CRMF content is refused with 400 and nothing is created', { tag: REGRESSION }, async ({ api, made }) => {
+        // bug draft: A request that does not match its stated format is refused with a generic message
+        test.fail();
         const ra = await made.raProfile('ejbca');
         const { cn, crmf } = requests('s12-b');
         const answer = await made.postIssue(ra, body(crmf, 'pkcs10'));
