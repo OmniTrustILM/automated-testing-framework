@@ -79,6 +79,10 @@ test('openssl cmp: the arguments reach the tool, the secret only through the env
     expect(argsOf(dir).join(' ')).not.toContain(secret);
     expect(envOf(dir)[CMP_SECRET_ENV]).toBe(secret);
 
+    opensslCmp({ command: 'ir', server: 'https://ilm.example', path: '/p', secret, cwd, bin: ok, tlsTrusted: 'tier-ca.pem' });
+    const args = argsOf(dir);
+    expect(args.slice(args.indexOf('-tls_used'), args.indexOf('-tls_used') + 3)).toEqual(['-tls_used', '-tls_trusted', 'tier-ca.pem']);
+
     const rejected = fakeTool(dir, 'openssl-rr', `console.error('CMP error: received error:PKIStatus: rejection; PKIFailureInfo: certRevoked; StatusString: "already revoked"');`, 1);
     const rr = opensslCmp({ command: 'rr', server: 'https://ilm.example', path: '/p', secret, oldCert: 'c.pem', cwd, bin: rejected });
     expect(rr.exitCode).toBe(1);

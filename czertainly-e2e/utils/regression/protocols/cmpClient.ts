@@ -5,6 +5,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { describeRun, runTool, ToolRun, toolCommand } from './externalToolRunner';
+import { Logger } from '../../Logger';
+import { settings } from '../run/settings';
+
+const logger = new Logger('OpensslCmp');
 
 export const CMP_SECRET_ENV = 'REG_CMP_SECRET';
 
@@ -53,6 +57,11 @@ export interface CmpOptions {
 /** The system CA bundle: Debian / Ubuntu (the runner image), RHEL, Alpine and macOS. */
 const SYSTEM_CA_BUNDLES = ['/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/cert.pem'];
 
+/** The CA file for the TLS server: SSL_CERT_FILE when set, else the first system bundle that exists. */
+export function defaultTlsTrusted(env: NodeJS.ProcessEnv = process.env, bundles: readonly string[] = SYSTEM_CA_BUNDLES): string | undefined {
+    return settings(env).sslCertFile ?? bundles.find((file) => fs.existsSync(file));
+}
+
 export interface CmpResult extends ToolRun, CmpStatus {
     certificatePem?: string;
 }
@@ -76,7 +85,8 @@ export function cmpArgs(o: CmpOptions): string[] {
 }
 
 export function opensslCmp(o: CmpOptions): CmpResult {
-    const tlsTrusted = o.tlsTrusted ?? SYSTEM_CA_BUNDLES.find((file) => fs.existsSync(file));
+    const tlsTrusted = o.tlsTrusted ?? defaultTlsTrusted();
+    if (/^https:/i.test(o.server) && !tlsTrusted) logger.warn('openssl cmp: no CA file for -tls_trusted (set SSL_CERT_FILE); OpenSSL 3.0 then sends no SNI and the ingress may answer 421');
     const run = runTool(o.bin ?? toolCommand('openssl'), cmpArgs({ ...o, tlsTrusted }), { cwd: o.cwd, timeoutMs: o.timeoutMs ?? 90_000, env: { [CMP_SECRET_ENV]: o.secret } });
     let certificatePem: string | undefined;
     if (o.certOut) {
