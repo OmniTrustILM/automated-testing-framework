@@ -18,11 +18,14 @@ export interface GeneratedCrmf {
 
 /** A CertReqMessages with the subject `CN=<commonName>`, the key's public half and the DNS names as SAN. */
 export function crmfWithSan(keys: forge.pki.rsa.KeyPair, commonName: string, dnsNames: string[]): GeneratedCrmf {
-    const subject = forge.pki.distinguishedNameToAsn1({ attributes: [{ name: 'commonName', value: commonName }] } as forge.pki.Certificate['subject']);
+    const oid = (value: string): forge.asn1.Asn1 => asn1.create(asn1.Class.UNIVERSAL, asn1.Type.OID, false, asn1.oidToDer(value).getBytes());
+    const subject = sequence(asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SET, true, [
+        sequence(oid('2.5.4.3'), asn1.create(asn1.Class.UNIVERSAL, asn1.Type.UTF8, false, forge.util.encodeUtf8(commonName))),
+    ]));
     const spki = forge.pki.publicKeyToAsn1(keys.publicKey);
     const generalNames = sequence(...dnsNames.map((name) => asn1.create(CONTEXT, 2, false, name)));
     const sanExtension = sequence(
-        asn1.create(asn1.Class.UNIVERSAL, asn1.Type.OID, false, asn1.oidToDer('2.5.29.17').getBytes()),
+        oid('2.5.29.17'),
         asn1.create(asn1.Class.UNIVERSAL, asn1.Type.OCTETSTRING, false, asn1.toDer(generalNames).getBytes()),
     );
     // CertTemplate fields are context-tagged and optional: [5] subject (explicit), [6] publicKey (implicit), [9] extensions (implicit).
