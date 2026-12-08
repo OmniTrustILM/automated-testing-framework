@@ -1,5 +1,6 @@
 /**
- * REG-CERT-51 — certificate list: the Standard view's 16 columns, every cell formatted from the API's own rows (ilm#428).
+ * REG-CERT-51 — certificate list: the Standard view's 16 columns, every cell formatted from the API's own rows (ilm#428); the
+ * Groups cell of a certificate in two groups renders for every width of the first name (fe-administrator#2565).
  */
 import { expect, test } from '../../../fixtures/areas/certificateList';
 import { STANDARD_COLUMNS, expectedCell } from '../../../utils/regression/inventory/certificateListOracle';
@@ -11,6 +12,13 @@ import { testMeta, tags } from '../../../utils/regression/tags';
 import { LIST_SPEC_TEST_MS } from '../../../utils/regression/timeouts';
 
 const ISSUE = 'ilm#428';
+
+/** First-group name lengths around the crash band of fe-administrator#2565 (35–38 "x" in Chromium, 2026-12-08). */
+const FIRST_GROUP_LENGTHS = Array.from({ length: 25 }, (_, i) => 26 + i);
+/** Renders with the bug too: proves the stub, so a broken stub is a failure of its own. */
+const CONTROL_LENGTH = 26;
+const FIRST_GROUP_UUID = '00000000-0000-4000-8000-000000002564';
+const SECOND_GROUP = { uuid: '00000000-0000-4000-8000-000000002565', name: 'second-group' };
 
 test.describe('Certificate list: standard columns', { tag: tags.regression }, () => {
     test.describe.configure({ timeout: LIST_SPEC_TEST_MS });
@@ -69,6 +77,61 @@ test.describe('Certificate list: standard columns', { tag: tags.regression }, ()
             await test.step('null, undefined, NaN, Invalid Date appear nowhere in the table body', async () => {
                 await inventory.assertNoForbiddenWords();
             });
+        },
+    );
+
+    test(
+        'a certificate in two groups: the list renders whatever the width of the first group name',
+        testMeta({
+            id: 'REG-CERT-51',
+            row: 'groups-cell-widths',
+            prio: 'P2',
+            issue: ISSUE,
+            bug: 'fe-administrator#2565',
+            rule: [
+                '"A multi-valued attribute shows its first value and a count, and does not wrap the row." fe-administrator#2017 AC5',
+                '"Rendering must handle absent and multi-valued cells without collapsing the table." ilm#133 Constraints',
+                'the list answer is replaced in the browser: one certificate of the tier, given two groups; nothing is created or changed',
+            ],
+        }),
+        async ({ signedIn }) => {
+            const list = new CertificateListPage(signedIn);
+            await test.step('The tier has a certificate to show', async () => {
+                await list.goToList();
+                await expect(list.rows.first()).toBeVisible();
+            });
+
+            let firstGroup = '';
+            await signedIn.route('**/api/v1/certificates', async (route) => {
+                if (route.request().method() !== 'POST') return route.continue();
+                const answer = await route.fetch();
+                const body = (await answer.json()) as { certificates: Array<Record<string, unknown>> };
+                const certificates = body.certificates.slice(0, 1).map((c) => ({ ...c, groups: [{ uuid: FIRST_GROUP_UUID, name: firstGroup }, SECOND_GROUP] }));
+                await route.fulfill({ response: answer, json: { ...body, certificates, totalItems: certificates.length, totalPages: 1 } });
+            });
+
+            await test.step(`Control: a first group of ${CONTROL_LENGTH} characters shows the one stubbed row with +1`, async () => {
+                firstGroup = 'x'.repeat(CONTROL_LENGTH);
+                expect(await list.openFreshCrashed(), 'the list crashed on the control length').toBe(false);
+                expect(await list.cellTexts(COLUMN.groups), 'the stub answered: one row, two groups').toEqual([expect.stringContaining('+1')]);
+            });
+
+            const crashed: number[] = [];
+            for (const length of FIRST_GROUP_LENGTHS) {
+                await test.step(`First group of ${length} characters: the row shows it with +1`, async () => {
+                    firstGroup = 'x'.repeat(length);
+                    const fellBefore = await list.openFreshCrashed();
+                    // The width is measured again after the first paint, so the crash can land while or after the row is read.
+                    const cells = fellBefore ? [] : await list.cellTexts(COLUMN.groups).catch(() => undefined);
+                    if (fellBefore || (await list.errorBoundary.isVisible())) {
+                        crashed.push(length);
+                        return;
+                    }
+                    expect(cells).toEqual([expect.stringContaining('+1')]);
+                });
+            }
+            test.fail(true, 'fe-administrator#2565: a first group name in a narrow width band crashes the certificate list (React #185)');
+            expect(crashed, 'first group lengths whose list showed the error boundary instead of the table').toEqual([]);
         },
     );
 });
