@@ -26,7 +26,7 @@ test.describe('Certificate detail page', () => {
         await detail.openTab('Validation');
         await expect(detail.main.getByRole('heading', { name: 'Validation Status' }).or(detail.main.getByText('Validation Status')).first(), 'Validate is offered: the Validation Status widget is shown').toBeVisible();
         await detail.openTab('Locations');
-        await expect(detail.addLocationButton, 'Push to location is offered').toBeDisabled();
+        await expect(detail.addLocationButton, 'Push to location is offered').toBeEnabled();
     });
 
     test('S22: one properties table holds the common and the X.509 rows with the values of the API', { tag: ['@epic-259', '@regression'] }, async ({ env, page, made }) => {
