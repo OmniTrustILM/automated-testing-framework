@@ -180,10 +180,15 @@ function compareTotal(type: string, b: ResourceSnapshot, a: ResourceSnapshot, ct
     const counts = countsOf(type, ctx, foreignNew, foreignGone);
     const hook = SNAPSHOT_RESOURCES.find((d) => d.type === type)?.delta;
     const [lo, hi] = hook ? hook(counts) : [counts.created - counts.deleted + foreignNew - foreignGone, counts.created - counts.deleted + foreignNew - foreignGone];
-    const delta = a.total - b.total;
+    // The Epic tests' objects come and go with their own runs: their change is left out when both snapshots counted them.
+    const epicTests = b.epicTests !== undefined && a.epicTests !== undefined ? a.epicTests - b.epicTests : 0;
+    if (epicTests) out.notes.push(`${type}: ${epicTests > 0 ? '+' : ''}${epicTests} Epic-test object row(s) (atf-e<N>-) left out of the total`);
+    const delta = a.total - b.total - epicTests;
     if (delta < lo - tolerance || delta > hi + tolerance) {
         const expected = lo === hi ? `${lo >= 0 ? '+' : ''}${lo}` : `${lo}..+${hi}`;
-        out.violations.push(`${type}: total ${b.total} -> ${a.total} (${delta >= 0 ? '+' : ''}${delta}), the ledger explains ${expected}` +
+        const signed = (n: number): string => `${n >= 0 ? '+' : ''}${n}`;
+        const change = epicTests ? `${signed(a.total - b.total)}, ${signed(delta)} without the Epic tests' rows` : signed(delta);
+        out.violations.push(`${type}: total ${b.total} -> ${a.total} (${change}), the ledger explains ${expected}` +
             (tolerance ? ` ±${tolerance}` : ''));
     }
 }
