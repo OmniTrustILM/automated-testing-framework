@@ -62,6 +62,8 @@ export interface Made {
     postIssue(ra: RaLike, body: JsonObject): Promise<ApiAnswer>;
     /** A plain upload (`POST /v1/certificates/upload`) of the file; the certificate it creates, if any, is removed with its key after the test. */
     upload(file: Buffer, name: string): Promise<ApiAnswer>;
+    /** A certificate that an upload or import made: removed with its key after the test. */
+    trackUpload(uuid: string): void;
     /** A certificate or RA profile the test created by other means. */
     track(kind: 'certificate' | 'raProfile', uuid: string, authorityUuid?: string): void;
 }
@@ -96,6 +98,7 @@ export const test = regressionTest.extend<{ made: Made }>({
                 if (typeof uuid === 'string') uploads.push(uuid);
                 return answer;
             },
+            trackUpload: (uuid) => { uploads.push(uuid); },
             track(kind, uuid, authorityUuid) {
                 if (kind === 'certificate') certificates.push(uuid);
                 else raProfiles.push({ uuid, authorityUuid: authorityUuid! });
