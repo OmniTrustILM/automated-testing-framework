@@ -22,7 +22,7 @@ interface ListingScope {
     heldOut?: Readonly<Record<string, string>>;
     /** Only the mapped fields' own oracles: no unmapped fields and no AND pairs. */
     fieldsOnly?: boolean;
-    /** The view of a mapped field the oracles hold to, rebuilt on every attempt (a known bug's model). */
+    /** The view of a mapped field the oracles hold to, rebuilt on every attempt (a known bug's model); the probe values still come from the listed ones. */
     fieldView?: (run: ListingRun, field: FieldMap) => Promise<FieldMap>;
 }
 
@@ -64,7 +64,7 @@ async function listingProblems(api: GuardedApi, testInfo: Annotated, spec: Listi
             problems.push(`${field.id}: the field table maps it but the live catalogue does not publish it`);
             continue;
         }
-        await attempt(field.id, async () => runFieldOracles(run, opts.fieldView ? await opts.fieldView(run, field) : field, l));
+        await attempt(field.id, async () => runFieldOracles(run, opts.fieldView ? await opts.fieldView(run, field) : field, l, field));
     }
 
     // Fields the table does not map (a newer core adds some) and attribute fields: the count relations alone.
