@@ -313,7 +313,7 @@ const certificates: TeardownHandler = {
             // Core refuses to delete a trusted certificate ("Certificate is trusted. Remove trust first.").
             assertNotDryRun(`untrust certificate ${line.uuid}`);
             const untrust = await ctx.api.patch(`/api/v1/certificates/${line.uuid}`, { data: { trustedCa: false } });
-            if (!untrust.ok()) throw new Error(`certificate ${line.uuid}: removing its trust answered ${untrust.status()} - ${(await untrust.text()).slice(0, 300)}`);
+            if (!untrust.ok() && untrust.status() !== 404) throw new Error(`certificate ${line.uuid}: removing its trust answered ${untrust.status()} - ${(await untrust.text()).slice(0, 300)}`);
         }
         await deleteAndVerify(ctx, { uuid: line.uuid, what: `certificate ${line.uuid}`, detailUrl: `/api/v1/certificates/${line.uuid}` });
     },
