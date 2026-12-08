@@ -16,7 +16,7 @@ const nameOfAdapter = (adapter: Adapter): string => (adapter === 'ejbca' ? 'EJBC
 
 interface Refusal { label: string; certificateType: string; format?: string; message: (raName: string) => string }
 const REFUSED_TYPES: Refusal[] = [
-    { label: 'CVC without a format', certificateType: 'CVC', message: (ra) => `The authority of the RA profile ${ra} does not issue certificates of type CVC` },
+    { label: 'CVC without a format', certificateType: 'CVC', message: (ra) => `The authority of the RA profile ${ra} does not issue certificates of type CVCX` },
     { label: 'CVC with format pkcs10', certificateType: 'CVC', format: 'pkcs10', message: () => 'The request format pkcs10 is not supported for certificates of type CVC' },
     { label: 'SSH without a format', certificateType: 'SSH', message: () => 'Unsupported certificate type: SSH' },
     { label: 'SSH with format pkcs10', certificateType: 'SSH', format: 'pkcs10', message: () => 'Unsupported certificate type: SSH' },
