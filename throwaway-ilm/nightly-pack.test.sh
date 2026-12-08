@@ -43,4 +43,22 @@ mkdir -p "$T/bare" "$T/bareout"; rm -f "$T/pack.tar.age"; got=$(pack "$T/bare" "
 [ "$got" = 0 ] && ok "a run that left nothing still gets a pack" || bad "empty run: exit $got"
 open
 [ "$(wc -l < "$T/open/MISSING")" -eq 7 ] && ok "MISSING lists all seven parts" || bad "MISSING: $(tr '\n' ' ' < "$T/open/MISSING")"
+
+# Two recipients (the Lead QA and the Testkube report): each one alone opens the pack; comments and blank lines are fine.
+age-keygen -o "$T/key2" 2>/dev/null
+{ echo "# Lead QA"; cat "$T/recipient"; echo; echo "# Testkube report"; age-keygen -y "$T/key2"; } > "$T/two"
+rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/two")
+if [ "$got" = 0 ] && age -d -i "$T/key" "$T/pack.tar.age" | tar -t >/dev/null 2>&1 \
+  && age -d -i "$T/key2" "$T/pack.tar.age" | tar -t >/dev/null 2>&1; then ok "two recipients: each key opens the pack"
+else bad "two recipients: exit $got or a key does not open it"; fi
+{ cat "$T/recipient"; echo "age1NOT_A_KEY!"; } > "$T/onebad"; rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/onebad")
+[ "$got" = 1 ] && [ ! -e "$T/pack.tar.age" ] && grep -q "no age public key" "$T/log" && ok "one bad line among keys: no pack, exit 1" \
+  || bad "one bad line: exit $got"
+printf '# only a comment\n\n' > "$T/comments"; rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/comments")
+[ "$got" = 1 ] && [ ! -e "$T/pack.tar.age" ] && ok "only comments: no pack, exit 1" || bad "only comments: exit $got"
+# A post-quantum and a classic key cannot be mixed (age: "incompatible recipients"): refused before packing, by name.
+age-keygen -pq=false -o "$T/classic" 2>/dev/null
+{ cat "$T/recipient"; age-keygen -y "$T/classic"; } > "$T/mixed"; rm -f "$T/pack.tar.age"; got=$(pack "$T/repo" "$T/out" "$T/mixed")
+[ "$got" = 1 ] && [ ! -e "$T/pack.tar.age" ] && grep -q "mixes post-quantum and classic" "$T/log" \
+  && ok "a post-quantum and a classic key: refused by name, no pack" || bad "mixed keys: exit $got"
 exit $((fails > 0))
