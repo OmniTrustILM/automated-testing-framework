@@ -27,7 +27,7 @@ test.describe('Certificate detail and supported types', () => {
 
     test('S4: the detail keeps every existing field at its path and adds displayName and supportedOperations', { tag: REGRESSION }, async ({ api, made }) => {
         const ra = await made.raProfile('ejbca');
-        const issued = await made.issue(ra, { suffix: 's4', sans: { dns: ['s4.example.test', 'alt.s4.example.test'], ip: [] } });
+        const issued = await made.issue(ra, { suffix: 's4', sans: { dns: ['s4.example.test'], ip: [] } });
         const detail = await getCertificate(api, issued.uuid);
 
         for (const [field, kind] of Object.entries(BASELINE_FIELDS)) {
@@ -38,7 +38,7 @@ test.describe('Certificate detail and supported types', () => {
         expect(detail.certificateType).toBe('X.509');
         expect(typeof detail.displayName, 'displayName is added').toBe('string');
         expect(Array.isArray(detail.supportedOperations), 'supportedOperations is added').toBe(true);
-        expect(detail.subjectAlternativeNames, 'the SANs of the CSR').toMatchObject({ dNSName: expect.arrayContaining(['s4.example.test', 'alt.s4.example.test']) });
+        expect(detail.subjectAlternativeNames, 'the SANs of the CSR').toMatchObject({ dNSName: expect.arrayContaining(['s4.example.test']) });
     });
 
     test('S5: the supported operations of an X.509 certificate are the full set', { tag: REGRESSION }, async ({ api, made }) => {

@@ -56,6 +56,8 @@ type IssueOptions = Parameters<typeof issueOwnCertificate>[3];
 
 /** What a test of this Epic creates; removed in reverse order after the test, whatever its result. */
 export interface Made {
+    /** The administrator's context, for objects the run guard does not know as its own (an uploaded CVC certificate has no run-prefixed name). */
+    admin: APIRequestContext;
     /** A new own RA profile on the adapter; the test is skipped when the environment has no such authority. */
     raProfile(adapter: Adapter): Promise<OwnRaProfile>;
     /** A certificate issued through the RA profile with an external CSR, waited until issued. */
@@ -74,8 +76,11 @@ export const test = regressionTest.extend<{ made: Made }>({
     made: async ({ api, own }, use, testInfo) => {
         const certificates: string[] = [];
         const uploads: string[] = [];
+        const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
+        const admin = adminApi(grant, loadEnv());
         const raProfiles: Array<{ uuid: string; authorityUuid: string }> = [];
         const made: Made = {
+            admin,
             async raProfile(adapter) {
                 const ra = await ownRaProfileOn(api, own.spec, adapter);
                 if (!ra) testInfo.skip(true, `no connected ${connectorOf(adapter)} authority with an enabled RA profile`);
@@ -109,9 +114,7 @@ export const test = regressionTest.extend<{ made: Made }>({
         try {
             await use(made);
         } finally {
-            const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
             try {
-                const admin = adminApi(grant, loadEnv());
                 for (const uuid of uploads) await removeFromInventory(admin, uuid).catch((e: unknown) => recordCleanupFailure({ resource: 'certificate', name: uuid, status: statusOf(e), message: String(e) }));
                 for (const uuid of certificates) await send(admin, 'DELETE', `/api/v1/certificates/${uuid}`);
                 for (const ra of raProfiles) await send(admin, 'DELETE', `/api/v1/raProfiles/${ra.uuid}`);

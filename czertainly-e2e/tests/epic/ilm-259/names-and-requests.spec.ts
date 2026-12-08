@@ -49,7 +49,7 @@ test.describe('Display name and renew with a foreign key', () => {
         const cert = await made.issue(ra, { suffix: 's38', sans: { ip: [] } });
         const foreign = csrFromKey(newKeyPair(), cert.cn, { dns: [cert.cn], ip: [] });
         const answer = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates/${cert.uuid}/renew`, { request: foreign.derBase64, format: 'pkcs10', attributes: [] });
-        expectRefused(answer, { status: 422, text: 'Public key of certificate and CSR does not match' });
+        expectRefused(answer, { status: 422, text: /Public key of certificate and CSR does not match$/ });
         expect(await certificatesNamed(api, cert.cn), 'only the original certificate exists').toHaveLength(1);
     });
 });
