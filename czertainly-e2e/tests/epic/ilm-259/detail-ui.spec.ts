@@ -12,7 +12,7 @@ import { test } from '../../../utils/epic259Utils';
 test.describe('Certificate detail page', () => {
     test.describe.configure({ timeout: 240_000 });
 
-    test('S24: the detail page of an issued X.509 certificate offers revoke, renew, rekey and check compliance', { tag: ['@epic-259', '@regression'] }, async ({ env, page, made }) => {
+    test('S24: the detail page of an issued X.509 certificate offers revoke, renew, rekey, check compliance, validate and push', { tag: ['@epic-259', '@regression'] }, async ({ env, page, made }) => {
         const ra = await made.raProfile('ejbca');
         const issued = await made.issue(ra, { suffix: 's24', sans: { ip: [] } });
 
@@ -23,6 +23,10 @@ test.describe('Certificate detail page', () => {
         for (const [name, button] of [['Revoke', detail.revokeButton], ['Renew', detail.renewButton], ['Rekey', detail.rekeyButton], ['Check compliance', detail.checkComplianceButton]] as const) {
             await expect(button, `${name} is offered and enabled`).toBeEnabled();
         }
+        await detail.openTab('Validation');
+        await expect(detail.main.getByRole('heading', { name: 'Validation Status' }).or(detail.main.getByText('Validation Status')).first(), 'Validate is offered: the Validation Status widget is shown').toBeVisible();
+        await detail.openTab('Locations');
+        await expect(detail.addLocationButton, 'Push to location is offered').toBeEnabled();
     });
 
     test('S22: one properties table holds the common and the X.509 rows with the values of the API', { tag: ['@epic-259', '@regression'] }, async ({ env, page, made }) => {
