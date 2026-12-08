@@ -62,9 +62,12 @@ test.describe('openssl cmp output and arguments', () => {
         expect(rr).not.toContain('-newkey');
     });
 
-    test('an https server gets -tls_used (OpenSSL 3.0 refuses it without), a plain http one does not', () => {
-        expect(cmpArgs({ command: 'ir', server: 'https://ilm.example', path: '/p', secret: 's3', cwd: '/tmp' })).toContain('-tls_used');
-        expect(cmpArgs({ command: 'ir', server: 'http://localhost:8080', path: '/p', secret: 's3', cwd: '/tmp' })).not.toContain('-tls_used');
+    test('an https server gets -tls_used and the trusted CAs (OpenSSL 3.0 sends SNI only with them), a plain http one neither', () => {
+        expect(cmpArgs({ command: 'ir', server: 'https://ilm.example', path: '/p', secret: 's3', cwd: '/tmp', tlsTrusted: 'ca.pem' })).toEqual(expect.arrayContaining(['-tls_used', '-tls_trusted', 'ca.pem']));
+        expect(cmpArgs({ command: 'ir', server: 'https://ilm.example', path: '/p', secret: 's3', cwd: '/tmp' })).not.toContain('-tls_trusted');
+        const plain = cmpArgs({ command: 'ir', server: 'http://localhost:8080', path: '/p', secret: 's3', cwd: '/tmp', tlsTrusted: 'ca.pem' });
+        expect(plain).not.toContain('-tls_used');
+        expect(plain).not.toContain('-tls_trusted');
     });
 
     test('a failure description never shows a secret', () => {

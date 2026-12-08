@@ -46,7 +46,12 @@ export interface CmpOptions {
     bin?: string;
     timeoutMs?: number;
     extraArgs?: string[];
+    /** CA certificates for the TLS server of an https `server`; `opensslCmp` defaults to the system bundle when it has one. */
+    tlsTrusted?: string;
 }
+
+/** The Debian / Ubuntu CA bundle, as in the runner image. */
+export const SYSTEM_CA_BUNDLE = '/etc/ssl/certs/ca-certificates.crt';
 
 export interface CmpResult extends ToolRun, CmpStatus {
     certificatePem?: string;
@@ -55,9 +60,9 @@ export interface CmpResult extends ToolRun, CmpStatus {
 export function cmpArgs(o: CmpOptions): string[] {
     return [
         'cmp', '-cmd', o.command, '-server', o.server, '-path', o.path,
-        // OpenSSL 3.0 refuses an https server without it (4.x implies it). The TLS server certificate is not verified:
-        // the exchange is judged by the CMP message protection with the shared secret.
-        ...(/^https:/i.test(o.server) ? ['-tls_used'] : []),
+        // OpenSSL 3.0 refuses an https server without -tls_used (4.x implies it), and sends the server name (SNI) only with
+        // -tls_trusted: without it the ingress answers 421 Misdirected Request.
+        ...(/^https:/i.test(o.server) ? ['-tls_used', ...(o.tlsTrusted ? ['-tls_trusted', o.tlsTrusted] : [])] : []),
         '-secret', `env:${CMP_SECRET_ENV}`, ...(o.ref ? ['-ref', o.ref] : []),
         '-recipient', o.recipient ?? '/CN=ILM',
         '-unprotected_errors',
@@ -71,7 +76,8 @@ export function cmpArgs(o: CmpOptions): string[] {
 }
 
 export function opensslCmp(o: CmpOptions): CmpResult {
-    const run = runTool(o.bin ?? toolCommand('openssl'), cmpArgs(o), { cwd: o.cwd, timeoutMs: o.timeoutMs ?? 90_000, env: { [CMP_SECRET_ENV]: o.secret } });
+    const tlsTrusted = o.tlsTrusted ?? (fs.existsSync(SYSTEM_CA_BUNDLE) ? SYSTEM_CA_BUNDLE : undefined);
+    const run = runTool(o.bin ?? toolCommand('openssl'), cmpArgs({ ...o, tlsTrusted }), { cwd: o.cwd, timeoutMs: o.timeoutMs ?? 90_000, env: { [CMP_SECRET_ENV]: o.secret } });
     let certificatePem: string | undefined;
     if (o.certOut) {
         const abs = path.isAbsolute(o.certOut) ? o.certOut : path.join(o.cwd, o.certOut);
