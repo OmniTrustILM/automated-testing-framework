@@ -11,6 +11,7 @@ import { sendRaw } from '../../../utils/regression/lifecycle/rawAnswers';
 import { ownCommonName } from '../../../utils/regression/ledger/runState';
 import { parseCertificate, sha256Fingerprint } from '../../../utils/regression/pkiBuilders';
 import { pollUntil } from '../../../utils/regression/wait';
+import { send } from '../../../utils/epicOwnership';
 import { test } from '../../../utils/epic259Utils';
 import * as forge from 'node-forge';
 
@@ -62,15 +63,15 @@ test.describe('Downloads, validation and compliance', () => {
     test('S31: validation runs after issue, explicitly, and the compliance check gives a result', { tag: REGRESSION }, async ({ api, made }) => {
         const ra = await made.raProfile('ejbca');
         const issued = await made.issue(ra, { suffix: 's31', sans: { ip: [] } });
-        const validated = await pollUntil(() => getCertificate(api, issued.uuid), (detail) => !!detail.validationStatus && detail.validationStatus !== 'notChecked', { timeoutMs: 90_000, intervalMs: 3000, tolerateErrors: 0, onTimeout: 'return' });
+        const validated = await pollUntil(() => getCertificate(api, issued.uuid), (detail) => !!detail.validationStatus && detail.validationStatus !== 'not_checked', { timeoutMs: 90_000, intervalMs: 3000, tolerateErrors: 0, onTimeout: 'return' });
         expect(validated?.validationStatus, 'automatic validation after issue sets a status').toBeTruthy();
 
         const result = await apiJson<{ resultStatus: string }>(api, 'GET', `/api/v1/certificates/${issued.uuid}/validate`);
         expect(result.resultStatus, 'explicit validation gives a result').toBeTruthy();
 
-        const compliance = await sendRaw(api, 'POST', '/api/v2/compliance/certificates', [issued.uuid]);
+        const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid]);
         expect(compliance.status, compliance.text.slice(0, 300)).toBe(204);
-        const checked = await pollUntil(() => getCertificate(api, issued.uuid), (detail) => !!detail.complianceStatus && detail.complianceStatus !== 'notChecked', { timeoutMs: 60_000, intervalMs: 3000, tolerateErrors: 0, onTimeout: 'return' });
+        const checked = await pollUntil(() => getCertificate(api, issued.uuid), (detail) => !!detail.complianceStatus && detail.complianceStatus !== 'not_checked', { timeoutMs: 60_000, intervalMs: 3000, tolerateErrors: 0, onTimeout: 'return' });
         expect(checked?.complianceStatus, 'the compliance check ends with a status').toBeTruthy();
     });
 });

@@ -68,9 +68,9 @@ test.describe('CVC certificates', () => {
         const issued = await made.issue(ra, { suffix: 's41-x509', sans: { ip: [] } });
         const answer = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid, cvc]);
         expect(answer.status, answer.text.slice(0, 300)).toBe(204);
-        const checked = await pollUntil(() => getCertificate(api, issued.uuid), (detail) => !!detail.complianceStatus && detail.complianceStatus !== 'notChecked', { timeoutMs: 60_000, intervalMs: 3000, tolerateErrors: 0, onTimeout: 'return' });
-        expect(checked?.complianceStatus, 'the X.509 certificate was checked').not.toBe('notChecked');
-        expect((await getCertificate(made.admin, cvc)).complianceStatus ?? 'notChecked', 'the CVC certificate was skipped').toBe('notChecked');
+        const checked = await pollUntil(() => getCertificate(api, issued.uuid), (detail) => !!detail.complianceStatus && detail.complianceStatus !== 'not_checked', { timeoutMs: 60_000, intervalMs: 3000, tolerateErrors: 0, onTimeout: 'return' });
+        expect(checked?.complianceStatus, 'the X.509 certificate was checked').not.toBe('not_checked');
+        expect((await getCertificate(made.admin, cvc)).complianceStatus ?? 'not_checked', 'the CVC certificate was skipped').toBe('not_checked');
     });
 
     test('S43: inspect lists one CVC entry; the first import registers it, the second says it exists and creates nothing', { tag: REGRESSION }, async ({ api, made }) => {
