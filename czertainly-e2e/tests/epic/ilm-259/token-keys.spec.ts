@@ -7,7 +7,6 @@ import { request as playwrightRequest } from '@playwright/test';
 import { expect } from '../../../fixtures/regressionFixtures';
 import { getCertificate } from '../../../utils/regression/apiReads';
 import { opsBase } from '../../../utils/regression/lifecycle/certificateLabels';
-import { sendRaw } from '../../../utils/regression/lifecycle/rawAnswers';
 import { ownCommonName } from '../../../utils/regression/ledger/runState';
 import { waitIssued } from '../../../utils/regression/ownCertificates';
 import { signingOperationAttributes } from '../../../utils/timestamping/provision/attributes';
@@ -21,7 +20,7 @@ interface Json { [key: string]: any }
 test.describe('Requests built from a token key', () => {
     test.describe.configure({ timeout: 360_000 });
 
-    test('S37: issue with the first key, renew without a key and rekey with the second are X.509 and carry the expected keys', { tag: ['@epic-259', '@regression'] }, async ({ api, made }) => {
+    test('S37: issue with the first key, renew without a key and rekey with the second are X.509 and carry the expected keys', { tag: ['@epic-259', '@regression'] }, async ({ made }) => {
         const ra = await made.raProfile('ejbca');
         const env = loadEnv();
         const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
@@ -43,7 +42,7 @@ test.describe('Requests built from a token key', () => {
             const cn = ownCommonName('s37');
             const track = (uuid: string): string => { issued.push(uuid); made.track('certificate', uuid); return uuid; };
 
-            const issue = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates`, {
+            const issue = await send(admin, 'POST', `${opsBase(ra)}/certificates`, {
                 format: 'pkcs10',
                 attributes: [],
                 csrAttributes: [{ name: 'commonName', uuid: commonName?.uuid, version: 'v3', contentType: 'string', content: [{ data: cn, contentType: 'string' }] }],
@@ -54,14 +53,14 @@ test.describe('Requests built from a token key', () => {
             });
             expect(issue.status, issue.text.slice(0, 300)).toBe(200);
             const issuedUuid = track(String((issue.json as Json).uuid));
-            await waitIssued(api, issuedUuid);
+            await waitIssued(admin, issuedUuid);
 
-            const renew = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates/${issuedUuid}/renew`, { attributes: [] });
+            const renew = await send(admin, 'POST', `${opsBase(ra)}/certificates/${issuedUuid}/renew`, { attributes: [] });
             expect(renew.status, renew.text.slice(0, 300)).toBe(200);
             const renewedUuid = track(String((renew.json as Json).uuid));
-            await waitIssued(api, renewedUuid);
+            await waitIssued(admin, renewedUuid);
 
-            const rekey = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates/${issuedUuid}/rekey`, {
+            const rekey = await send(admin, 'POST', `${opsBase(ra)}/certificates/${issuedUuid}/rekey`, {
                 attributes: [],
                 signatureAttributes: await signing(second.uuid),
                 keyUuid: second.uuid,
@@ -69,10 +68,10 @@ test.describe('Requests built from a token key', () => {
             });
             expect(rekey.status, rekey.text.slice(0, 300)).toBe(200);
             const rekeyedUuid = track(String((rekey.json as Json).uuid));
-            await waitIssued(api, rekeyedUuid);
+            await waitIssued(admin, rekeyedUuid);
 
             for (const [what, uuid, key] of [['issued', issuedUuid, first.uuid], ['renewed', renewedUuid, first.uuid], ['rekeyed', rekeyedUuid, second.uuid]] as const) {
-                const detail = await getCertificate(api, uuid);
+                const detail = await getCertificate(admin, uuid);
                 expect(detail.certificateType, `${what} certificate type`).toBe('X.509');
                 expect((detail.key as Json | undefined)?.uuid, `${what} certificate is linked to the expected key`).toBe(key);
             }

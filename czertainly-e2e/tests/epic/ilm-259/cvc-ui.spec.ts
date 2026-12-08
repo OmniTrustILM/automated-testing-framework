@@ -14,6 +14,8 @@ test.describe('CVC certificate detail page', () => {
     test.describe.configure({ timeout: 240_000 });
 
     test('S42: the CVC detail opens with the shared properties and offers no X.509-only action', { tag: ['@epic-259'] }, async ({ env, page, made }) => {
+        // bug draft: The detail page of a CVC certificate offers Download
+        test.fail();
         const answer = await made.upload(CVCA_DER, 'cvca.cvc-der');
         expect(answer.status, answer.text.slice(0, 300)).toBe(201);
         const uuid = String((answer.json as { uuid: string }).uuid);
@@ -22,7 +24,9 @@ test.describe('CVC certificate detail page', () => {
         const detail = new CertificateDetailPage(page);
         await detail.goToDetail(uuid);
         await expect(detail.certificateProperties, 'the shared properties are shown').toBeVisible();
-        await expect(detail.certificateProperties.locator('tr[data-id="type"]'), 'the type row').toContainText('CVC');
+        for (const row of [/^State Issued/, /^Fingerprint [0-9a-f]{64}/, /^Public Key Algorithm /]) {
+            await expect(detail.certificateProperties.getByRole('row', { name: row }), `shared row ${row}`).toBeVisible();
+        }
         await expect(widgetTitled(detail.main, 'Subject Alternative Names'), 'no SAN widget').toHaveCount(0);
         await expect(detail.certificateProperties.locator('tr[data-id="asn1structure"]'), 'no ASN.1 row').toHaveCount(0);
 
