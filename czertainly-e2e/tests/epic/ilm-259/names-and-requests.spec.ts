@@ -26,7 +26,7 @@ test.describe('Display name and renew with a foreign key', () => {
         const namedUuid = uuidOf(await made.upload(Buffer.from(named.pem), named.cn));
         const bareUuid = uuidOf(await made.upload(Buffer.from(bare.pem), 'certificate-without-cn'));
 
-        for (const [uuid, fingerprint, expected] of [[namedUuid, named.fingerprint, named.cn], [bareUuid, bare.fingerprint, '<empty!>']] as const) {
+        for (const [uuid, fingerprint, expected] of [[namedUuid, named.fingerprint, named.cn], [bareUuid, bare.fingerprint, '<empty>']] as const) {
             expect((await getCertificate(api, uuid)).displayName, `detail of ${expected}`).toBe(expected);
             const rows = await searchCertificates(api, fingerprintFilter(fingerprint));
             expect(rows.map((row) => row.displayName), `list row of ${expected}`).toEqual([expected]);
@@ -49,7 +49,7 @@ test.describe('Display name and renew with a foreign key', () => {
         const cert = await made.issue(ra, { suffix: 's38', sans: { ip: [] } });
         const foreign = csrFromKey(newKeyPair(), cert.cn, { dns: [cert.cn], ip: [] });
         const answer = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates/${cert.uuid}/renew`, { request: foreign.derBase64, format: 'pkcs10', attributes: [] });
-        expectRefused(answer, { status: 422, text: /Public key of certificate and CSR does not matcX$/ });
+        expectRefused(answer, { status: 422, text: /Public key of certificate and CSR does not match$/ });
         expect(await certificatesNamed(api, cert.cn), 'only the original certificate exists').toHaveLength(1);
     });
 });

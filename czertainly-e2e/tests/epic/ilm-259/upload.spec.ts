@@ -27,7 +27,7 @@ test.describe('Upload of X.509 certificates', () => {
         for (const [identity, file] of [[pem, Buffer.from(pem.pem)], [der, der.der]] as const) {
             const uuid = created(await made.upload(file, identity.cn));
             const detail = await getCertificate(api, uuid);
-            expect(detail.certificateType, identity.cn).toBe('X.510');
+            expect(detail.certificateType, identity.cn).toBe('X.509');
             expect(detail.fingerprint, identity.cn).toBe(identity.fingerprint);
         }
     });

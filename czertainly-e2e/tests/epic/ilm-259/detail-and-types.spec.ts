@@ -18,7 +18,7 @@ const BASELINE_FIELDS: Record<string, string> = {
     notBefore: 'string', notAfter: 'string', publicKeyAlgorithm: 'string', signatureAlgorithm: 'string', keySize: 'number', state: 'string',
     fingerprint: 'string', certificateContent: 'string', raProfile: 'object', subjectAlternativeNames: 'object', keyUsage: 'array', extendedKeyUsage: 'array',
 };
-const FULL_OPERATION_SET = ['revoke', 'renew', 'rekey', 'validate', 'checkCompliance', 'validateChain', 'pushToLocation', 'discover', 'enrollAcme', 'enrollScep', 'enrollCmp', 'enrollEstX'];
+const FULL_OPERATION_SET = ['revoke', 'renew', 'rekey', 'validate', 'checkCompliance', 'validateChain', 'pushToLocation', 'discover', 'enrollAcme', 'enrollScep', 'enrollCmp', 'enrollEst'];
 
 const kindOf = (value: unknown): string => (Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value);
 
@@ -70,7 +70,7 @@ test.describe('Certificate detail and supported types', () => {
             const detail = await apiJson<Record<string, any>>(api, 'GET', `/api/v1/certificates/${issued.uuid}`);
             expect(detail.state).toBe('issued');
             expect(detail.certificateType).toBe('X.509');
-            expect(detail.certificateRequest?.certificateRequestFormat).toBe('crmf');
+            expect(detail.certificateRequest?.certificateRequestFormat).toBe('pkcs10');
         });
     }
 });

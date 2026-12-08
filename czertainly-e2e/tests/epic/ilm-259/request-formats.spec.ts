@@ -37,7 +37,7 @@ test.describe('Request formats of X.509 issue', () => {
             const detail = await getCertificate(api, uuid);
             expect(detail.commonName).toBe(cn);
             expect(detail.certificateType).toBe('X.509');
-            expect((detail.certificateRequest as { certificateRequestFormat?: string }).certificateRequestFormat).toBe(format === 'crmf' ? 'pkcs10' : 'crmf');
+            expect((detail.certificateRequest as { certificateRequestFormat?: string }).certificateRequestFormat).toBe(format);
         });
     }
 
