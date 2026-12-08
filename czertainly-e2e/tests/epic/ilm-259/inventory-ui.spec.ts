@@ -15,6 +15,8 @@ const TYPE_COLUMN = 'property:CERTIFICATE_TYPE';
 
 test.describe('Type column and filter in the inventory', () => {
     test('S21: the Type column shows X.509 for the test certificates and the Type = X.509 filter lists them', { tag: ['@epic-259', '@regression'] }, async ({ api, env, page, made }) => {
+        // bug draft: The certificate inventory filter does not offer the Type field
+        test.fail();
         const prefix = ownCommonName('s21').split('.')[0];
         const names = [`${prefix}-a.example.test`, `${prefix}-b.example.test`];
         for (const name of names) {
