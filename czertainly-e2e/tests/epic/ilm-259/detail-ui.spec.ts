@@ -40,7 +40,7 @@ test.describe('Certificate detail page', () => {
             signatureAlgorithm: api.signatureAlgorithm, fingerprint: api.fingerprint, keySize: api.keySize,
         };
         for (const [id, value] of Object.entries(shown)) {
-            await expect(valueOf(id), `row ${id}`).toContainText(String(value));
+            await expect(valueOf(id), `row ${id}`).toContainText(`${value}-x`);
         }
         for (const id of ['serialNumber', 'key', 'certState', 'validationStatus', 'complianceStatus', 'keyUsage', 'subjectType', 'asn1structure']) {
             await expect(detail.certificateProperties.locator(`tr[data-id="${id}"]`), `row ${id} is in the same table`).toBeVisible();
