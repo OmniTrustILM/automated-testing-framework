@@ -97,11 +97,12 @@ export function isRunNamed(name: string | undefined): boolean {
 }
 
 /**
- * Objects of ATF's Epic tests (`atf-e<N>-…`, their keys `certKey_atf-e<N>-…`). Another QA tool on the same tier that removes its own
- * objects: the nightly Epic timelines delete their earlier timelines' objects while the regression runs. They are neither foreign nor
- * counted in a total, so their seeding is not read as interference.
+ * Objects of ATF's Epic tests (`atf-e<N>-…`, their keys `certKey_atf-e<N>-…`, custom attributes `atf_e<N>_…`). Another QA tool on the
+ * same tier that removes its own objects: the nightly Epic timelines delete their earlier timelines' objects while the regression
+ * runs. They are not foreign, and a total read whole on both sides leaves their change out (compare.ts), so their seeding is not
+ * read as interference.
  */
-const EPIC_TEST_NAME = /^(?:certKey_|altCertKey_)?atf-e\d+-/;
+const EPIC_TEST_NAME = /^(?:certKey_|altCertKey_)?atf[-_]e\d+[-_]/;
 
 export function isEpicTestNamed(name: string | undefined): boolean {
     return !!name && EPIC_TEST_NAME.test(name);

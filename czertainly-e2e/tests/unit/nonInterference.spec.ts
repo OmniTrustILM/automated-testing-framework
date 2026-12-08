@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
     canonicalJson, compareSnapshots, isEpicTestNamed, isRunNamed, keyMarksFromDetail, keyMarksFromRows, allowedNetChange, NEWEST_ROWS_SAMPLED, OLDEST_ROWS_CHECKED, purgeOldSnapshots, SNAPSHOT_RESOURCES, SNAPSHOT_GAPS,
-    snapshotTier, keysChangedDuringRun, TierSnapshot, unreadableRequired,
+    snapshotTier, keysChangedDuringRun, keyWindowCuts, TierSnapshot, unreadableRequired,
 } from '../../utils/regression/teardown/nonInterference';
 import { LedgerLine } from '../../utils/regression/ledger/ledger';
 import { fakeContext } from './helpers/guardRig';
@@ -392,6 +392,7 @@ test('isEpicTestNamed: atf-e<N>- objects of the Epic tests and their certKey_ ke
     expect(isEpicTestNamed('atf-e369-nlilm36912062018-expiring')).toBe(true);
     expect(isEpicTestNamed('certKey_atf-e369-nlilm36912062018-once')).toBe(true);
     expect(isEpicTestNamed('altCertKey_atf-e7-x')).toBe(true);
+    expect(isEpicTestNamed('atf_e369_nlilm36912062018_flag'), 'a custom attribute name allows underscores only').toBe(true);
     expect(isEpicTestNamed('atf-epic369-s1'), 'no number right after atf-e').toBe(false);
     expect(isEpicTestNamed('atf-e-x')).toBe(false);
     expect(isEpicTestNamed('prod atf-e369-x')).toBe(false);
@@ -407,6 +408,8 @@ test('Epic-test objects: their seeding is left out of a total counted whole on b
     const r = compareSnapshots(b, grew, { tolerance: 0 });
     expect(r.violations).toEqual([]);
     expect(r.notes).toContain('triggers: +2 Epic-test object row(s) (atf-e<N>-) left out of the total');
+    const shrank = compareSnapshots(b, snap({ triggers: { total: 7, epicTests: 4, foreign: { t1: { name: 'Prod trigger' } } } }), { tolerance: 0 });
+    expect(shrank).toEqual({ violations: [], notes: ['triggers: -2 Epic-test object row(s) (atf-e<N>-) left out of the total'] });
     const foreignGone = snap({ triggers: { total: 10, epicTests: 8, foreign: {} } });
     expect(compareSnapshots(b, foreignGone, { tolerance: 0 }).violations).toEqual([
         'triggers: pre-existing t1 is gone',
@@ -418,6 +421,20 @@ test('Epic-test objects: a side that was not read whole keeps the raw total, so 
     const b = snap({ certificates: { total: 400, epicTests: 2, foreign: {}, window: 200 } });
     const sampled = snap({ certificates: { total: 402, foreign: {}, window: 200 } });
     expect(compareSnapshots(b, sampled, { tolerance: 0 }).violations).toEqual(['certificates: total 400 -> 402 (+2), the ledger explains +0']);
+    const olderBefore = snap({ triggers: { total: 3, foreign: {} } });
+    expect(compareSnapshots(olderBefore, snap({ triggers: { total: 4, epicTests: 1, foreign: {} } }), { tolerance: 0 }).violations, 'a before snapshot without the count')
+        .toEqual(['triggers: total 3 -> 4 (+1), the ledger explains +0']);
+});
+
+test('keys: a key with an Epic-test item is not foreign, and its rows are counted', async () => {
+    const keysDef = SNAPSHOT_RESOURCES.find((d) => d.type === 'keys')!;
+    const rows = [
+        { uuid: 'i1', keyWrapperUuid: 'k1', name: 'certKey_atf-e369-nl1-once', state: 'active', enabled: true },
+        { uuid: 'i2', keyWrapperUuid: 'k2', name: 'prod key', state: 'active', enabled: true },
+        { uuid: 'i3', keyWrapperUuid: 'k2', name: 'prod key', state: 'active', enabled: true },
+    ];
+    expect(Object.keys(keysDef.foreign!(keysDef, rows))).toEqual(['k2']);
+    expect(keyWindowCuts.markOf({ items: [{ name: 'certKey_atf-e369-nl1-once', state: 'active' }] }), 'a cut key with an Epic-test item').toBeUndefined();
 });
 
 test('the snapshot stores no Epic-test object as foreign and counts their rows only when the collection is read whole', async () => {
