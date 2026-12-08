@@ -186,6 +186,28 @@ test('an issued certificate without parents is revoked through its own RA profil
     ]);
 });
 
+test('a trusted own certificate loses its trust before the delete; a refused untrust stops before any delete', async () => {
+    const cert = line('certificates', { name: `${RUN}-trusted-ca` });
+    const detail = `/api/v1/certificates/${cert.uuid}`;
+    const core = new FakeCore()
+        .set(detail, { uuid: cert.uuid, commonName: cert.name, state: 'unknown', trustedCa: true })
+        .route('PATCH', /^\/api\/v1\/certificates\//, (_p, data) => {
+            core.store.get(detail)!.trustedCa = (data as Json).trustedCa;
+            return { status: 204 };
+        });
+    const { error } = await run(core, cert);
+    expect(error).toBeUndefined();
+    expect(core.mutations()).toEqual(['POST /api/v1/keys', `PATCH ${detail}`, `DELETE ${detail}`]);
+
+    const refused = line('certificates', { name: `${RUN}-trusted-ca-2` });
+    const coreRefused = new FakeCore()
+        .set(`/api/v1/certificates/${refused.uuid}`, { uuid: refused.uuid, commonName: refused.name, state: 'unknown', trustedCa: true })
+        .route('PATCH', /^\/api\/v1\/certificates\//, () => ({ status: 403, body: 'forbidden' }));
+    const r = await run(coreRefused, refused);
+    expect(String(r.error)).toMatch(/removing its trust answered 403/);
+    expect(coreRefused.mutations().filter((m) => m.startsWith('DELETE'))).toEqual([]);
+});
+
 test('a refused revoke names the authority that blocks the certificate', async () => {
     const cert = line('certificates', { name: `${RUN}-ui.example.test`, parents: { raProfile: 'ra-1', authority: 'auth-1' } });
     const core = new FakeCore()

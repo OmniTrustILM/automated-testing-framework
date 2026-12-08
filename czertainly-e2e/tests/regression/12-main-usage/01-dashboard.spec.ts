@@ -8,6 +8,7 @@ import { addInventoryTextFilter, filterBadges, waitForListRows } from '../../../
 import { ownName } from '../../../utils/regression/ledger/runState';
 import { revalidate } from '../../../utils/regression/lifecycle/preRegistration';
 import { patchOwnCertificateOk } from '../../../utils/regression/inventory/seedOwnedObjects';
+import { buildCertificate } from '../../../utils/regression/inventory/seedCertificates';
 import { selfSignedPem } from '../../../utils/regression/pkiBuilders';
 import { testMeta, tags } from '../../../utils/regression/tags';
 
@@ -75,13 +76,21 @@ test.describe('Certificates dashboard', { tag: tags.regression }, () => {
             const now = new Date();
             const expiredCn = ownName('legend-expired');
             const soonCn = ownName('legend-soon');
-            const expired = await test.step('Data: upload an own certificate that expired 30 days ago', async () =>
-                own.certificate.upload(selfSignedPem(expiredCn, 10, new Date(now.getTime() - 40 * DAY_MS)).pem, expiredCn, 'uploaded already expired (dashboard legend)'));
+            const ca = await test.step('Data: upload an own CA certificate and mark it trusted', async () => {
+                // Core trusts no expired certificate (core#3017): the expired certificate chains to this valid, trusted CA instead.
+                const caCn = ownName('legend-ca');
+                const built = await buildCertificate({ commonName: caCn, notBefore: new Date(now.getTime() - 60 * DAY_MS), notAfter: new Date(now.getTime() + 90 * DAY_MS), ca: true });
+                const ref = await own.certificate.upload(built.pem, caCn, 'own CA of the expired certificate (dashboard legend)');
+                await patchOwnCertificateOk(api, ref, { trustedCa: true });
+                return { ref, handle: built.handle };
+            });
+            const expired = await test.step('Data: upload an own certificate of that CA that expired 30 days ago', async () => {
+                const built = await buildCertificate({ commonName: expiredCn, notBefore: new Date(now.getTime() - 40 * DAY_MS), notAfter: new Date(now.getTime() - 30 * DAY_MS), issuer: ca.handle });
+                return own.certificate.upload(built.pem, expiredCn, 'uploaded already expired (dashboard legend)');
+            });
             const soon = await test.step('Data: upload an own certificate that expires in 25 days', async () =>
                 own.certificate.upload(selfSignedPem(soonCn, 25, now).pem, soonCn, 'uploaded expiring in 25 days (dashboard legend)'));
-            const validation = await test.step('Mark the expired certificate trusted and re-validate both', async () => {
-                // Self-signed and untrusted, it validates as invalid: core checks the chain before the validity.
-                await patchOwnCertificateOk(api, expired, { trustedCa: true });
+            const validation = await test.step('Re-validate both', async () => {
                 await revalidate(api, soon);
                 return revalidate(api, expired);
             });
@@ -89,7 +98,7 @@ test.describe('Certificates dashboard', { tag: tags.regression }, () => {
             if (validationOff) {
                 testInfo.annotations.push({ type: 'skipped-step', description: `Validation 'Expired': ${String(validation.message ?? 'validation is off on this tier')}` });
             } else {
-                expect(validation.resultStatus, 'the own expired certificate, marked trusted, validates as expired').toBe('expired');
+                expect(validation.resultStatus, 'the own expired certificate of the trusted own CA validates as expired').toBe('expired');
             }
             const wanted = DRILL_DOWNS.filter((d) => !(validationOff && d.item === 'Expired'));
             await expect.poll(async () => legendsWithoutData(await dashboard.goToCertificatesDashboard(), wanted), {
@@ -111,5 +120,6 @@ test.describe('Certificates dashboard', { tag: tags.regression }, () => {
                 const badges = (await filterBadges(page)).filter((b) => /Expires At' (greater|lesser) than/.test(b));
                 await showsOwn(badges[0], soonCn);
             });
+            await test.step('Remove the trust from the own CA', async () => patchOwnCertificateOk(api, ca.ref, { trustedCa: false }));
         });
 });

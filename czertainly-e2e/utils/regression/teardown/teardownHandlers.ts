@@ -260,7 +260,7 @@ export const keyAssociationsOf = (key: JsonObject): unknown[] => {
 };
 
 const certificates: TeardownHandler = {
-    action: 'derived: keep a CA certificate, else keep unless made after createdAfter and not adopted; issued with an RA profile: revoke (v2) → wait revoked → delete; else delete',
+    action: 'derived: keep a CA certificate, else keep unless made after createdAfter and not adopted; issued with an RA profile: revoke (v2) → wait revoked → delete; a trusted one: remove the trust → delete; else delete',
     async remove(ctx, line) {
         const cert = ctx.live!;
         if (line.derived) {
@@ -308,6 +308,12 @@ const certificates: TeardownHandler = {
                 }
                 await waitUntilRevoked(ctx.api, line.uuid, 120_000);
             }
+        }
+        if (cert.trustedCa === true) {
+            // Core refuses to delete a trusted certificate ("Certificate is trusted. Remove trust first.").
+            assertNotDryRun(`untrust certificate ${line.uuid}`);
+            const untrust = await ctx.api.patch(`/api/v1/certificates/${line.uuid}`, { data: { trustedCa: false } });
+            if (!untrust.ok()) throw new Error(`certificate ${line.uuid}: removing its trust answered ${untrust.status()} - ${(await untrust.text()).slice(0, 300)}`);
         }
         await deleteAndVerify(ctx, { uuid: line.uuid, what: `certificate ${line.uuid}`, detailUrl: `/api/v1/certificates/${line.uuid}` });
     },
