@@ -55,6 +55,9 @@ export interface CmpResult extends ToolRun, CmpStatus {
 export function cmpArgs(o: CmpOptions): string[] {
     return [
         'cmp', '-cmd', o.command, '-server', o.server, '-path', o.path,
+        // OpenSSL 3.0 refuses an https server without it (4.x implies it). The TLS server certificate is not verified:
+        // the exchange is judged by the CMP message protection with the shared secret.
+        ...(/^https:/i.test(o.server) ? ['-tls_used'] : []),
         '-secret', `env:${CMP_SECRET_ENV}`, ...(o.ref ? ['-ref', o.ref] : []),
         '-recipient', o.recipient ?? '/CN=ILM',
         '-unprotected_errors',

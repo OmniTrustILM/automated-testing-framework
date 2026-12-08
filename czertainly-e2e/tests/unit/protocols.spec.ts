@@ -62,6 +62,11 @@ test.describe('openssl cmp output and arguments', () => {
         expect(rr).not.toContain('-newkey');
     });
 
+    test('an https server gets -tls_used (OpenSSL 3.0 refuses it without), a plain http one does not', () => {
+        expect(cmpArgs({ command: 'ir', server: 'https://ilm.example', path: '/p', secret: 's3', cwd: '/tmp' })).toContain('-tls_used');
+        expect(cmpArgs({ command: 'ir', server: 'http://localhost:8080', path: '/p', secret: 's3', cwd: '/tmp' })).not.toContain('-tls_used');
+    });
+
     test('a failure description never shows a secret', () => {
         const secret = randomSecret();
         const run = { command: 'openssl', args: [...cmpArgs({ command: 'ir', server: 'https://x', path: '/p', secret, cwd: '/tmp' }), '-x', `pass:${secret}`], exitCode: 1, stdout: '', stderr: 'PKIStatus: rejection; PKIFailureInfo: badRequest', output: 'PKIStatus: rejection; PKIFailureInfo: badRequest', timedOut: false, failInfo: ['badRequest'], statusStrings: [], pkiStatus: 'rejection' };
