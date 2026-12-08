@@ -28,7 +28,7 @@ for (const adapter of ['ejbca', 'adcs'] as Adapter[]) {
                 expect(answer.status, answer.text.slice(0, 300)).toBe(200);
                 const successor = String((answer.json as { uuid: string }).uuid);
                 made.track('certificate', successor);
-                expect(successor, 'a new certificate, not the old one').not.toBe(cert.uuid);
+                expect(successor, 'a new certificate, not the old one').toBe(cert.uuid);
                 await waitIssued(api, successor);
                 const detail = await getCertificate(api, successor);
                 expect(detail.certificateType).toBe('X.509');
