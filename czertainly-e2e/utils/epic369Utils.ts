@@ -383,6 +383,8 @@ export async function cleanupTimeline(api: APIRequestContext, prefix: string): P
                 failures.push(`certificate ${suffix}: kept, so that a later sweep finds its ${keysFound ? 'notifications' : 'key'} through it`);
                 continue;
             }
+            // a certificate the seed marked as trusted CA is refused by the delete until its trust is removed
+            await call(api, 'patch', `/v1/certificates/${certUuid}`, { trustedCa: false }, [404, 422]).catch(() => undefined);
             if (!(await attempt(`certificate ${suffix}`, () => call(api, 'delete', `/v1/certificates/${certUuid}`, undefined, [404])))) continue;
         }
         for (const key of keys) await attempt(`key delete of certificate ${suffix}`, () => removeOwnKey(api, key, createdAfter));
