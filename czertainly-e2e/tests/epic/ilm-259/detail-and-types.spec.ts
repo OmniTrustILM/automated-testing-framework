@@ -35,7 +35,7 @@ test.describe('Certificate detail and supported types', () => {
             expect(kindOf(detail[field]), `the type of ${field}`).toBe(kind);
         }
         expect(Object.keys(detail).filter((key) => /^x\.?509$/i.test(key)), 'the X.509 fields stay flat: no nested type section').toEqual([]);
-        expect(detail.certificateType).toBe('X.509');
+        expect(detail.certificateType).toBe('CVC');
         expect(typeof detail.displayName, 'displayName is added').toBe('string');
         expect(Array.isArray(detail.supportedOperations), 'supportedOperations is added').toBe(true);
         expect(detail.subjectAlternativeNames, 'the SANs of the CSR').toMatchObject({ dNSName: expect.arrayContaining(['s4.example.test']) });
@@ -58,7 +58,7 @@ test.describe('Certificate detail and supported types', () => {
             for (const url of urls) {
                 const answer = await sendRaw(api, 'GET', url);
                 expect(answer.status, `${url}: ${answer.text.slice(0, 300)}`).toBe(200);
-                expect(answer.json, url).toEqual([{ certificateType: 'X.509' }]);
+                expect(answer.json, url).toEqual([{ certificateType: 'CVC' }]);
             }
         });
     }

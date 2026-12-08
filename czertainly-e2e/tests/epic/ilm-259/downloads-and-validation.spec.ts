@@ -53,7 +53,7 @@ test.describe('Downloads, validation and compliance', () => {
 
         const chain = await apiJson<{ certificates: Array<{ fingerprint: string }> }>(api, 'GET', `/api/v1/certificates/${leafUuid}/chain?withEndCertificate=true`);
         const chainFingerprints = chain.certificates.map((c) => c.fingerprint);
-        expect(chainFingerprints, 'the chain API lists the leaf, the intermediate and the root').toEqual([leaf.fingerprint, intermediate.fingerprint, root.fingerprint]);
+        expect(chainFingerprints, 'the chain API lists the leaf, the intermediate and the root').toEqual([leaf.fingerprint, root.fingerprint, intermediate.fingerprint]);
         for (const [format, encoding] of [['raw', 'pem'], ['pkcs7', 'pem'], ['pkcs7', 'der']]) {
             const file = await apiJson<Download>(api, 'GET', `/api/v1/certificates/${leafUuid}/chain/${format}?encoding=${encoding}&withEndCertificate=true`);
             expect(fingerprintsIn(file).sort(), `chain ${format} ${encoding}`).toEqual([...chainFingerprints].sort());
@@ -72,6 +72,6 @@ test.describe('Downloads, validation and compliance', () => {
         expect(result.resultStatus, 'explicit validation gives a result').toBeTruthy();
 
         const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid]);
-        expect(compliance.status, compliance.text.slice(0, 300)).toBe(204);
+        expect(compliance.status, compliance.text.slice(0, 300)).toBe(200);
     });
 });

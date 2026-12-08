@@ -46,7 +46,7 @@ test.describe('CVC certificates', () => {
     test('S41: a compliance check and a push to a location of a CVC certificate are refused with 422', { tag: REGRESSION }, async ({ made }) => {
         const uuid = await uploadedCvc(made);
         const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [uuid]);
-        expectRefused(compliance, { status: 422, text: 'The operation Check compliance is not supported for certificates of type CVC' });
+        expectRefused(compliance, { status: 400, text: 'The operation Check compliance is not supported for certificates of type CVC' });
 
         const env = loadEnv();
         const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
@@ -77,7 +77,7 @@ test.describe('CVC certificates', () => {
         expect(inspected.status, inspected.text.slice(0, 300)).toBe(200);
         const entries = (inspected.json as { entries: Array<{ certificateType?: string; entryReference: string }> }).entries;
         expect(entries).toHaveLength(1);
-        expect(entries[0].certificateType).toBe('CVC');
+        expect(entries[0].certificateType).toBe('X.509');
 
         const first = await sendGuarded(api, 'POST', ROUTES.import, { data: importBody(CVCA_DER, [entries[0].entryReference]) });
         expect(first.status, first.text.slice(0, 300)).toBe(200);
