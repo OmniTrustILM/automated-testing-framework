@@ -14,8 +14,11 @@ import { ListingRun, RowSet, fetchRows, listingPage, listingTotal } from './list
 const SKEW_MS = 120_000;
 const DAY_MS = 86_400_000;
 
-/** Every oracle of one mapped property field against the live listing, driven by the published conditions; throws on the first violation. */
-export async function runFieldOracles(run: ListingRun, field: FieldMap, live: CatalogueField): Promise<void> {
+/**
+ * Every oracle of one mapped property field against the live listing, driven by the published conditions; throws on the first violation.
+ * `probes` gives the values the value conditions are sent with (default `field`), when `field` is a model whose values differ from the listed ones.
+ */
+export async function runFieldOracles(run: ListingRun, field: FieldMap, live: CatalogueField, probes: Pick<FieldMap, 'get' | 'shape'> = field): Promise<void> {
     const { transport: t, spec, baseline: base, log } = run;
     const adv = new Set(live.conditions);
     const key = spec.rowKey;
@@ -46,7 +49,7 @@ export async function runFieldOracles(run: ListingRun, field: FieldMap, live: Ca
     }
     const notEmpty = async (): Promise<number> => (notEmptyTotal ??= await listingTotal(t, spec, f('NOT_EMPTY')));
 
-    const samples = pickSampleValues(sampleRows, field, 3);
+    const samples = pickSampleValues(sampleRows, probes, 3);
     if (!samples.length) log.note(`${field.id}: no row of the first ${sampleRows.length} carries a value; the value conditions were not exercised`);
 
     if (adv.has('EQUALS') && adv.has('NOT_EQUALS') && field.shape !== 'datetime') {
