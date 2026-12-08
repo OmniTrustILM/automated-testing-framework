@@ -3,13 +3,12 @@
  * WHY: the refactoring to certificate types moved the X.509 code behind a handler; no field may move, no operation may be lost, and both adapters must answer the types call.
  * HOW: issue through an own RA profile of each adapter (EJBCA-NG v2, MS-ADCS-NG v3) with an external CSR and read the API.
  */
-import { test, expect } from '../../../fixtures/regressionFixtures';
+import { expect } from '../../../fixtures/regressionFixtures';
 import { apiJson, getCertificate } from '../../../utils/regression/apiReads';
 import { sendRaw } from '../../../utils/regression/lifecycle/rawAnswers';
 import { opsBase } from '../../../utils/regression/lifecycle/certificateLabels';
-import { issueOwnCertificate } from '../../../utils/regression/ownCertificates';
 import { ISSUE_MS } from '../../../utils/regression/timeouts';
-import { Adapter, connectorOf, ownRaProfileOn } from '../../../utils/epic259Utils';
+import { Adapter, test } from '../../../utils/epic259Utils';
 
 const REGRESSION = ['@epic-259', '@regression'];
 
@@ -26,10 +25,9 @@ const kindOf = (value: unknown): string => (Array.isArray(value) ? 'array' : val
 test.describe('Certificate detail and supported types', () => {
     test.describe.configure({ timeout: ISSUE_MS * 2 });
 
-    test('S4: the detail keeps every existing field at its path and adds displayName and supportedOperations', { tag: REGRESSION }, async ({ api, own }) => {
-        const ra = await ownRaProfileOn(api, own.spec, 'ejbca');
-        test.skip(!ra, 'no connected EJBCA-NG authority with an enabled RA profile');
-        const issued = await own.certificate.issue(ra!, { suffix: 's4', sans: { dns: ['s4.example.test', 'alt.s4.example.test'] } });
+    test('S4: the detail keeps every existing field at its path and adds displayName and supportedOperations', { tag: REGRESSION }, async ({ api, made }) => {
+        const ra = await made.raProfile('ejbca');
+        const issued = await made.issue(ra, { suffix: 's4', sans: { dns: ['s4.example.test', 'alt.s4.example.test'], ip: [] } });
         const detail = await getCertificate(api, issued.uuid);
 
         for (const [field, kind] of Object.entries(BASELINE_FIELDS)) {
@@ -43,21 +41,19 @@ test.describe('Certificate detail and supported types', () => {
         expect(detail.subjectAlternativeNames, 'the SANs of the CSR').toMatchObject({ dNSName: expect.arrayContaining(['s4.example.test', 'alt.s4.example.test']) });
     });
 
-    test('S5: the supported operations of an X.509 certificate are the full set', { tag: REGRESSION }, async ({ api, own }) => {
-        const ra = await ownRaProfileOn(api, own.spec, 'ejbca');
-        test.skip(!ra, 'no connected EJBCA-NG authority with an enabled RA profile');
-        const issued = await own.certificate.issue(ra!, { suffix: 's5' });
+    test('S5: the supported operations of an X.509 certificate are the full set', { tag: REGRESSION }, async ({ api, made }) => {
+        const ra = await made.raProfile('ejbca');
+        const issued = await made.issue(ra, { suffix: 's5', sans: { ip: [] } });
         const detail = await getCertificate(api, issued.uuid);
         expect([...(detail.supportedOperations as string[])].sort()).toEqual([...FULL_OPERATION_SET].sort());
     });
 
     for (const adapter of ['ejbca', 'adcs'] as Adapter[]) {
-        test(`S6: the supported types of an RA profile on ${adapter === 'ejbca' ? 'EJBCA-NG (v2)' : 'MS-ADCS-NG (v3)'} are X.509 only, on both endpoints`, { tag: REGRESSION }, async ({ api, own }) => {
-            const ra = await ownRaProfileOn(api, own.spec, adapter);
-            test.skip(!ra, `no connected ${connectorOf(adapter)} authority with an enabled RA profile`);
+        test(`S6: the supported types of an RA profile on ${adapter === 'ejbca' ? 'EJBCA-NG (v2)' : 'MS-ADCS-NG (v3)'} are X.509 only, on both endpoints`, { tag: REGRESSION }, async ({ api, made }) => {
+            const ra = await made.raProfile(adapter);
             const urls = [
-                `/api/v1/authorities/${ra!.authorityUuid}/raProfiles/${ra!.uuid}/certificateTypes`,
-                `${opsBase(ra!)}/certificateTypes`,
+                `/api/v1/authorities/${ra.authorityUuid}/raProfiles/${ra.uuid}/certificateTypes`,
+                `${opsBase(ra)}/certificateTypes`,
             ];
             for (const url of urls) {
                 const answer = await sendRaw(api, 'GET', url);
@@ -68,10 +64,9 @@ test.describe('Certificate detail and supported types', () => {
     }
 
     for (const adapter of ['ejbca', 'adcs'] as Adapter[]) {
-        test(`S7: issue without certificateType and format on ${adapter === 'ejbca' ? 'EJBCA-NG (v2)' : 'MS-ADCS-NG (v3)'} gives an X.509 certificate with a PKCS#10 request`, { tag: REGRESSION }, async ({ api, own }) => {
-            const ra = await ownRaProfileOn(api, own.spec, adapter);
-            test.skip(!ra, `no connected ${connectorOf(adapter)} authority with an enabled RA profile`);
-            const issued = await own.certificate.issue(ra!, { suffix: `s7-${adapter}`, body: { format: undefined, certificateType: undefined } });
+        test(`S7: issue without certificateType and format on ${adapter === 'ejbca' ? 'EJBCA-NG (v2)' : 'MS-ADCS-NG (v3)'} gives an X.509 certificate with a PKCS#10 request`, { tag: REGRESSION }, async ({ api, made }) => {
+            const ra = await made.raProfile(adapter);
+            const issued = await made.issue(ra, { suffix: `s7-${adapter}`, sans: { ip: [] }, body: { format: undefined, certificateType: undefined } });
             const detail = await apiJson<Record<string, any>>(api, 'GET', `/api/v1/certificates/${issued.uuid}`);
             expect(detail.state).toBe('issued');
             expect(detail.certificateType).toBe('X.509');

@@ -3,12 +3,16 @@
  * WHY: the run's RA profile (`ownRaProfile`) is on whichever CA is healthy first; the scenarios need the EJBCA-NG (v2) and the MS-ADCS-NG (v3) adapter on purpose.
  * HOW: copy an enabled RA profile of a connected authority of that connector into an own one, as the regression fixtures do.
  */
-import type { APIRequestContext } from '@playwright/test';
+import { request as playwrightRequest, type APIRequestContext } from '@playwright/test';
+import { test as regressionTest } from '../fixtures/regressionFixtures';
+import { loadEnv } from './env';
+import { adminApi, send } from './epicOwnership';
+import { issueOwnCertificate, IssuedCertificate } from './regression/ownCertificates';
 import { apiJson } from './regression/apiReads';
 import type { GuardedApi } from './regression/guard/types';
 import type { JsonObject } from './regression/json';
 import { rowsOf } from './regression/json';
-import { createOwnRaProfileLike, OwnRaProfile } from './regression/ownRaProfiles';
+import { createOwnRaProfileLike, OwnRaProfile, RaLike } from './regression/ownRaProfiles';
 import { hasRunFamilyPrefix } from './regression/run/runId';
 import { DEFAULT_EJBCA_CONNECTOR, settings } from './regression/run/settings';
 
@@ -38,3 +42,51 @@ export async function certificatesNamed(api: APIRequestContext, commonName: stri
     });
     return rowsOf(body.certificates);
 }
+
+type IssueOptions = Parameters<typeof issueOwnCertificate>[3];
+
+/** What a test of this Epic creates; removed in reverse order after the test, whatever its result. */
+export interface Made {
+    /** A new own RA profile on the adapter; the test is skipped when the environment has no such authority. */
+    raProfile(adapter: Adapter): Promise<OwnRaProfile>;
+    /** A certificate issued through the RA profile with an external CSR, waited until issued. */
+    issue(ra: RaLike, options?: IssueOptions): Promise<IssuedCertificate>;
+    /** A certificate or RA profile the test created by other means. */
+    track(kind: 'certificate' | 'raProfile', uuid: string, authorityUuid?: string): void;
+}
+
+export const test = regressionTest.extend<{ made: Made }>({
+    made: async ({ api, own }, use, testInfo) => {
+        const certificates: string[] = [];
+        const raProfiles: Array<{ uuid: string; authorityUuid: string }> = [];
+        const made: Made = {
+            async raProfile(adapter) {
+                const ra = await ownRaProfileOn(api, own.spec, adapter);
+                if (!ra) testInfo.skip(true, `no connected ${connectorOf(adapter)} authority with an enabled RA profile`);
+                raProfiles.push({ uuid: ra!.uuid, authorityUuid: ra!.authorityUuid });
+                return ra!;
+            },
+            async issue(ra, options) {
+                const issued = await issueOwnCertificate(api, ra, own.spec, options);
+                certificates.push(issued.uuid);
+                return issued;
+            },
+            track(kind, uuid, authorityUuid) {
+                if (kind === 'certificate') certificates.push(uuid);
+                else raProfiles.push({ uuid, authorityUuid: authorityUuid! });
+            },
+        };
+        try {
+            await use(made);
+        } finally {
+            const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
+            try {
+                const admin = adminApi(grant, loadEnv());
+                for (const uuid of certificates) await send(admin, 'DELETE', `/api/v1/certificates/${uuid}`);
+                for (const ra of raProfiles) await send(admin, 'DELETE', `/api/v1/raProfiles/${ra.uuid}`);
+            } finally {
+                await grant.dispose();
+            }
+        }
+    },
+});
