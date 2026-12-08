@@ -68,7 +68,8 @@ the directory.
 `.github/workflows/throwaway-ilm.yml` brings the environment up, checks the edge, writes the env file and runs the
 timestamping block on it (`czertainly-e2e/tests/timestamping/README.md`):
 
-- by hand (Actions → Throw-away ILM → Run workflow);
+- every night at 01:17 UTC on `main` (see "Nightly" below);
+- by hand (Actions → Throw-away ILM → Run workflow; tick `nightly` to run it the nightly's way);
 - on every pull request that changes `throwaway-ilm/`, the workflow itself, or the timestamping block, its components
   helpers, the tier code and row filters, the run preparation, the kubectl runner or the dev-block runner.
 
@@ -80,8 +81,30 @@ the proof, `00-environment`, `50-time-quality` or `55-connector-outage`.
 
 The pull login comes from the repository secrets `ILM_PRIVATE_PULL_USERNAME` and `ILM_PRIVATE_PULL_PASSWORD`, given to
 the bring-up step only. Pull requests from forks get no secrets, so their run stops at once with "No pull login for the
-private images". A failed run prints pod states and events, never the logs of the private containers. No artifacts
-are uploaded: `OUT` and the test results hold keys and tokens.
+private images". A failed run prints pod states and events, never the logs of the private containers. Only the
+nightly uploads an artifact, encrypted: `OUT` and the test results hold keys and tokens.
+
+### Nightly
+
+The scheduled run (and a manual run with `nightly` ticked) differs in four ways:
+
+- **Operator from one commit.** `operator-at-main.sh` takes the newest commit of operator `main` whose image
+  `develop-<sha>` is published, and the upstream-operators script, the chart and the image all come from it. Pull requests
+  and normal manual runs keep the pinned `OPERATOR_REF`, chart `0.0.0` and `develop-latest`. Platform images are
+  `develop-latest` resolved to digests in both. kind, Traefik and EJBCA are pinned by hand in the scripts.
+- **Quiet public log.** Error texts and captured output can hold replies of private components, and this repository's
+  logs are public. The test output goes to `run.log` and the diagnostics to `diagnostics.txt`, both in the pack; the log
+  shows only each test's title and status (`junit-summary.py`) and the kind-row check.
+- **Encrypted pack.** `nightly-pack.sh` packs `czertainly-e2e/test-results/` (with the TSA queries and replies),
+  `czertainly-e2e/playwright-report/`, `run.log`, `diagnostics.txt`, `versions.txt` (what was installed: operator commit
+  and image, upstream operators, kind, Traefik, every image digest) and `times.log`, never the keys, passwords,
+  kubeconfig or env file in `OUT`. It encrypts the pack with [age](https://age-encryption.org) to the public key in
+  `nightly-recipient.pub` and uploads it as `nightly-<date>` for 2 days, after a failed run too. Parts the run did not
+  leave are named in `MISSING`.
+- **Results go to Testkube.** A report workflow in Testkube takes the pack of the scheduled run on `main` only, decrypts it
+  with the private key, which is not in GitHub, and stores the reports (#172).
+
+To read a pack by hand, with the private key: `age -d -i nightly.key nightly.tar.age | tar -x`.
 
 ## Traps worth knowing
 
