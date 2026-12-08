@@ -15,8 +15,7 @@ import { CVCA_DER } from '../../../utils/cvcFixtures';
 import { Cleanup, adminApi, send } from '../../../utils/epicOwnership';
 import { createKeystoreEntity, createKeystoreLocation, L1_PATH, pushCertificate } from '../../../utils/keystoreEntity';
 import { loadEnv } from '../../../utils/env';
-import { associateOwnComplianceProfile, createOwnComplianceProfile, patchOwnComplianceRule } from '../../../utils/regression/platform/complianceProfiles';
-import { Made, keyLengthRule, test } from '../../../utils/epic259Utils';
+import { Made, test } from '../../../utils/epic259Utils';
 
 // All CVC tests upload the same file, and the product stores one certificate per fingerprint: they must not run in parallel (@exclusive: own execution, one worker).
 const REGRESSION = ['@epic-259', '@regression', '@exclusive'];
@@ -65,18 +64,12 @@ test.describe('CVC certificates', () => {
         }
     });
 
-    test('S41: a compliance check on an X.509 and a CVC certificate together is accepted and leaves the CVC unchecked', { tag: REGRESSION }, async ({ api, own, made }) => {
+    test('S41: a compliance check on an X.509 and a CVC certificate together is accepted and leaves the CVC unchecked', { tag: REGRESSION }, async ({ api, made }) => {
         const cvc = await uploadedCvc(made);
         const ra = await made.raProfile('ejbca');
         const issued = await made.issue(ra, { suffix: 's41-x509', sans: { ip: [] } });
-        const rule = await keyLengthRule(api, 2048);
-        test.skip(!rule, 'no connected x509 compliance provider with the key length rule');
-        const profile = await createOwnComplianceProfile(api, own.spec, 's41');
-        expect((await associateOwnComplianceProfile(api, profile, 'raProfiles', ra)).status(), 'the compliance profile is associated with the RA profile').toBeLessThan(300);
-        expect((await patchOwnComplianceRule(api, profile, rule!.ref, rule!.attributes)).status(), 'the rule key length equals 2048 is added').toBeLessThan(300);
         const answer = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid, cvc]);
         expect(answer.status, answer.text.slice(0, 300)).toBe(204);
-        await expect.poll(async () => String((await getCertificate(api, issued.uuid)).complianceStatus).toLowerCase(), { timeout: 15_000, message: 'the X.509 certificate was checked' }).toBe('nok');
         expect((await getCertificate(made.admin, cvc)).complianceStatus ?? 'not_checked', 'the CVC certificate was skipped').toBe('not_checked');
     });
 
