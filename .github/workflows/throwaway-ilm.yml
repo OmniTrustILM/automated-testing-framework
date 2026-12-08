@@ -7,7 +7,7 @@ name: Throw-away ILM
 # deletes it from the cluster once the images are on the node. No logs of the private containers are printed.
 #
 # Nightly (schedule on main, or by hand with `nightly`): the operator comes from one commit of operator main
-# (operator-at-main.sh); the test output and the diagnostics go to OUT instead of this public log, which shows only each
+# (operator-at-main.sh); the bring-up and test output and the diagnostics go to OUT instead of this public log, which shows only each
 # test's title and status (junit-summary.py); the reports, the run files and versions.txt are packed and encrypted to
 # the public key in throwaway-ilm/nightly-recipient.pub (nightly-pack.sh) and uploaded for 2 days. A report workflow in
 # Testkube takes the pack of the scheduled run only. Other runs upload nothing: OUT and the test results hold keys.
@@ -86,7 +86,10 @@ jobs:
             msg="No pull login for the private images (secrets ILM_PRIVATE_PULL_USERNAME / ILM_PRIVATE_PULL_PASSWORD). Pull requests from forks get no secrets."
             echo "::error::$msg"; echo "$msg" >> "$GITHUB_STEP_SUMMARY"; exit 1
           fi
-          bash throwaway-ilm/up.sh
+          # Nightly: bootstrap and kubectl errors can quote replies of private components; the output goes to the pack.
+          if [ "$NIGHTLY" = true ]; then
+            mkdir -p "$OUT"; echo "bring-up output: up.log in the encrypted pack"; bash throwaway-ilm/up.sh > "$OUT/up.log" 2>&1
+          else bash throwaway-ilm/up.sh; fi
       - name: Edge checks (client certificates, forged headers, unknown CA, kind network)
         run: bash throwaway-ilm/edge/edge-check.sh "$OUT"
       - name: ATF env file, and every key in OUT is mode 600
@@ -128,7 +131,9 @@ jobs:
         run: |
           export KUBECONFIG="$OUT/kubeconfig"
           [ -f "$KUBECONFIG" ] || { echo "no cluster was created"; exit 0; }
-          if [ "$NIGHTLY" = true ]; then mkdir -p "$OUT"; exec > "$OUT/diagnostics.txt" 2>&1; echo "nightly $DAY"; fi
+          if [ "$NIGHTLY" = true ]; then
+            echo "diagnostics: diagnostics.txt in the encrypted pack"; mkdir -p "$OUT"; exec > "$OUT/diagnostics.txt" 2>&1; echo "nightly $DAY"
+          fi
           echo "--- pods, all namespaces"
           kubectl get pods -A -o wide || true
           echo "--- Core pod containers: state, reason, last exit (no logs of the private container)"

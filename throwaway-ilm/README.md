@@ -93,10 +93,11 @@ The scheduled run (and a manual run with `nightly` ticked) differs in four ways:
   and normal manual runs keep the pinned `OPERATOR_REF`, chart `0.0.0` and `develop-latest`. Platform images are
   `develop-latest` resolved to digests in both. kind, Traefik and EJBCA are pinned by hand in the scripts.
 - **Quiet public log.** Error texts and captured output can hold replies of private components, and this repository's
-  logs are public. The test output goes to `run.log` and the diagnostics to `diagnostics.txt`, both in the pack; the log
+  logs are public. The bring-up output goes to `up.log`, the test output to `run.log` and the diagnostics to
+  `diagnostics.txt`, all in the pack; the log
   shows only each test's title and status (`junit-summary.py`) and the kind-row check.
 - **Encrypted pack.** `nightly-pack.sh` packs `czertainly-e2e/test-results/` (with the TSA queries and replies),
-  `czertainly-e2e/playwright-report/`, `run.log`, `diagnostics.txt`, `versions.txt` (what was installed: operator commit
+  `czertainly-e2e/playwright-report/`, `up.log`, `run.log`, `diagnostics.txt`, `versions.txt` (what was installed: operator commit
   and image, upstream operators, kind, Traefik, every image digest) and `times.log`, never the keys, passwords,
   kubeconfig or env file in `OUT`. It encrypts the pack with [age](https://age-encryption.org) to the public key in
   `nightly-recipient.pub` and uploads it as `nightly-<date>` for 2 days, after a failed run too. Parts the run did not
