@@ -1,0 +1,11 @@
+# Who reviews what. The ruleset on main requires an approval from a code owner of every changed path.
+# The last matching line wins, so the default comes first.
+
+# QA owns the framework, the configs, the workflows and the throw-away environment.
+*                                       @OmniTrustILM/qa
+
+# Developers' blocks: the developer who wrote the tests owns them and fixes them; QA co-owns them for the harness.
+/czertainly-e2e/tests/timestamping/     @ivosh @OmniTrustILM/qa
+/czertainly-e2e/utils/timestamping/     @ivosh @OmniTrustILM/qa
+/czertainly-e2e/tests/key-onboarding/   @ivosh @OmniTrustILM/qa
+/czertainly-e2e/utils/keyOnboarding/    @ivosh @OmniTrustILM/qa
