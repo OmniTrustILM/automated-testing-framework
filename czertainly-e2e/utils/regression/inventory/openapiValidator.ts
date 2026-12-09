@@ -38,15 +38,27 @@ export function parseOpenApi(text: string): { doc: OpenApiDocument } | { problem
     return { doc: d as OpenApiDocument };
 }
 
-/** Local `$ref`s whose target is not in the document: components follow paths, so a file cut short keeps the refs and loses their targets. */
+/**
+ * Local `$ref`s whose target is not in the document: components follow paths, so a file cut short keeps the refs and loses their targets.
+ * Each object is walked once (YAML aliases can share or cycle); `example` values are data, not schema, and are not walked.
+ */
 function unresolvedRefs(doc: object): string[] {
     const missing = new Set<string>();
+    const seen = new WeakSet<object>();
+    const resolves = (ref: string): boolean => {
+        try {
+            return lookup(doc, decodeURIComponent(ref.slice(1))) !== undefined;
+        } catch {
+            return false;
+        }
+    };
     const walk = (node: unknown): void => {
+        if (!node || typeof node !== 'object' || seen.has(node)) return;
+        seen.add(node);
         if (Array.isArray(node)) { node.forEach(walk); return; }
-        if (!node || typeof node !== 'object') return;
         for (const [key, value] of Object.entries(node)) {
-            if (key === '$ref' && typeof value === 'string' && value.startsWith('#/') && lookup(doc, value.slice(1)) === undefined) missing.add(value);
-            else walk(value);
+            if (key === '$ref' && typeof value === 'string') { if (value.startsWith('#/') && !resolves(value)) missing.add(value); }
+            else if (key !== 'example') walk(value);
         }
     };
     walk(doc);

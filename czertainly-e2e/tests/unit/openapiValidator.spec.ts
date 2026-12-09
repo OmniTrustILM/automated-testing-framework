@@ -90,6 +90,9 @@ test('parseOpenApi and openapiSource: a named reason for every unusable input, n
     expect(parseOpenApi('{"swagger":"2.0","paths":{"/a":{}}}')).toMatchObject({ problem: expect.stringMatching(/OpenAPI 3/) });
     expect(parseOpenApi('{"openapi":"3.1.0","paths":{}}')).toMatchObject({ problem: expect.stringMatching(/no paths/) });
     const cut = { ...DOC, components: { schemas: { Page: DOC.components!.schemas!.Page } } };
+    expect(parseOpenApi('openapi: 3.1.0\npaths:\n  /a: {}\nx: &x {a: 1, b: *x}\n'), 'a YAML alias that cycles').toMatchObject({ doc: expect.anything() });
+    const spaced = { ...DOC, components: { schemas: { ...DOC.components!.schemas!, 'with space': { type: 'string' } } }, paths: { ...DOC.paths, '/v1/s': { get: { responses: { 200: { content: { 'application/json': { schema: { $ref: '#/components/schemas/with%20space' }, example: { $ref: '#/data' } } } } } } } } };
+    expect('doc' in parseOpenApi(JSON.stringify(spaced)), 'a percent-encoded $ref resolves; a $ref key inside an example is data').toBe(true);
     expect(parseOpenApi(JSON.stringify(cut)), 'a file cut inside its components').toMatchObject({ problem: expect.stringMatching(/1 \$ref target\(s\) missing, e\.g\. #\/components\/schemas\/Thing/) });
     expect('doc' in parseOpenApi(JSON.stringify(DOC))).toBe(true);
     expect(openapiSource({})).toMatchObject({ skip: expect.stringMatching(/REG_OPENAPI_FILE is not set/) });
