@@ -1,11 +1,12 @@
 # Who reviews what. The ruleset on main requires an approval from a code owner of every changed path.
 # The last matching line wins, so the default comes first.
 
-# QA owns the framework, the configs, the workflows and the throw-away environment.
-*                                       @OmniTrustILM/qa
+# QA owns the framework, the configs, the workflows and the throw-away environment. Named by person, not by team, so
+# that only a QA's approval counts; a new QA is added here.
+*                                       @rud3ka
 
 # Developers' blocks: the developer who wrote the tests owns them and fixes them; QA co-owns them for the harness.
-/czertainly-e2e/tests/timestamping/     @ivosh @OmniTrustILM/qa
-/czertainly-e2e/utils/timestamping/     @ivosh @OmniTrustILM/qa
-/czertainly-e2e/tests/key-onboarding/   @ivosh @OmniTrustILM/qa
-/czertainly-e2e/utils/keyOnboarding/    @ivosh @OmniTrustILM/qa
+/czertainly-e2e/tests/timestamping/     @ivosh @rud3ka
+/czertainly-e2e/utils/timestamping/     @ivosh @rud3ka
+/czertainly-e2e/tests/key-onboarding/   @ivosh @rud3ka
+/czertainly-e2e/utils/keyOnboarding/    @ivosh @rud3ka
