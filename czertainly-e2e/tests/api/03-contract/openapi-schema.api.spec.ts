@@ -43,14 +43,23 @@ const response = (path: string, method: 'get' | 'post' = 'get'): SchemaUse => ({
  * Violations that a filed bug of the document explains. They never fail a row on their own: they are recorded as a `known-bug`
  * annotation and collected, and only the rows that carry the bug (`bug` in their meta) assert them, after `test.fail()`.
  */
-const DOCUMENT_BUGS: ReadonlyArray<{ bug: string; is: (x: Violation) => boolean; canShow: (body: unknown) => boolean }> = [
+const DOCUMENT_BUGS: ReadonlyArray<{ bug: string; reason: string; is: (x: Violation) => boolean; canShow: (body: unknown) => boolean }> = [
     // connectorInterface is published as `type: "null"` beside its $ref: an object fails "must be null", a null fails "must be object".
     {
         bug: 'interfaces#1221',
+        reason: 'connectorInterface is published as type "null" beside its $ref',
         is: (x) => /\/connectorInterface$/.test(x.instancePath) && (x.message.startsWith('must be null') || (x.message.startsWith('must be object') && x.value === null)),
         canShow: (body) => /"connectorInterface":(\{|null)/.test(JSON.stringify(body ?? null)),
     },
 ];
+
+/** The known bug of a row: skips the row when no answer holds an object that can show it; returns the `test.fail()` reason. */
+function knownBug(row: string, bug: string, known: readonly string[], bodies: readonly unknown[]): string {
+    const b = DOCUMENT_BUGS.find((x) => x.bug === bug);
+    if (!b) throw new Error(`${row}: ${bug} is not in DOCUMENT_BUGS`);
+    test.skip(!known.length && !bodies.some((body) => b.canShow(body)), `${row}: the tier holds no object that can show ${bug}`);
+    return `${bug}: ${b.reason}; remove the row's bug once it is fixed`;
+}
 
 /**
  * Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming).
@@ -166,10 +175,12 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
         list: { method: 'GET' | 'POST'; url: string; body?: JsonObject; member?: string };
         /** Detail GETs per row: the OpenAPI path template and the concrete URL. */
         details: Array<{ path: string; url: (row: JsonObject) => string | undefined }>;
+        /** A filed bug of the document that the detail shows: asserted after `test.fail()`. */
+        bug?: string;
     }
     const SEARCH = { itemsPerPage: 10, pageNumber: 1, filters: [] };
     const RESOURCES: Resource[] = [
-        { name: 'authority', list: { method: 'GET', url: '/api/v1/authorities' }, details: [{ path: '/v1/authorities/{uuid}', url: (r) => `/api/v1/authorities/${r.uuid}` }] },
+        { name: 'authority', list: { method: 'GET', url: '/api/v1/authorities' }, details: [{ path: '/v1/authorities/{uuid}', url: (r) => `/api/v1/authorities/${r.uuid}` }], bug: 'interfaces#1221' },
         {
             name: 'raProfile',
             list: { method: 'GET', url: '/api/v1/raProfiles' },
@@ -199,7 +210,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
     for (const r of RESOURCES) {
         test(`the existing ${r.name} detail conforms to the OpenAPI document`,
             testMeta({
-                id: 'API-GEN-24', row: r.name, prio: 'P1', issue: ISSUES, needs: 'openapi-document',
+                id: 'API-GEN-24', row: r.name, prio: 'P1', issue: ISSUES, needs: 'openapi-document', ...(r.bug ? { bug: r.bug } : {}),
                 rule: ['ilm#428: the OpenAPI document is the oracle of the detail shape; read-only on existing objects', 'a SECRET attribute is serialised without data (ResponseAttributeSerializer)', 'the detail of up to 3 existing objects', ...(r.name === 'credential' ? ['the secret attribute is masked: no data'] : [])],
             }),
             async ({ api }, testInfo) => {
@@ -215,12 +226,15 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                 const existing = list.rows!.filter((row) => !hasRunFamilyPrefix(String(row.name ?? row.commonName ?? ''))).slice(0, 3);
                 test.skip(!existing.length, `the tier holds no existing ${r.name} object to read`);
                 const problems: string[] = [];
+                const known: string[] = [];
+                const bodies: unknown[] = [];
                 for (const [i, row] of existing.entries()) {
                     for (const d of documented) {
                         const url = d.url(row);
                         if (!url) continue;
                         const p = await send(api, 'GET', url);
-                        problems.push(conformity(v, testInfo, `${r.name} #${i + 1} ${d.path}`, p, response(d.path)));
+                        problems.push(conformity(v, testInfo, `${r.name} #${i + 1} ${d.path}`, p, response(d.path), r.bug ? known : undefined));
+                        bodies.push(p.json);
                         if (r.name === 'credential' && p.status === 200) {
                             // The secret masking: a SECRET attribute carries no `data` in any content item.
                             const attributes = ((p.json as JsonObject).attributes ?? []) as JsonObject[];
@@ -229,6 +243,10 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                     }
                 }
                 expect(problems.filter(Boolean).join('\n'), `${r.name} details that break the published schema`).toBe('');
+                if (r.bug) {
+                    test.fail(true, knownBug(r.name, r.bug, known, bodies));
+                    expect(known, `${r.name} violations of ${r.bug}`).toEqual([]);
+                }
             });
     }
 
@@ -319,9 +337,7 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
                 if (e.method === 'POST' && p.status === 200) expect(readJsonOk<JsonObject>(p, e.name).itemsPerPage, 'the requested page size is echoed').toBe(10);
                 expect([problem, ...paging].filter(Boolean).join('\n'), `${e.name} breaks the published schema or the page invariants`).toBe('');
                 if (e.bug) {
-                    const bug = DOCUMENT_BUGS.find((b) => b.bug === e.bug)!;
-                    test.skip(!known.length && !bug.canShow(p.json), `${e.name}: the tier holds no object that can show ${e.bug}`);
-                    test.fail(true, `${e.bug}: connectorInterface is published as type "null" beside its $ref; remove the row's bug once it is fixed`);
+                    test.fail(true, knownBug(e.name, e.bug, known, [p.json]));
                     expect(known, `${e.name} violations of ${e.bug}`).toEqual([]);
                 }
             });
