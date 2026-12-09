@@ -1,12 +1,13 @@
 /**
  * openapiValidator — validates API responses against the OpenAPI document of the build under test (JSON Schema 2020-12 via Ajv), reports
- * undeclared members and checks paging fields; the document is the file
- * named by `REG_OPENAPI_FILE`, without it a named skip reason, never a pass.
+ * undeclared members and checks paging fields; the document is the JSON or YAML file named by `REG_OPENAPI_FILE`,
+ * without it a named skip reason, never a pass.
  */
 import Ajv2020 from 'ajv/dist/2020';
 import type { ValidateFunction } from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 import * as fs from 'fs';
+import { CORE_SCHEMA, load as loadYaml } from 'js-yaml';
 import { settings } from '../run/settings';
 import { isJsonObject, rowsOf } from '../json';
 import type { JsonObject } from '../json';
@@ -22,19 +23,73 @@ export function parseOpenApi(text: string): { doc: OpenApiDocument } | { problem
     try {
         doc = JSON.parse(text);
     } catch {
-        return { problem: 'the file is not JSON (a YAML document must be converted; use the published *.json)' };
+        try {
+            // CORE_SCHEMA: YAML timestamps stay strings, as in the JSON form of the document
+            doc = loadYaml(text, { schema: CORE_SCHEMA });
+        } catch {
+            return { problem: 'the file is neither JSON nor YAML' };
+        }
     }
     const d = doc as Partial<OpenApiDocument> | null;
     if (!d || typeof d !== 'object' || typeof d.openapi !== 'string' || !/^3\./.test(d.openapi)) return { problem: 'the file is not an OpenAPI 3 document (no `openapi: 3.x`)' };
     if (!d.paths || typeof d.paths !== 'object' || !Object.keys(d.paths).length) return { problem: 'the document has no paths' };
+    const missing = unresolvedRefs(d);
+    if (missing.length) return { problem: `${missing.length} $ref target(s) missing, e.g. ${missing[0]} (a truncated file?)` };
     return { doc: d as OpenApiDocument };
+}
+
+/** Members whose keys are names (a path, a status code, a property, a component), never keywords such as `$ref` or `example`. */
+const NAME_MAPS = new Set([
+    'paths', 'webhooks', 'schemas', 'responses', 'parameters', 'examples', 'requestBodies', 'headers', 'securitySchemes',
+    'callbacks', 'pathItems', 'properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'content', 'encoding', 'variables',
+]);
+/** Members that hold literal data (a `$ref` key in them is data); `examples` holds data in a schema (an array), Example Objects elsewhere (a map). */
+const DATA_MEMBERS = new Set(['example', 'default', 'const', 'enum', 'value']);
+
+/**
+ * Local `$ref`s whose target is missing or null: components follow paths, so a file cut short keeps the refs and loses their targets
+ * (a cut right after `Name:` leaves a null). Each object is walked once (YAML aliases can share or cycle).
+ */
+function unresolvedRefs(doc: object): string[] {
+    const missing = new Set<string>();
+    const seen = new WeakSet<object>();
+    const resolves = (ref: string): boolean => {
+        try {
+            const target = lookup(doc, decodeURIComponent(ref.slice(1)));
+            return target !== undefined && target !== null;
+        } catch {
+            return false;
+        }
+    };
+    const walk = (node: unknown, names: boolean): void => {
+        if (!node || typeof node !== 'object' || seen.has(node)) return;
+        seen.add(node);
+        if (Array.isArray(node)) { node.forEach((item) => walk(item, false)); return; }
+        for (const [key, value] of Object.entries(node)) {
+            if (names) walk(value, false);
+            else if (key === '$ref') { if (typeof value === 'string' && value.startsWith('#/') && !resolves(value)) missing.add(value); }
+            else if (key === 'examples') { if (!Array.isArray(value)) walk(value, true); }
+            else if (key === 'links') checkLinks(value);
+            else if (!DATA_MEMBERS.has(key)) walk(value, NAME_MAPS.has(key));
+        }
+    };
+    /** A Link Object holds runtime expressions and literal values (parameters, requestBody): only a link that is itself a `$ref` is checked. */
+    const checkLinks = (links: unknown): void => {
+        if (!links || typeof links !== 'object') return;
+        for (const link of Object.values(links)) {
+            const ref = link && typeof link === 'object' ? (link as JsonObject).$ref : undefined;
+            if (typeof ref === 'string' && ref.startsWith('#/') && !resolves(ref)) missing.add(ref);
+        }
+    };
+    walk(doc, false);
+    return [...missing];
 }
 
 let cached: { file: string; mtimeMs: number; doc: OpenApiDocument } | undefined;
 
 export function openapiSource(env: NodeJS.ProcessEnv = process.env): { doc: OpenApiDocument } | { skip: string } {
     const file = settings(env).openapiFile;
-    if (!file) return { skip: 'REG_OPENAPI_FILE is not set: the core does not serve its OpenAPI document; point it at the published doc-openapi-ilm-core.json of the build under test (deploy / data gap, never a pass)' };
+    if (!file) return { skip: 'REG_OPENAPI_FILE is not set: the core does not serve its OpenAPI document; point it at the published doc-openapi-ilm-core.yaml of the build under test (deploy / data gap, never a pass)' };
     let stat: fs.Stats;
     try {
         stat = fs.statSync(file);
