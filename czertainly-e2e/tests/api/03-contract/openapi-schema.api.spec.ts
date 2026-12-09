@@ -27,13 +27,13 @@ const DAY_MS = 24 * 3600 * 1000;
 
 /**
  * The validator of the run's OpenAPI document; every test declares the `openapi-document` need, which skips when there is none.
- * The overlapping attribute unions are validated as `anyOf` (OVERLAPPING_UNIONS); the test records which.
+ * Overlapping unions are read as DOCUMENT_UNIONS says; the test records the ones whose content type it cannot check.
  */
 function loadedDocument(testInfo: TestInfo): OpenApiValidator {
     const src = openapiSource();
     if ('skip' in src) throw new Error(src.skip);
     const v = new OpenApiValidator(src.doc);
-    if (v.relaxed.length) testInfo.annotations.push({ type: 'document-limitation', description: `validated as anyOf, the oneOf branches overlap (interface-documentation#245): ${v.relaxed.join(', ')}` });
+    if (v.untyped.length) testInfo.annotations.push({ type: 'document-limitation', description: `the type of the content is not checked, the document cannot tell it (interface-documentation#245): ${v.untyped.join(', ')}` });
     return v;
 }
 
@@ -43,9 +43,9 @@ const response = (path: string, method: 'get' | 'post' = 'get'): SchemaUse => ({
  * Violations that a filed bug of the document explains. They never fail a row on their own: they are recorded as a `known-bug`
  * annotation and collected, and only the rows that carry the bug (`bug` in their meta) assert them, after `test.fail()`.
  */
-const DOCUMENT_BUGS: ReadonlyArray<{ bug: string; is: (x: Violation) => boolean }> = [
+const DOCUMENT_BUGS: ReadonlyArray<{ bug: string; is: (x: Violation) => boolean; canShow: (body: unknown) => boolean }> = [
     // connectorInterface is published as `type: "null"` beside its $ref, so the object core sends fails "must be null".
-    { bug: 'interfaces#1221', is: (x) => /\/connectorInterface$/.test(x.instancePath) && x.message.startsWith('must be null') },
+    { bug: 'interfaces#1221', is: (x) => /\/connectorInterface$/.test(x.instancePath) && x.message.startsWith('must be null'), canShow: (body) => JSON.stringify(body ?? null).includes('"connectorInterface":{') },
 ];
 
 /**
@@ -314,7 +314,8 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
                 if (e.method === 'POST' && p.status === 200) expect(readJsonOk<JsonObject>(p, e.name).itemsPerPage, 'the requested page size is echoed').toBe(10);
                 expect([problem, ...paging].filter(Boolean).join('\n'), `${e.name} breaks the published schema or the page invariants`).toBe('');
                 if (e.bug) {
-                    if (!known.length) testInfo.annotations.push({ type: 'note', description: `${e.name} shows no ${e.bug} violation: the bug is fixed, or the tier holds no object that shows it; check ${e.bug} before removing the marker` });
+                    const bug = DOCUMENT_BUGS.find((b) => b.bug === e.bug)!;
+                    test.skip(!known.length && !bug.canShow(p.json), `${e.name}: the tier holds no object that can show ${e.bug}`);
                     test.fail(true, `${e.bug}: connectorInterface is published as type "null" beside its $ref; remove the row's bug once it is fixed`);
                     expect(known, `${e.name} violations of ${e.bug}`).toEqual([]);
                 }

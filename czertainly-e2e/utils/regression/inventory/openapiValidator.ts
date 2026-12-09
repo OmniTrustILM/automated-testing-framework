@@ -141,51 +141,62 @@ const short = (v: unknown): unknown => {
 };
 
 /**
- * Unions without a discriminator whose `oneOf` branches overlap, so no response satisfies them as written: V2 attribute content carries
- * no discriminator on the wire and `ObjectAttributeContentV2.data` takes any value. The maintainers keep that shape until V2 sunsets
- * (interface-documentation#245, its redocly.yaml). These are validated as `anyOf`, and the test reports that it did.
+ * How the validator reads the unions of the published document whose `oneOf` branches overlap, so a plain `oneOf` matches several:
+ * - a union with a `discriminator.mapping` selects its branch by the mapping (its branches do not pin the property themselves);
+ * - `marked`: a V2|V3 pair without a discriminator selects V3 when the property only V3 requires is present, V2 when it is absent;
+ * - `untyped`: V2 attribute content, which carries no discriminator on the wire and whose `ObjectAttributeContentV2.data` takes any value,
+ *   is read as `anyOf`, so the type of V2 content is not checked. The maintainers keep that shape until V2 sunsets
+ *   (interface-documentation#245, its redocly.yaml); the test reports it.
  */
-export const OVERLAPPING_UNIONS: readonly string[] = ['BaseAttributeContentDtoV2', 'BaseAttributeDto', 'DataAttribute', 'MetadataAttribute', 'CustomAttribute', 'AttributeContent'];
+export interface UnionReading {
+    marked: Readonly<Record<string, { property: string; branch: string }>>;
+    untyped: readonly string[];
+}
 
-/**
- * The document as the validator reads it: a component union with a `discriminator.mapping` selects its branch by the mapping (each branch
- * gets the discriminator values that map to it), because its branches do not pin the property themselves and a plain `oneOf` would match
- * several of them; the named overlapping unions without one become `anyOf`. `relaxed` names the latter.
- */
-export function readableUnions(doc: OpenApiDocument, overlapping: readonly string[] = OVERLAPPING_UNIONS): { doc: OpenApiDocument; relaxed: string[] } {
+export const DOCUMENT_UNIONS: UnionReading = {
+    marked: { AttributeContent: { property: 'contentType', branch: 'BaseAttributeContentDtoV3' } },
+    untyped: ['BaseAttributeContentDtoV2'],
+};
+
+function readableUnions(doc: OpenApiDocument, reading: UnionReading): { doc: OpenApiDocument; untyped: string[] } {
     const schemas = doc.components?.schemas;
-    if (!schemas) return { doc, relaxed: [] };
+    if (!schemas) return { doc, untyped: [] };
     const copy: Record<string, JsonObject> = { ...schemas };
-    const relaxed: string[] = [];
+    const untyped: string[] = [];
+    const refName = (b: JsonObject): string | undefined => (typeof b.$ref === 'string' ? b.$ref.split('/').pop() : undefined);
     for (const [name, schema] of Object.entries(schemas)) {
         const branches = schema.oneOf as JsonObject[] | undefined;
         if (!Array.isArray(branches)) continue;
         const discriminator = schema.discriminator as { propertyName?: string; mapping?: Record<string, string> } | undefined;
+        const marked = reading.marked[name];
         if (discriminator?.propertyName && discriminator.mapping && Object.keys(discriminator.mapping).length) {
             const { propertyName, mapping } = discriminator;
+            // A branch the mapping does not name stays as it is (an implicit mapping by name is not read).
             const pinned = branches.map((b) => {
                 const values = Object.keys(mapping).filter((v) => mapping[v] === b.$ref);
                 return values.length ? { allOf: [b, { required: [propertyName], properties: { [propertyName]: { enum: values } } }] } : b;
             });
             copy[name] = { ...schema, oneOf: pinned };
-        } else if (overlapping.includes(name)) {
+        } else if (marked) {
+            copy[name] = { ...schema, oneOf: branches.map((b) => ({ allOf: [b, refName(b) === marked.branch ? { required: [marked.property] } : { not: { required: [marked.property] } }] })) };
+        } else if (reading.untyped.includes(name)) {
             const { oneOf, ...rest } = schema;
             copy[name] = { ...rest, anyOf: oneOf };
-            relaxed.push(name);
+            untyped.push(name);
         }
     }
-    return { doc: { ...doc, components: { ...doc.components, schemas: copy } }, relaxed };
+    return { doc: { ...doc, components: { ...doc.components, schemas: copy } }, untyped };
 }
 
 export class OpenApiValidator {
     private readonly ajv = newAjv();
     private readonly compiled = new Map<string, ValidateFunction>();
     readonly doc: OpenApiDocument;
-    /** Component schemas validated as `anyOf` (see OVERLAPPING_UNIONS). */
-    readonly relaxed: readonly string[];
+    /** Unions read as `anyOf`, whose content type is not checked (DOCUMENT_UNIONS.untyped). */
+    readonly untyped: readonly string[];
 
-    constructor(doc: OpenApiDocument, overlapping: readonly string[] = OVERLAPPING_UNIONS) {
-        ({ doc: this.doc, relaxed: this.relaxed } = readableUnions(doc, overlapping));
+    constructor(doc: OpenApiDocument, reading: UnionReading = DOCUMENT_UNIONS) {
+        ({ doc: this.doc, untyped: this.untyped } = readableUnions(doc, reading));
     }
 
     has(use: SchemaUse): boolean {
