@@ -132,6 +132,10 @@ definition is in the team's private repository; it names no secret here.
 5. `verdict.py` makes the execution green only for state `ok`, a readable JUnit with no failure, every kind row run
    (`kind-rows-ran.py`) and the nightly's GitHub run ended in success. The card uses the same rule (`results.green`).
 
+The age key secret holds only the `AGE-SECRET-KEY-…` line of the key file, with no space around it. A secret field
+that joins lines turns the whole file (comment lines plus key) into one line, and age finds no key in it: the report
+says `bad-pack` although the pack is fine. Seen on the first live run; the key line alone works.
+
 The JUnit reaches Test Insights from the stored artifacts; Test Insights groups by UTC day, so the nightly starts after
 00:00 UTC and the report runs the same UTC day. The tests (`test_*.py`, a fake GitHub API and a real age key) run in
 "Script verdicts": `REQUIRE_AGE=1 python3 -I -m unittest discover -s throwaway-ilm/report -t throwaway-ilm/report`.
