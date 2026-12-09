@@ -85,7 +85,8 @@ test('extraMembers reports members the schema does not declare (nested and in ar
 });
 
 test('parseOpenApi and openapiSource: a named reason for every unusable input, never a throw', () => {
-    expect(parseOpenApi('not json')).toMatchObject({ problem: expect.stringMatching(/not JSON/) });
+    expect(parseOpenApi('not json')).toMatchObject({ problem: expect.stringMatching(/not an OpenAPI 3 document/) });
+    expect(parseOpenApi('openapi: [3.1')).toMatchObject({ problem: expect.stringMatching(/neither JSON nor YAML/) });
     expect(parseOpenApi('{"swagger":"2.0","paths":{"/a":{}}}')).toMatchObject({ problem: expect.stringMatching(/OpenAPI 3/) });
     expect(parseOpenApi('{"openapi":"3.1.0","paths":{}}')).toMatchObject({ problem: expect.stringMatching(/no paths/) });
     expect('doc' in parseOpenApi(JSON.stringify(DOC))).toBe(true);
@@ -102,7 +103,28 @@ test('openapiSource reads the file named by REG_OPENAPI_FILE and caches it per m
     const second = openapiSource({ REG_OPENAPI_FILE: file });
     expect('doc' in first && 'doc' in second && first.doc === second.doc, 'the parsed document is cached per file and mtime').toBe(true);
     fs.writeFileSync(file, 'garbage');
-    expect(openapiSource({ REG_OPENAPI_FILE: file })).toMatchObject({ skip: expect.stringMatching(/not JSON/) });
+    expect(openapiSource({ REG_OPENAPI_FILE: file })).toMatchObject({ skip: expect.stringMatching(/not an OpenAPI 3 document/) });
+});
+
+test('parseOpenApi reads the YAML form of the document like the JSON one, with timestamps kept as strings', () => {
+    const yaml = [
+        'openapi: 3.1.0',
+        'paths:',
+        '  /v1/page:',
+        '    get:',
+        '      responses:',
+        "        '200':",
+        '          description: ok',
+        'components:',
+        '  schemas:',
+        '    Stamp:',
+        '      type: string',
+        '      format: date-time',
+        '      example: 2026-01-02T03:04:05Z',
+    ].join('\n');
+    const parsed = parseOpenApi(yaml);
+    expect('doc' in parsed && Object.keys(parsed.doc.paths)).toEqual(['/v1/page']);
+    expect('doc' in parsed && parsed.doc.components?.schemas?.Stamp.example, 'a YAML timestamp is not turned into a Date').toBe('2026-01-02T03:04:05Z');
 });
 
 test('pageProblems: totalPages = ceil(totalItems / itemsPerPage), rows <= itemsPerPage, integers; a non-page is no problem', () => {

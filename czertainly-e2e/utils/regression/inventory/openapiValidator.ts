@@ -1,12 +1,13 @@
 /**
  * openapiValidator — validates API responses against the OpenAPI document of the build under test (JSON Schema 2020-12 via Ajv), reports
- * undeclared members and checks paging fields; the document is the file
+ * undeclared members and checks paging fields; the document is the file (JSON or YAML)
  * named by `REG_OPENAPI_FILE`, without it a named skip reason, never a pass.
  */
 import Ajv2020 from 'ajv/dist/2020';
 import type { ValidateFunction } from 'ajv/dist/2020';
 import addFormats from 'ajv-formats';
 import * as fs from 'fs';
+import { CORE_SCHEMA, load as loadYaml } from 'js-yaml';
 import { settings } from '../run/settings';
 import { isJsonObject, rowsOf } from '../json';
 import type { JsonObject } from '../json';
@@ -22,7 +23,12 @@ export function parseOpenApi(text: string): { doc: OpenApiDocument } | { problem
     try {
         doc = JSON.parse(text);
     } catch {
-        return { problem: 'the file is not JSON (a YAML document must be converted; use the published *.json)' };
+        try {
+            // CORE_SCHEMA: YAML timestamps stay strings, as in the JSON form of the document
+            doc = loadYaml(text, { schema: CORE_SCHEMA });
+        } catch {
+            return { problem: 'the file is neither JSON nor YAML' };
+        }
     }
     const d = doc as Partial<OpenApiDocument> | null;
     if (!d || typeof d !== 'object' || typeof d.openapi !== 'string' || !/^3\./.test(d.openapi)) return { problem: 'the file is not an OpenAPI 3 document (no `openapi: 3.x`)' };
@@ -34,7 +40,7 @@ let cached: { file: string; mtimeMs: number; doc: OpenApiDocument } | undefined;
 
 export function openapiSource(env: NodeJS.ProcessEnv = process.env): { doc: OpenApiDocument } | { skip: string } {
     const file = settings(env).openapiFile;
-    if (!file) return { skip: 'REG_OPENAPI_FILE is not set: the core does not serve its OpenAPI document; point it at the published doc-openapi-ilm-core.json of the build under test (deploy / data gap, never a pass)' };
+    if (!file) return { skip: 'REG_OPENAPI_FILE is not set: the core does not serve its OpenAPI document; point it at the published doc-openapi-ilm-core.yaml of the build under test (deploy / data gap, never a pass)' };
     let stat: fs.Stats;
     try {
         stat = fs.statSync(file);

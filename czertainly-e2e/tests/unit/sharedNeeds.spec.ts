@@ -172,7 +172,7 @@ test('openapi-document is met by a readable OpenAPI 3 file, unmet for no file or
     fs.writeFileSync(file, JSON.stringify({ openapi: '3.0.1', paths: { '/v1/x': {} } }));
     expect(await need('openapi-document')).toBeUndefined();
     fs.writeFileSync(file, '{ not json');
-    expect(await need('openapi-document'), 'a file that is no OpenAPI document').toMatch(/^REG_OPENAPI_FILE: the file is not JSON/);
+    expect(await need('openapi-document'), 'a file that is no OpenAPI document').toMatch(/^REG_OPENAPI_FILE: the file is neither JSON nor YAML/);
     // The path exists (stat works) but cannot be read as a file: not "not set up", an error of the run.
     process.env.REG_OPENAPI_FILE = testInfo.outputPath('');
     await expect(need('openapi-document')).rejects.toThrow(/EISDIR/);
