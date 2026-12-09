@@ -173,6 +173,7 @@ test('union reading: a discriminated union selects its branch by the mapping; a 
     const schemas = {
         ...DOC.components!.schemas!, Text: text, Any: any,
         Tagged: { oneOf: branches, discriminator: { propertyName: 'kind', mapping: { text: '#/components/schemas/Text', any: '#/components/schemas/Any' } } },
+        Short: { oneOf: branches, discriminator: { propertyName: 'kind', mapping: { text: 'Text', any: 'Any' } } },
         Marked: { oneOf: branches },
         Bare: { oneOf: branches },
         Other: { oneOf: branches },
@@ -186,6 +187,8 @@ test('union reading: a discriminated union selects its branch by the mapping; a 
     expect(strict.validate(c('Tagged'), { kind: 'any', data: 5 }), 'the mapping picks Any').toEqual([]);
     expect(strict.validate(c('Tagged'), { kind: 'text', data: 5 }).length, 'Text is checked, not Any: a number fails').toBeGreaterThan(0);
     expect(strict.validate(c('Tagged'), { data: 'x' }).length, 'no discriminator value, no branch').toBeGreaterThan(0);
+    expect(strict.validate(c('Short'), { kind: 'text', data: 'x' }), 'a mapping by bare schema name picks Text too').toEqual([]);
+    expect(strict.validate(c('Short'), { kind: 'text', data: 5 }).length, 'and checks it').toBeGreaterThan(0);
     const v = new OpenApiValidator(doc, { marked: { Marked: { property: 'kind', branch: 'Text' } }, untyped: ['Bare', 'Missing', 'Tagged'] });
     expect(v.untyped, 'only named unions without a discriminator, as anyOf').toEqual(['Bare']);
     expect(v.validate(c('Marked'), { kind: 'text', data: 'x' }), 'the marker picks Text').toEqual([]);

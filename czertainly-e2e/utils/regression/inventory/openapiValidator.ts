@@ -171,9 +171,10 @@ function readableUnions(doc: OpenApiDocument, reading: UnionReading): { doc: Ope
         const marked = reading.marked[name];
         if (discriminator?.propertyName && discriminator.mapping && Object.keys(discriminator.mapping).length) {
             const { propertyName, mapping } = discriminator;
-            // A branch the mapping does not name stays as it is (an implicit mapping by name is not read).
+            // A mapping value is a $ref or a bare schema name. A branch the mapping does not name stays as it is.
+            const target = (m: string): string => (m.includes('/') ? m : `#/components/schemas/${m}`);
             const pinned = branches.map((b) => {
-                const values = Object.keys(mapping).filter((v) => mapping[v] === b.$ref);
+                const values = Object.keys(mapping).filter((v) => target(mapping[v]) === b.$ref);
                 return values.length ? { allOf: [b, { required: [propertyName], properties: { [propertyName]: { enum: values } } }] } : b;
             });
             copy[name] = { ...schema, oneOf: pinned };

@@ -44,20 +44,25 @@ const response = (path: string, method: 'get' | 'post' = 'get'): SchemaUse => ({
  * annotation and collected, and only the rows that carry the bug (`bug` in their meta) assert them, after `test.fail()`.
  */
 const DOCUMENT_BUGS: ReadonlyArray<{ bug: string; is: (x: Violation) => boolean; canShow: (body: unknown) => boolean }> = [
-    // connectorInterface is published as `type: "null"` beside its $ref, so the object core sends fails "must be null".
-    { bug: 'interfaces#1221', is: (x) => /\/connectorInterface$/.test(x.instancePath) && x.message.startsWith('must be null'), canShow: (body) => JSON.stringify(body ?? null).includes('"connectorInterface":{') },
+    // connectorInterface is published as `type: "null"` beside its $ref: an object fails "must be null", a null fails "must be object".
+    {
+        bug: 'interfaces#1221',
+        is: (x) => /\/connectorInterface$/.test(x.instancePath) && (x.message.startsWith('must be null') || (x.message.startsWith('must be object') && x.value === null)),
+        canShow: (body) => /"connectorInterface":(\{|null)/.test(JSON.stringify(body ?? null)),
+    },
 ];
 
 /**
  * Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming).
- * Violations of DOCUMENT_BUGS are left out of the text and pushed to `known` as `<bug> <label> <path>`.
+ * Only a row that carries a bug passes `known`: its violations of DOCUMENT_BUGS are left out of the text and pushed to `known`
+ * as `<bug> <label> <path>`. Without `known` every violation fails the row.
  */
-function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, known: string[] = []): string {
+function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, known?: string[]): string {
     if (p.status !== 200) return `${label}: answered ${p.status} ${p.text.slice(0, 160)}`;
     const all = v.validate(use, p.json);
     const violations = all.filter((x) => {
         const bug = DOCUMENT_BUGS.find((b) => b.is(x));
-        if (!bug) return true;
+        if (!bug || !known) return true;
         known.push(`${bug.bug} ${label} ${x.instancePath}`);
         testInfo.annotations.push({ type: 'known-bug', description: `${bug.bug}: ${label} ${x.instancePath} ${x.message}` });
         return false;
@@ -309,7 +314,7 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
                 const p = e.method === 'POST' ? await send(api, 'POST', e.url, { data: SEARCH_BODY }) : e.params ? await send(api, 'GET', e.url, { params: e.params }) : await readAnswer(api, e.url);
                 test.skip(p.status === 404, `${e.url} answers 404 on this build: not served here`);
                 const known: string[] = [];
-                const problem = conformity(v, testInfo, e.name, p, use, known);
+                const problem = conformity(v, testInfo, e.name, p, use, e.bug ? known : undefined);
                 const paging = p.status === 200 ? pageProblems(p.json).map((x) => `${e.name}: ${x}`) : [];
                 if (e.method === 'POST' && p.status === 200) expect(readJsonOk<JsonObject>(p, e.name).itemsPerPage, 'the requested page size is echoed').toBe(10);
                 expect([problem, ...paging].filter(Boolean).join('\n'), `${e.name} breaks the published schema or the page invariants`).toBe('');
