@@ -91,8 +91,15 @@ test('parseOpenApi and openapiSource: a named reason for every unusable input, n
     expect(parseOpenApi('{"openapi":"3.1.0","paths":{}}')).toMatchObject({ problem: expect.stringMatching(/no paths/) });
     const cut = { ...DOC, components: { schemas: { Page: DOC.components!.schemas!.Page } } };
     expect(parseOpenApi('openapi: 3.1.0\npaths:\n  /a: {}\nx: &x {a: 1, b: *x}\n'), 'a YAML alias that cycles').toMatchObject({ doc: expect.anything() });
-    const spaced = { ...DOC, components: { schemas: { ...DOC.components!.schemas!, 'with space': { type: 'string' } } }, paths: { ...DOC.paths, '/v1/s': { get: { responses: { 200: { content: { 'application/json': { schema: { $ref: '#/components/schemas/with%20space' }, example: { $ref: '#/data' } } } } } } } } };
-    expect('doc' in parseOpenApi(JSON.stringify(spaced)), 'a percent-encoded $ref resolves; a $ref key inside an example is data').toBe(true);
+    const schemas = DOC.components!.schemas!;
+    const withSchemas = (extra: object, media: object = {}) => JSON.stringify({ ...DOC, components: { schemas: { ...schemas, ...extra } }, paths: { ...DOC.paths, '/v1/s': { get: { responses: { 200: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Thing' }, ...media } } } } } } } });
+    const data = { example: { $ref: '#/data/1' }, examples: { one: { value: { $ref: '#/data/2' } } }, schema: { $ref: '#/components/schemas/with%20space' } };
+    expect('doc' in parseOpenApi(withSchemas({ 'with space': { type: 'string', default: { $ref: '#/data/3' }, enum: [{ $ref: '#/data/4' }], examples: [{ $ref: '#/data/5' }] } }, data)),
+        'a percent-encoded $ref resolves; a $ref key in example, examples, default or enum is data').toBe(true);
+    expect(parseOpenApi(withSchemas({ Holder: { type: 'object', properties: { example: { $ref: '#/components/schemas/Missing' } } } })), 'a property named example is a schema')
+        .toMatchObject({ problem: expect.stringMatching(/#\/components\/schemas\/Missing/) });
+    expect(parseOpenApi(withSchemas({ Thing: null })), 'a file cut right after a component name leaves a null target').toMatchObject({ problem: expect.stringMatching(/#\/components\/schemas\/Thing/) });
+    expect('doc' in parseOpenApi(withSchemas({ Any: true, Holder: { properties: { a: { $ref: '#/components/schemas/Any' } } } })), 'a boolean schema is a target').toBe(true);
     expect(parseOpenApi(JSON.stringify(cut)), 'a file cut inside its components').toMatchObject({ problem: expect.stringMatching(/1 \$ref target\(s\) missing, e\.g\. #\/components\/schemas\/Thing/) });
     expect('doc' in parseOpenApi(JSON.stringify(DOC))).toBe(true);
     expect(openapiSource({})).toMatchObject({ skip: expect.stringMatching(/REG_OPENAPI_FILE is not set/) });

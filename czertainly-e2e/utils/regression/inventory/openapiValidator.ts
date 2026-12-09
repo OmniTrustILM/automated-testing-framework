@@ -38,30 +38,41 @@ export function parseOpenApi(text: string): { doc: OpenApiDocument } | { problem
     return { doc: d as OpenApiDocument };
 }
 
+/** Members whose keys are names (a path, a status code, a property, a component), never keywords such as `$ref` or `example`. */
+const NAME_MAPS = new Set([
+    'paths', 'webhooks', 'schemas', 'responses', 'parameters', 'examples', 'requestBodies', 'headers', 'securitySchemes', 'links',
+    'callbacks', 'pathItems', 'properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'content', 'encoding', 'variables',
+]);
+/** Members that hold literal data (a `$ref` key in them is data); `examples` holds data in a schema (an array), Example Objects elsewhere (a map). */
+const DATA_MEMBERS = new Set(['example', 'default', 'const', 'enum', 'value']);
+
 /**
- * Local `$ref`s whose target is not in the document: components follow paths, so a file cut short keeps the refs and loses their targets.
- * Each object is walked once (YAML aliases can share or cycle); `example` values are data, not schema, and are not walked.
+ * Local `$ref`s whose target is missing or null: components follow paths, so a file cut short keeps the refs and loses their targets
+ * (a cut right after `Name:` leaves a null). Each object is walked once (YAML aliases can share or cycle).
  */
 function unresolvedRefs(doc: object): string[] {
     const missing = new Set<string>();
     const seen = new WeakSet<object>();
     const resolves = (ref: string): boolean => {
         try {
-            return lookup(doc, decodeURIComponent(ref.slice(1))) !== undefined;
+            const target = lookup(doc, decodeURIComponent(ref.slice(1)));
+            return target !== undefined && target !== null;
         } catch {
             return false;
         }
     };
-    const walk = (node: unknown): void => {
+    const walk = (node: unknown, names: boolean): void => {
         if (!node || typeof node !== 'object' || seen.has(node)) return;
         seen.add(node);
-        if (Array.isArray(node)) { node.forEach(walk); return; }
+        if (Array.isArray(node)) { node.forEach((item) => walk(item, false)); return; }
         for (const [key, value] of Object.entries(node)) {
-            if (key === '$ref' && typeof value === 'string') { if (value.startsWith('#/') && !resolves(value)) missing.add(value); }
-            else if (key !== 'example') walk(value);
+            if (names) walk(value, false);
+            else if (key === '$ref') { if (typeof value === 'string' && value.startsWith('#/') && !resolves(value)) missing.add(value); }
+            else if (key === 'examples') { if (!Array.isArray(value)) walk(value, true); }
+            else if (!DATA_MEMBERS.has(key)) walk(value, NAME_MAPS.has(key));
         }
     };
-    walk(doc);
+    walk(doc, false);
     return [...missing];
 }
 
