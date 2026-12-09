@@ -1,9 +1,10 @@
-export const DEF_CERTIFICATE_TABLE_HEADERS = [
-    'Common Name',
-    'Serial Number',
-    'Not After',
-    'Not Before',
-    'Issuer Common Name',
+export const DISCOVERED_CERTIFICATE_HEADERS = [
+    'Type',
+    'Name',
+    'Identifier',
+    'Issuer',
+    'Valid from',
+    'Valid until',
     'Fingerprint',
 ];
 

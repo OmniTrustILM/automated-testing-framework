@@ -3,7 +3,7 @@
  */
 import { Page, Locator, expect } from '@playwright/test';
 import { Logger } from '../utils/Logger';
-import { DEF_CERTIFICATE_TABLE_HEADERS, CERTIFICATE_DETAILS_TABS } from '../utils/constants';
+import { DISCOVERED_CERTIFICATE_HEADERS, CERTIFICATE_DETAILS_TABS } from '../utils/constants';
 
 import { Navigation } from './Navigation';
 import type { CreateAnswer } from './ui/createAnswer';
@@ -190,13 +190,11 @@ export class DiscoveryPage {
             expect(await rows.count()).toBe(2);
         }, "Wait for certificate rows").toPass();
 
-        const headers = this.certificateTable.locator('thead tr th');
-        await expect(headers, 'Headers should match expected certificate table headers').toContainText(
-            DEF_CERTIFICATE_TABLE_HEADERS.map((h) => new RegExp(h, 'i')),
-        );
+        const headers = this.certificateTable.getByRole('columnheader');
+        await expect(headers, 'Discovered Certificates column order').toHaveText(DISCOVERED_CERTIFICATE_HEADERS);
 
         const firstRow = rows.first();
-        await expect(firstRow.locator('td').nth(0)).not.toBeEmpty();
+        await expect(firstRow.getByRole('cell').nth(DISCOVERED_CERTIFICATE_HEADERS.indexOf('Name'))).toHaveText(/\S/);
 
         const rowText = await firstRow.textContent();
         expect(rowText).toMatch(/(?:\w{2}:)+\w{2}/); // Fingerprint-like
