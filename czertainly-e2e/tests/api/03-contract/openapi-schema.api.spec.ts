@@ -3,6 +3,7 @@
  * ilm#428, ilm#442. Existing objects are only read; own seeds are create-only and recorded in the ledger before the first assertion.
  */
 import { LONG_TEST_MS, WIDE_SWEEP_TEST_MS } from '../../../utils/regression/timeouts';
+import type { TestInfo } from '@playwright/test';
 import { expect, test } from '../../../fixtures/regressionFixtures';
 import { readJsonOk, send, searchPage, readAnswer } from '../../../utils/regression/inventory/searchApi';
 import { certById } from '../../../utils/regression/inventory/seedFull';
@@ -24,11 +25,16 @@ import { contentWithData } from '../../../utils/regression/inventory/credentials
 const ISSUES = ['ilm#428', 'ilm#442'];
 const DAY_MS = 24 * 3600 * 1000;
 
-/** The validator of the run's OpenAPI document; every test declares the `openapi-document` need, which skips when there is none. */
-function loadedDocument(): OpenApiValidator {
+/**
+ * The validator of the run's OpenAPI document; every test declares the `openapi-document` need, which skips when there is none.
+ * The overlapping attribute unions are validated as `anyOf` (OVERLAPPING_UNIONS); the test records which.
+ */
+function loadedDocument(testInfo: TestInfo): OpenApiValidator {
     const src = openapiSource();
     if ('skip' in src) throw new Error(src.skip);
-    return new OpenApiValidator(src.doc);
+    const v = new OpenApiValidator(src.doc);
+    if (v.relaxed.length) testInfo.annotations.push({ type: 'document-limitation', description: `validated as anyOf, the oneOf branches overlap (interface-documentation#245): ${v.relaxed.join(', ')}` });
+    return v;
 }
 
 const response = (path: string, method: 'get' | 'post' = 'get'): SchemaUse => ({ kind: 'response', path, method, status: '200' });
@@ -92,7 +98,7 @@ test.describe('OpenAPI schema of the certificate detail', { tag: tags.api }, () 
             }),
             async ({ api, own }, testInfo) => {
                 test.setTimeout(LONG_TEST_MS);
-                const v = loadedDocument();
+                const v = loadedDocument(testInfo);
                 const target = await pick(api, testInfo, own.spec, id);
                 test.skip(!target && id.startsWith('existing-'), 'the tier holds fewer certificates than this row needs');
                 const { uuid, ownObject, commonName } = target!;
@@ -152,10 +158,11 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
         { name: 'credential', list: { method: 'GET', url: '/api/v1/credentials' }, details: [{ path: '/v1/credentials/{uuid}', url: (r) => `/api/v1/credentials/${r.uuid}` }] },
         { name: 'connector', list: { method: 'GET', url: '/api/v1/connectors' }, details: [{ path: '/v1/connectors/{uuid}', url: (r) => `/api/v1/connectors/${r.uuid}` }] },
         { name: 'group', list: { method: 'GET', url: '/api/v1/groups' }, details: [{ path: '/v1/groups/{uuid}', url: (r) => `/api/v1/groups/${r.uuid}` }] },
-        { name: 'key', list: { method: 'POST', url: '/api/v1/keys', body: SEARCH, member: 'cryptographicKeys' }, details: [{ path: '/v1/keys/{uuid}', url: (r) => `/api/v1/keys/${r.uuid}` }] },
+        // A list row is a key item; the key detail is addressed by the key the item belongs to (keyWrapperUuid).
+        { name: 'key', list: { method: 'POST', url: '/api/v1/keys', body: SEARCH, member: 'cryptographicKeys' }, details: [{ path: '/v1/keys/{uuid}', url: (r) => (r.keyWrapperUuid ? `/api/v1/keys/${r.keyWrapperUuid}` : undefined) }] },
         { name: 'discovery', list: { method: 'POST', url: '/api/v1/discoveries/list', body: SEARCH, member: 'discoveries' }, details: [{ path: '/v1/discoveries/{uuid}', url: (r) => `/api/v1/discoveries/${r.uuid}` }] },
         { name: 'customAttribute', list: { method: 'GET', url: '/api/v1/attributes/custom' }, details: [{ path: '/v1/attributes/custom/{uuid}', url: (r) => `/api/v1/attributes/custom/${r.uuid}` }] },
-        { name: 'oidEntry', list: { method: 'POST', url: '/api/v1/oids/list', body: SEARCH, member: 'items' }, details: [{ path: '/v1/oids/{oid}', url: (r) => (r.oid ? `/api/v1/oids/${encodeURIComponent(String(r.oid))}` : undefined) }] },
+        { name: 'oidEntry', list: { method: 'POST', url: '/api/v1/oids/list', body: SEARCH, member: 'oidEntries' }, details: [{ path: '/v1/oids/{oid}', url: (r) => (r.oid ? `/api/v1/oids/${encodeURIComponent(String(r.oid))}` : undefined) }] },
     ];
 
     async function rowsOfList(api: GuardedApi, l: Resource['list']): Promise<{ status: number; rows?: JsonObject[]; text: string }> {
@@ -173,7 +180,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
             }),
             async ({ api }, testInfo) => {
                 test.setTimeout(WIDE_SWEEP_TEST_MS);
-                const v = loadedDocument();
+                const v = loadedDocument(testInfo);
                 const documented = r.details.filter((d) => v.has(response(d.path)));
                 test.skip(!documented.length, `the document has no 200 JSON schema for ${r.details.map((d) => d.path).join(', ')}`);
                 for (const d of r.details.filter((x) => !documented.includes(x))) testInfo.annotations.push({ type: 'not-in-document', description: `GET ${d.path} has no 200 JSON schema in the document` });
@@ -204,7 +211,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
     test('the own group and custom attribute of the certificate seed conform to the OpenAPI document',
         testMeta({ id: 'API-GEN-24', row: 'own', prio: 'P1', issue: ISSUES, needs: 'openapi-document', rule: ['the list item has null customAttributes, the detail the array', 'with their custom attribute content'] }),
         async ({ api, own }, testInfo) => {
-            const v = loadedDocument();
+            const v = loadedDocument(testInfo);
             const m = await certificateSeedPlan(api, testInfo, own.spec);
             const problems: string[] = [];
             const group = await send(api, 'GET', `/api/v1/groups/${m.groupUuids.a}`);
@@ -217,7 +224,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
     test('the current user\'s list views conform to the OpenAPI document',
         testMeta({ id: 'API-GEN-24', row: 'listViews', prio: 'P1', issue: ISSUES, needs: 'openapi-document', rule: ['core#2034 (per-user saved views); the detail of a view is the list item (no GET by uuid)', 'GET /v1/listViews?resource=certificates'] }),
         async ({ api }, testInfo) => {
-            const v = loadedDocument();
+            const v = loadedDocument(testInfo);
             const p = await send(api, 'GET', '/api/v1/listViews', { params: { resource: 'certificates' } });
             test.skip(p.status === 404, '/v1/listViews answers 404 on this build');
             const problems = conformity(v, testInfo, 'list views', p, response('/v1/listViews'));
@@ -275,7 +282,7 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
                 rule: ['ilm#428 (dates, enums, empty values): the OpenAPI document is the oracle', 'totalPages = ceil(totalItems / itemsPerPage); statistics shape', 'page invariants; every date-time carries a zone designator'],
             }),
             async ({ api }, testInfo) => {
-                const v = loadedDocument();
+                const v = loadedDocument(testInfo);
                 const use = response(e.path, e.method === 'POST' ? 'post' : 'get');
                 test.skip(!v.has(use), `the OpenAPI document has no 200 JSON schema for ${e.method} ${e.path}`);
                 const p = e.method === 'POST' ? await send(api, 'POST', e.url, { data: SEARCH_BODY }) : e.params ? await send(api, 'GET', e.url, { params: e.params }) : await readAnswer(api, e.url);

@@ -140,11 +140,39 @@ const short = (v: unknown): unknown => {
     return text !== undefined && text.length > 120 ? `${text.slice(0, 117)}…` : v;
 };
 
+/**
+ * Unions of the published document whose `oneOf` branches overlap, so no response satisfies them as written. V2 attribute content
+ * carries no discriminator on the wire and `ObjectAttributeContentV2.data` takes any value; the maintainers keep that shape until V2
+ * sunsets (interface-documentation#245, its redocly.yaml). The V3 branches type `contentType` as the whole enum, so their discriminator
+ * is only a hint to a generator. These are validated as `anyOf`, and the test reports that it did.
+ */
+export const OVERLAPPING_UNIONS: readonly string[] = [
+    'BaseAttributeContentDtoV2', 'BaseAttributeContentDtoV3', 'BaseAttributeDto', 'DataAttribute', 'MetadataAttribute', 'CustomAttribute', 'AttributeContent',
+];
+
+/** The document with the `oneOf` of the named component schemas read as `anyOf`; `relaxed` names the ones it changed. */
+export function relaxUnions(doc: OpenApiDocument, names: readonly string[] = OVERLAPPING_UNIONS): { doc: OpenApiDocument; relaxed: string[] } {
+    const schemas = doc.components?.schemas;
+    const relaxed = names.filter((n) => Array.isArray(schemas?.[n]?.oneOf));
+    if (!relaxed.length) return { doc, relaxed };
+    const copy: Record<string, JsonObject> = { ...schemas };
+    for (const n of relaxed) {
+        const { oneOf, discriminator: _hint, ...rest } = copy[n];
+        copy[n] = { ...rest, anyOf: oneOf };
+    }
+    return { doc: { ...doc, components: { ...doc.components, schemas: copy } }, relaxed };
+}
+
 export class OpenApiValidator {
     private readonly ajv = newAjv();
     private readonly compiled = new Map<string, ValidateFunction>();
+    readonly doc: OpenApiDocument;
+    /** Component schemas validated as `anyOf` (see OVERLAPPING_UNIONS). */
+    readonly relaxed: readonly string[];
 
-    constructor(readonly doc: OpenApiDocument) {}
+    constructor(doc: OpenApiDocument, unions: readonly string[] = OVERLAPPING_UNIONS) {
+        ({ doc: this.doc, relaxed: this.relaxed } = relaxUnions(doc, unions));
+    }
 
     has(use: SchemaUse): boolean {
         return this.rawSchema(use) !== undefined;
