@@ -1,7 +1,7 @@
 /**
  * openapiValidator — validates API responses against the OpenAPI document of the build under test (JSON Schema 2020-12 via Ajv), reports
- * undeclared members and checks paging fields; the document is the file (JSON or YAML)
- * named by `REG_OPENAPI_FILE`, without it a named skip reason, never a pass.
+ * undeclared members and checks paging fields; the document is the JSON or YAML file named by `REG_OPENAPI_FILE`,
+ * without it a named skip reason, never a pass.
  */
 import Ajv2020 from 'ajv/dist/2020';
 import type { ValidateFunction } from 'ajv/dist/2020';
@@ -33,7 +33,24 @@ export function parseOpenApi(text: string): { doc: OpenApiDocument } | { problem
     const d = doc as Partial<OpenApiDocument> | null;
     if (!d || typeof d !== 'object' || typeof d.openapi !== 'string' || !/^3\./.test(d.openapi)) return { problem: 'the file is not an OpenAPI 3 document (no `openapi: 3.x`)' };
     if (!d.paths || typeof d.paths !== 'object' || !Object.keys(d.paths).length) return { problem: 'the document has no paths' };
+    const missing = unresolvedRefs(d);
+    if (missing.length) return { problem: `${missing.length} $ref target(s) missing, e.g. ${missing[0]} (a truncated file?)` };
     return { doc: d as OpenApiDocument };
+}
+
+/** Local `$ref`s whose target is not in the document: components follow paths, so a file cut short keeps the refs and loses their targets. */
+function unresolvedRefs(doc: object): string[] {
+    const missing = new Set<string>();
+    const walk = (node: unknown): void => {
+        if (Array.isArray(node)) { node.forEach(walk); return; }
+        if (!node || typeof node !== 'object') return;
+        for (const [key, value] of Object.entries(node)) {
+            if (key === '$ref' && typeof value === 'string' && value.startsWith('#/') && lookup(doc, value.slice(1)) === undefined) missing.add(value);
+            else walk(value);
+        }
+    };
+    walk(doc);
+    return [...missing];
 }
 
 let cached: { file: string; mtimeMs: number; doc: OpenApiDocument } | undefined;

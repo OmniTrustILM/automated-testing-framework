@@ -89,6 +89,8 @@ test('parseOpenApi and openapiSource: a named reason for every unusable input, n
     expect(parseOpenApi('openapi: [3.1')).toMatchObject({ problem: expect.stringMatching(/neither JSON nor YAML/) });
     expect(parseOpenApi('{"swagger":"2.0","paths":{"/a":{}}}')).toMatchObject({ problem: expect.stringMatching(/OpenAPI 3/) });
     expect(parseOpenApi('{"openapi":"3.1.0","paths":{}}')).toMatchObject({ problem: expect.stringMatching(/no paths/) });
+    const cut = { ...DOC, components: { schemas: { Page: DOC.components!.schemas!.Page } } };
+    expect(parseOpenApi(JSON.stringify(cut)), 'a file cut inside its components').toMatchObject({ problem: expect.stringMatching(/1 \$ref target\(s\) missing, e\.g\. #\/components\/schemas\/Thing/) });
     expect('doc' in parseOpenApi(JSON.stringify(DOC))).toBe(true);
     expect(openapiSource({})).toMatchObject({ skip: expect.stringMatching(/REG_OPENAPI_FILE is not set/) });
     expect(openapiSource({ REG_OPENAPI_FILE: '/no/such/file.json' })).toMatchObject({ skip: expect.stringMatching(/cannot be read/) });
