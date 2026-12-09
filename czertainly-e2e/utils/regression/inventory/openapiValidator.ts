@@ -40,7 +40,7 @@ export function parseOpenApi(text: string): { doc: OpenApiDocument } | { problem
 
 /** Members whose keys are names (a path, a status code, a property, a component), never keywords such as `$ref` or `example`. */
 const NAME_MAPS = new Set([
-    'paths', 'webhooks', 'schemas', 'responses', 'parameters', 'examples', 'requestBodies', 'headers', 'securitySchemes', 'links',
+    'paths', 'webhooks', 'schemas', 'responses', 'parameters', 'examples', 'requestBodies', 'headers', 'securitySchemes',
     'callbacks', 'pathItems', 'properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'content', 'encoding', 'variables',
 ]);
 /** Members that hold literal data (a `$ref` key in them is data); `examples` holds data in a schema (an array), Example Objects elsewhere (a map). */
@@ -69,7 +69,16 @@ function unresolvedRefs(doc: object): string[] {
             if (names) walk(value, false);
             else if (key === '$ref') { if (typeof value === 'string' && value.startsWith('#/') && !resolves(value)) missing.add(value); }
             else if (key === 'examples') { if (!Array.isArray(value)) walk(value, true); }
+            else if (key === 'links') checkLinks(value);
             else if (!DATA_MEMBERS.has(key)) walk(value, NAME_MAPS.has(key));
+        }
+    };
+    /** A Link Object holds runtime expressions and literal values (parameters, requestBody): only a link that is itself a `$ref` is checked. */
+    const checkLinks = (links: unknown): void => {
+        if (!links || typeof links !== 'object') return;
+        for (const link of Object.values(links)) {
+            const ref = link && typeof link === 'object' ? (link as JsonObject).$ref : undefined;
+            if (typeof ref === 'string' && ref.startsWith('#/') && !resolves(ref)) missing.add(ref);
         }
     };
     walk(doc, false);

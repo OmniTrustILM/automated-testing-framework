@@ -99,6 +99,11 @@ test('parseOpenApi and openapiSource: a named reason for every unusable input, n
     expect(parseOpenApi(withSchemas({ Holder: { type: 'object', properties: { example: { $ref: '#/components/schemas/Missing' } } } })), 'a property named example is a schema')
         .toMatchObject({ problem: expect.stringMatching(/#\/components\/schemas\/Missing/) });
     expect(parseOpenApi(withSchemas({ Thing: null })), 'a file cut right after a component name leaves a null target').toMatchObject({ problem: expect.stringMatching(/#\/components\/schemas\/Thing/) });
+    const links = { one: { operationId: 'x', parameters: { id: { $ref: '#/data/6' } }, requestBody: { $ref: '#/data/7' } }, two: { $ref: '#/components/links/Missing' } };
+    const linked = JSON.parse(withSchemas({}));
+    linked.paths['/v1/s'].get.responses[200].links = links;
+    expect(parseOpenApi(JSON.stringify(linked)), 'a Link Object\'s parameters and requestBody are data; a link that is a $ref is checked')
+        .toMatchObject({ problem: expect.stringMatching(/^1 \$ref target\(s\) missing, e\.g\. #\/components\/links\/Missing/) });
     expect('doc' in parseOpenApi(withSchemas({ Any: true, Holder: { properties: { a: { $ref: '#/components/schemas/Any' } } } })), 'a boolean schema is a target').toBe(true);
     expect(parseOpenApi(JSON.stringify(cut)), 'a file cut inside its components').toMatchObject({ problem: expect.stringMatching(/1 \$ref target\(s\) missing, e\.g\. #\/components\/schemas\/Thing/) });
     expect('doc' in parseOpenApi(JSON.stringify(DOC))).toBe(true);
