@@ -13,7 +13,7 @@ import { runName } from '../../../utils/regression/ledger/runState';
 import { uniqueSuffix } from '../../../utils/regression/text';
 import { certificateSeedPlan } from '../../../utils/regression/inventory/seedRows';
 import {
-    dateTimeZoneProblems, describeViolations, isBase64, openapiSource, OpenApiValidator, pageProblems, SchemaUse,
+    dateTimeZoneProblems, describeViolations, isBase64, openapiSource, OpenApiValidator, pageProblems, SchemaUse, Violation,
 } from '../../../utils/regression/inventory/openapiValidator';
 import { hasRunFamilyPrefix } from '../../../utils/regression/run/runId';
 import { testMeta, tags } from '../../../utils/regression/tags';
@@ -39,10 +39,29 @@ function loadedDocument(testInfo: TestInfo): OpenApiValidator {
 
 const response = (path: string, method: 'get' | 'post' = 'get'): SchemaUse => ({ kind: 'response', path, method, status: '200' });
 
-/** Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming). */
-function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse): string {
+/**
+ * Violations that a filed bug of the document explains. They never fail a row on their own: they are recorded as a `known-bug`
+ * annotation and collected, and only the rows that carry the bug (`bug` in their meta) assert them, after `test.fail()`.
+ */
+const DOCUMENT_BUGS: ReadonlyArray<{ bug: string; is: (x: Violation) => boolean }> = [
+    // connectorInterface is published as `type: "null"` beside its $ref, so the object core sends fails "must be null".
+    { bug: 'interfaces#1221', is: (x) => /\/connectorInterface$/.test(x.instancePath) && x.message.startsWith('must be null') },
+];
+
+/**
+ * Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming).
+ * Violations of DOCUMENT_BUGS are left out of the text and pushed to `known` as `<bug> <label> <path>`.
+ */
+function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, known: string[] = []): string {
     if (p.status !== 200) return `${label}: answered ${p.status} ${p.text.slice(0, 160)}`;
-    const violations = v.validate(use, p.json);
+    const all = v.validate(use, p.json);
+    const violations = all.filter((x) => {
+        const bug = DOCUMENT_BUGS.find((b) => b.is(x));
+        if (!bug) return true;
+        known.push(`${bug.bug} ${label} ${x.instancePath}`);
+        testInfo.annotations.push({ type: 'known-bug', description: `${bug.bug}: ${label} ${x.instancePath} ${x.message}` });
+        return false;
+    });
     const extra = v.extraMembers(use, p.json);
     if (extra.length) testInfo.annotations.push({ type: 'extra-members', description: `${label}: ${extra.slice(0, 8).join(', ')}${extra.length > 8 ? ` … ${extra.length - 8} more` : ''}` });
     const zones = dateTimeZoneProblems(p.json);
@@ -240,6 +259,8 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
         path: string;
         url: string;
         params?: Record<string, string>;
+        /** A filed document bug every run on this tier shows here (see DOCUMENT_BUGS). */
+        bug?: string;
     }
     const SEARCH_BODY = { itemsPerPage: 10, pageNumber: 1, filters: [] };
     // Lists behind a sidebar page (fe-administrator Sidebar) and the dashboard statistics. Side-effect GETs (approvals) are left out.
@@ -252,11 +273,11 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
         { name: 'locations', method: 'POST', path: '/v1/locations', url: '/api/v1/locations' },
         { name: 'secrets', method: 'POST', path: '/v1/secrets', url: '/api/v1/secrets' },
         { name: 'entities', method: 'POST', path: '/v1/entities/list', url: '/api/v1/entities/list' },
-        { name: 'vaults', method: 'POST', path: '/v1/vaults/list', url: '/api/v1/vaults/list' },
+        { name: 'vaults', method: 'POST', path: '/v1/vaults/list', url: '/api/v1/vaults/list', bug: 'interfaces#1221' },
         { name: 'vaultProfiles', method: 'POST', path: '/v1/vaultProfiles/list', url: '/api/v1/vaultProfiles/list' },
         { name: 'groups', method: 'GET', path: '/v1/groups', url: '/api/v1/groups' },
         { name: 'credentials', method: 'GET', path: '/v1/credentials', url: '/api/v1/credentials' },
-        { name: 'authorities', method: 'GET', path: '/v1/authorities', url: '/api/v1/authorities' },
+        { name: 'authorities', method: 'GET', path: '/v1/authorities', url: '/api/v1/authorities', bug: 'interfaces#1221' },
         { name: 'raProfiles', method: 'GET', path: '/v1/raProfiles', url: '/api/v1/raProfiles' },
         { name: 'acmeProfiles', method: 'GET', path: '/v1/acmeProfiles', url: '/api/v1/acmeProfiles' },
         { name: 'scepProfiles', method: 'GET', path: '/v1/scepProfiles', url: '/api/v1/scepProfiles' },
@@ -278,7 +299,7 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
     for (const e of ENDPOINTS) {
         test(`${e.method} ${e.url} matches the OpenAPI document`,
             testMeta({
-                id: 'API-GEN-25', row: e.name, prio: 'P1', issue: ISSUES, needs: 'openapi-document',
+                id: 'API-GEN-25', row: e.name, prio: 'P1', issue: ISSUES, needs: 'openapi-document', ...(e.bug ? { bug: e.bug } : {}),
                 rule: ['ilm#428 (dates, enums, empty values): the OpenAPI document is the oracle', 'totalPages = ceil(totalItems / itemsPerPage); statistics shape', 'page invariants; every date-time carries a zone designator'],
             }),
             async ({ api }, testInfo) => {
@@ -287,10 +308,16 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
                 test.skip(!v.has(use), `the OpenAPI document has no 200 JSON schema for ${e.method} ${e.path}`);
                 const p = e.method === 'POST' ? await send(api, 'POST', e.url, { data: SEARCH_BODY }) : e.params ? await send(api, 'GET', e.url, { params: e.params }) : await readAnswer(api, e.url);
                 test.skip(p.status === 404, `${e.url} answers 404 on this build: not served here`);
-                const problem = conformity(v, testInfo, e.name, p, use);
+                const known: string[] = [];
+                const problem = conformity(v, testInfo, e.name, p, use, known);
                 const paging = p.status === 200 ? pageProblems(p.json).map((x) => `${e.name}: ${x}`) : [];
                 if (e.method === 'POST' && p.status === 200) expect(readJsonOk<JsonObject>(p, e.name).itemsPerPage, 'the requested page size is echoed').toBe(10);
                 expect([problem, ...paging].filter(Boolean).join('\n'), `${e.name} breaks the published schema or the page invariants`).toBe('');
+                if (e.bug) {
+                    if (!known.length) testInfo.annotations.push({ type: 'note', description: `${e.name} shows no ${e.bug} violation: the bug is fixed, or the tier holds no object that shows it; check ${e.bug} before removing the marker` });
+                    test.fail(true, `${e.bug}: connectorInterface is published as type "null" beside its $ref; remove the row's bug once it is fixed`);
+                    expect(known, `${e.name} violations of ${e.bug}`).toEqual([]);
+                }
             });
     }
 });

@@ -164,3 +164,29 @@ test('dateTimeZoneProblems finds a date-time without a zone designator anywhere;
     expect(isBase64('AAE')).toBe(false);
     expect(isBase64('A A E C')).toBe(false);
 });
+
+test('readableUnions: a discriminated union selects its branch by the mapping; a named overlapping union without one becomes anyOf', () => {
+    const text = { type: 'object', required: ['data'], properties: { kind: { type: 'string', enum: ['text', 'any'] }, data: { type: 'string' } } };
+    const any = { type: 'object', required: ['data'], properties: { kind: { type: 'string', enum: ['text', 'any'] }, data: {} } };
+    const schemas = {
+        ...DOC.components!.schemas!, Text: text, Any: any,
+        Tagged: { oneOf: [{ $ref: '#/components/schemas/Text' }, { $ref: '#/components/schemas/Any' }], discriminator: { propertyName: 'kind', mapping: { text: '#/components/schemas/Text', any: '#/components/schemas/Any' } } },
+        Bare: { oneOf: [{ $ref: '#/components/schemas/Text' }, { $ref: '#/components/schemas/Any' }] },
+        Other: { oneOf: [{ $ref: '#/components/schemas/Text' }, { $ref: '#/components/schemas/Any' }] },
+    };
+    const doc: OpenApiDocument = { ...DOC, components: { schemas } };
+    const c = (name: string) => ({ kind: 'component', name } as const);
+    const strict = new OpenApiValidator(doc, []);
+    expect(strict.relaxed).toEqual([]);
+    expect(strict.validate(c('Bare'), { kind: 'text', data: 'x' }).map((x) => x.message).join('|'), 'two overlapping branches fail oneOf').toMatch(/exactly one/);
+    expect(strict.validate(c('Tagged'), { kind: 'text', data: 'x' }), 'the mapping picks Text').toEqual([]);
+    expect(strict.validate(c('Tagged'), { kind: 'any', data: 5 }), 'the mapping picks Any').toEqual([]);
+    expect(strict.validate(c('Tagged'), { kind: 'text', data: 5 }).length, 'Text is checked, not Any: a number fails').toBeGreaterThan(0);
+    expect(strict.validate(c('Tagged'), { data: 'x' }).length, 'no discriminator value, no branch').toBeGreaterThan(0);
+    const v = new OpenApiValidator(doc, ['Bare', 'Missing', 'Tagged']);
+    expect(v.relaxed, 'only named unions without a discriminator').toEqual(['Bare']);
+    expect(v.validate(c('Bare'), { kind: 'text', data: 'x' })).toEqual([]);
+    expect(v.validate(c('Bare'), { kind: 'text' }).length, 'a value no branch takes still fails').toBeGreaterThan(0);
+    expect(v.validate(c('Other'), { kind: 'text', data: 'x' }).length, 'an unnamed union stays oneOf').toBeGreaterThan(0);
+    expect(schemas.Tagged.oneOf[0], 'the input document is not changed').toEqual({ $ref: '#/components/schemas/Text' });
+});

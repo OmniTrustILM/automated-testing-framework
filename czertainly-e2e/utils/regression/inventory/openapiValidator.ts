@@ -141,24 +141,38 @@ const short = (v: unknown): unknown => {
 };
 
 /**
- * Unions of the published document whose `oneOf` branches overlap, so no response satisfies them as written. V2 attribute content
- * carries no discriminator on the wire and `ObjectAttributeContentV2.data` takes any value; the maintainers keep that shape until V2
- * sunsets (interface-documentation#245, its redocly.yaml). The V3 branches type `contentType` as the whole enum, so their discriminator
- * is only a hint to a generator. These are validated as `anyOf`, and the test reports that it did.
+ * Unions without a discriminator whose `oneOf` branches overlap, so no response satisfies them as written: V2 attribute content carries
+ * no discriminator on the wire and `ObjectAttributeContentV2.data` takes any value. The maintainers keep that shape until V2 sunsets
+ * (interface-documentation#245, its redocly.yaml). These are validated as `anyOf`, and the test reports that it did.
  */
-export const OVERLAPPING_UNIONS: readonly string[] = [
-    'BaseAttributeContentDtoV2', 'BaseAttributeContentDtoV3', 'BaseAttributeDto', 'DataAttribute', 'MetadataAttribute', 'CustomAttribute', 'AttributeContent',
-];
+export const OVERLAPPING_UNIONS: readonly string[] = ['BaseAttributeContentDtoV2', 'BaseAttributeDto', 'DataAttribute', 'MetadataAttribute', 'CustomAttribute', 'AttributeContent'];
 
-/** The document with the `oneOf` of the named component schemas read as `anyOf`; `relaxed` names the ones it changed. */
-export function relaxUnions(doc: OpenApiDocument, names: readonly string[] = OVERLAPPING_UNIONS): { doc: OpenApiDocument; relaxed: string[] } {
+/**
+ * The document as the validator reads it: a component union with a `discriminator.mapping` selects its branch by the mapping (each branch
+ * gets the discriminator values that map to it), because its branches do not pin the property themselves and a plain `oneOf` would match
+ * several of them; the named overlapping unions without one become `anyOf`. `relaxed` names the latter.
+ */
+export function readableUnions(doc: OpenApiDocument, overlapping: readonly string[] = OVERLAPPING_UNIONS): { doc: OpenApiDocument; relaxed: string[] } {
     const schemas = doc.components?.schemas;
-    const relaxed = names.filter((n) => Array.isArray(schemas?.[n]?.oneOf));
-    if (!relaxed.length) return { doc, relaxed };
+    if (!schemas) return { doc, relaxed: [] };
     const copy: Record<string, JsonObject> = { ...schemas };
-    for (const n of relaxed) {
-        const { oneOf, discriminator: _hint, ...rest } = copy[n];
-        copy[n] = { ...rest, anyOf: oneOf };
+    const relaxed: string[] = [];
+    for (const [name, schema] of Object.entries(schemas)) {
+        const branches = schema.oneOf as JsonObject[] | undefined;
+        if (!Array.isArray(branches)) continue;
+        const discriminator = schema.discriminator as { propertyName?: string; mapping?: Record<string, string> } | undefined;
+        if (discriminator?.propertyName && discriminator.mapping && Object.keys(discriminator.mapping).length) {
+            const { propertyName, mapping } = discriminator;
+            const pinned = branches.map((b) => {
+                const values = Object.keys(mapping).filter((v) => mapping[v] === b.$ref);
+                return values.length ? { allOf: [b, { required: [propertyName], properties: { [propertyName]: { enum: values } } }] } : b;
+            });
+            copy[name] = { ...schema, oneOf: pinned };
+        } else if (overlapping.includes(name)) {
+            const { oneOf, ...rest } = schema;
+            copy[name] = { ...rest, anyOf: oneOf };
+            relaxed.push(name);
+        }
     }
     return { doc: { ...doc, components: { ...doc.components, schemas: copy } }, relaxed };
 }
@@ -170,8 +184,8 @@ export class OpenApiValidator {
     /** Component schemas validated as `anyOf` (see OVERLAPPING_UNIONS). */
     readonly relaxed: readonly string[];
 
-    constructor(doc: OpenApiDocument, unions: readonly string[] = OVERLAPPING_UNIONS) {
-        ({ doc: this.doc, relaxed: this.relaxed } = relaxUnions(doc, unions));
+    constructor(doc: OpenApiDocument, overlapping: readonly string[] = OVERLAPPING_UNIONS) {
+        ({ doc: this.doc, relaxed: this.relaxed } = readableUnions(doc, overlapping));
     }
 
     has(use: SchemaUse): boolean {
