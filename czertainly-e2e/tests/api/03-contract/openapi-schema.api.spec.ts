@@ -228,6 +228,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                 const problems: string[] = [];
                 const known: string[] = [];
                 const bodies: unknown[] = [];
+                const read: string[] = [];
                 for (const [i, row] of existing.entries()) {
                     for (const d of documented) {
                         const url = d.url(row);
@@ -235,6 +236,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                         const p = await send(api, 'GET', url);
                         problems.push(conformity(v, testInfo, `${r.name} #${i + 1} ${d.path}`, p, response(d.path), r.bug ? known : undefined));
                         bodies.push(p.json);
+                        read.push(url);
                         if (r.name === 'credential' && p.status === 200) {
                             // The secret masking: a SECRET attribute carries no `data` in any content item.
                             const attributes = ((p.json as JsonObject).attributes ?? []) as JsonObject[];
@@ -242,6 +244,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                         }
                     }
                 }
+                expect(read.length, `${r.name}: no listed object gave a detail URL, so no detail was read`).toBeGreaterThan(0);
                 expect(problems.filter(Boolean).join('\n'), `${r.name} details that break the published schema`).toBe('');
                 if (r.bug) {
                     test.fail(true, knownBug(r.name, r.bug, known, bodies));
