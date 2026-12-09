@@ -10,6 +10,7 @@ import type { CreateAnswer } from './ui/createAnswer';
 import { submitCreate, waitForDetailRoute } from './ui/detailRoute';
 import { customAttributesDefined, fillRequiredCustomAttributes, fillText } from './ui/form';
 import { chooseOption } from './ui/select';
+import { cellByHeader } from './ui/table';
 const logger = new Logger('DiscoveryPage');
 
 /** The create form of a v1 discovery: `hosts` are comma-separated hosts, ranges or CIDR; `provider` is the connector's name. */
@@ -191,10 +192,11 @@ export class DiscoveryPage {
         }, "Wait for certificate rows").toPass();
 
         const headers = this.certificateTable.getByRole('columnheader');
-        await expect(headers, 'Discovered Certificates column order').toHaveText(DISCOVERED_CERTIFICATE_HEADERS);
+        await expect(headers, 'Discovered Certificates headings, in order').toHaveText(DISCOVERED_CERTIFICATE_HEADERS);
 
         const firstRow = rows.first();
-        await expect(firstRow.getByRole('cell').nth(DISCOVERED_CERTIFICATE_HEADERS.indexOf('Name'))).toHaveText(/\S/);
+        const nameCell = await cellByHeader(this.certificateTable, firstRow, 'commonName', 'the Discovered Certificates table');
+        await expect(nameCell, 'first discovered certificate has a name').toHaveText(/\S/);
 
         const rowText = await firstRow.textContent();
         expect(rowText).toMatch(/(?:\w{2}:)+\w{2}/); // Fingerprint-like
