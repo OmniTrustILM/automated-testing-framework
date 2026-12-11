@@ -1,0 +1,89 @@
+/**
+ * cvc — Epic ilm#259: a second certificate type. An uploaded CVC certificate shows how ILM treats a type that is not X.509.
+ * WHY: no authority issues CVC, so the upload is the only way in; its operations, refusals and inspection must follow the type.
+ * HOW: upload the CVCA of the product's test material through the API; each test removes its certificate at the end.
+ * The uploaded certificate has no run-prefixed name, so its reads go through the administrator's context, not the run guard.
+ */
+import { request as playwrightRequest } from '@playwright/test';
+import { expect } from '../../../fixtures/regressionFixtures';
+import { getCertificate } from '../../../utils/regression/apiReads';
+import { expectRefused } from '../../../utils/regression/errorContract';
+import { ownCommonName } from '../../../utils/regression/ledger/runState';
+import { importBody, inspectionBody, ROUTES } from '../../../utils/regression/inventory/importFixtures';
+import { send as sendGuarded } from '../../../utils/regression/inventory/searchApi';
+import { CVCA_DER } from '../../../utils/cvcFixtures';
+import { Cleanup, adminApi, send } from '../../../utils/epicOwnership';
+import { createKeystoreEntity, createKeystoreLocation, L1_PATH, pushCertificate } from '../../../utils/keystoreEntity';
+import { loadEnv } from '../../../utils/env';
+import { Made, test } from '../../../utils/epic259Utils';
+
+// All CVC tests upload the same file, and the product stores one certificate per fingerprint: they must not run in parallel (@exclusive: own execution, one worker).
+const REGRESSION = ['@epic-259', '@regression', '@exclusive'];
+const uploadedCvc = async (made: Made): Promise<string> => {
+    const answer = await made.upload(CVCA_DER, 'cvca.cvc-der');
+    expect(answer.status, answer.text.slice(0, 300)).toBe(201);
+    return String((answer.json as { uuid: string }).uuid);
+};
+
+test.describe('CVC certificates', () => {
+    test.describe.configure({ timeout: 240_000 });
+
+    test('S40: an uploaded CVC certificate is stored with its type and exactly validate, validateChain, renew, rekey, checkCompliance', { tag: REGRESSION }, async ({ made }) => {
+        const uuid = await uploadedCvc(made);
+        const detail = await getCertificate(made.admin, uuid);
+        expect(detail.certificateType).toBe('CVC');
+        expect([...(detail.supportedOperations as string[])].sort()).toEqual(['checkCompliance', 'rekey', 'renew', 'validate', 'validateChain']);
+    });
+
+    test('S40: the chain of an uploaded CVC certificate is served', { tag: REGRESSION }, async ({ made }) => {
+        const uuid = await uploadedCvc(made);
+        const chain = await send(made.admin, 'GET', `/api/v1/certificates/${uuid}/chain`);
+        expect(chain.status, chain.text.slice(0, 300)).toBe(200);
+    });
+
+    test('S41: a compliance check of a CVC certificate alone is accepted and leaves it not_checked', { tag: REGRESSION }, async ({ made }) => {
+        const uuid = await uploadedCvc(made);
+        const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [uuid]);
+        expect(compliance.status, compliance.text.slice(0, 300)).toBe(204);
+        expect((await getCertificate(made.admin, uuid)).complianceStatus, 'a CVC has no RA profile, so no compliance profile applies').toBe('not_checked');
+    });
+
+    test('S41: a push of a CVC certificate to a location is refused with 422', { tag: REGRESSION }, async ({ made }) => {
+        const uuid = await uploadedCvc(made);
+        const env = loadEnv();
+        const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
+        const admin = adminApi(grant, env);
+        const cleanup = new Cleanup();
+        try {
+            const entity = await createKeystoreEntity(admin, cleanup, env, ownCommonName('s41-entity').split('.')[0]);
+            const location = await createKeystoreLocation(admin, cleanup, entity, `${entity.name}-location`, L1_PATH);
+            const push = await pushCertificate(admin, admin, location, uuid, `${entity.name}-alias`);
+            expectRefused({ status: push.status, text: push.text, contentType: 'application/json' }, { status: 422, text: 'The operation Push to location is not supported for certificates of type CVC' });
+        } finally {
+            await cleanup.run(admin);
+            await grant.dispose();
+        }
+    });
+
+    test('S43: inspect lists one CVC entry; the first import registers it, the second says it exists and creates nothing', { tag: REGRESSION }, async ({ api, made }) => {
+        const inspected = await sendGuarded(api, 'POST', ROUTES.inspect, { data: inspectionBody(CVCA_DER) });
+        expect(inspected.status, inspected.text.slice(0, 300)).toBe(200);
+        const entries = (inspected.json as { entries: Array<{ certificateType?: string; entryReference: string }> }).entries;
+        expect(entries).toHaveLength(1);
+        expect(entries[0].certificateType).toBe('CVC');
+
+        const first = await sendGuarded(api, 'POST', ROUTES.import, { data: importBody(CVCA_DER, [entries[0].entryReference]) });
+        expect(first.status, first.text.slice(0, 300)).toBe(200);
+        const firstResult = (first.json as { results: Array<{ certificateOutcome: string; certificateUuid?: string }> }).results[0];
+        if (firstResult.certificateUuid) made.trackUpload(firstResult.certificateUuid);
+        expect(firstResult.certificateOutcome).toBe('created');
+        expect((await getCertificate(made.admin, firstResult.certificateUuid!)).certificateType).toBe('CVC');
+
+        const second = await sendGuarded(api, 'POST', ROUTES.import, { data: importBody(CVCA_DER, [entries[0].entryReference]) });
+        expect(second.status, second.text.slice(0, 300)).toBe(200);
+        const secondResult = (second.json as { results: Array<{ certificateOutcome: string; certificateUuid?: string }> }).results[0];
+        if (secondResult.certificateUuid && secondResult.certificateUuid !== firstResult.certificateUuid) made.trackUpload(secondResult.certificateUuid);
+        expect(secondResult.certificateOutcome, 'the second import answers that it already exists').toBe('existing');
+        expect(secondResult.certificateUuid, 'the second import points at the first certificate').toBe(firstResult.certificateUuid);
+    });
+});

@@ -1,0 +1,43 @@
+/**
+ * protocol-pop — Epic ilm#259: SCEP still refuses a request whose proof of possession does not verify.
+ * WHY: the enrollment flows moved to the certificate type handlers; the signature check of SCEP must stay with the protocol.
+ * HOW: sscep enrolls a PKCS#10 whose signature has one byte changed, against a SCEP profile on an own RA profile.
+ */
+import * as forge from 'node-forge';
+import { expect, test } from '../../../fixtures/areas/protocolTarget';
+import { csrWithChallengePassword } from '../../../utils/regression/pkiBuilders';
+import { ownName } from '../../../utils/regression/ledger/runState';
+import { describeSscep, sscepEnroll, sscepGetCa, certificatesOfFile } from '../../../utils/regression/protocols/sscepClient';
+import { prepareWorkDir, writeWorkFile } from '../../../utils/regression/protocols/externalToolRunner';
+import { EXTERNAL_TOOL_MS, ISSUE_MS } from '../../../utils/regression/timeouts';
+import { certificatesNamed } from '../../../utils/epic259Utils';
+
+/** The PEM of the request with its last signature byte flipped. */
+function withBrokenSignature(csrPem: string): string {
+    const der = Buffer.from(forge.asn1.toDer(forge.pki.certificationRequestToAsn1(forge.pki.certificationRequestFromPem(csrPem))).getBytes(), 'binary');
+    der[der.length - 1] ^= 0x01;
+    return forge.pki.certificationRequestToPem(forge.pki.certificationRequestFromAsn1(forge.asn1.fromDer(der.toString('binary'))));
+}
+
+test.describe('Proof of possession in SCEP', () => {
+    test('S14: SCEP refuses a PKCSReq whose PKCS#10 signature does not verify with failInfo badRequest and issues nothing', { tag: ['@epic-259', '@regression'] }, async ({ api, own, scepRig: run }, testInfo) => {
+        test.setTimeout(ISSUE_MS);
+        const cwd = prepareWorkDir(testInfo.outputPath('sscep-pop'));
+        const got = sscepGetCa({ url: run.url, caFile: 'ca.crt', cwd });
+        expect(got.exitCode, describeSscep(got)).toBe(0);
+        const caFile = got.files.find((f) => certificatesOfFile(f).some((c) => c.fingerprint === run.ca.certificate.fingerprint));
+        expect(caFile, 'sscep wrote the protocol CA').toBeTruthy();
+
+        const cn = ownName('scep-pop');
+        const csr = csrWithChallengePassword(cn, run.password);
+        writeWorkFile(cwd, 'client.key', csr.privateKeyPem);
+        writeWorkFile(cwd, 'client.csr', withBrokenSignature(csr.pem));
+        const result = sscepEnroll({ url: run.url, caCertFile: caFile!, keyFile: 'client.key', csrFile: 'client.csr', certOutFile: 'client.crt', cipher: 'aes', digest: 'sha256', cwd, timeoutMs: EXTERNAL_TOOL_MS, verbose: true });
+        await own.recordNamed(cn, 'SCEP request with a broken proof of possession (must not be issued)');
+
+        expect(result.pkiStatus, describeSscep(result)).toBe('FAILURE');
+        expect(result.failInfo, describeSscep(result)).toBe('badRequest');
+        expect(result.certificatePem, 'no certificate was written').toBeFalsy();
+        expect(await certificatesNamed(api, cn), 'no certificate was issued').toEqual([]);
+    });
+});
