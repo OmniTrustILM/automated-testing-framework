@@ -3,12 +3,12 @@
  * The tests share one account that takes a persona's role per test: files that use Persona run with one worker.
  */
 
-import { test, expect as baseExpect, request as playwrightRequest, APIRequestContext, Locator, Page } from '@playwright/test';
+import { expect as baseExpect, APIRequestContext, Locator, Page } from '@playwright/test';
+import { test, env, grant, admin, persona, cleanup } from '../../../fixtures/personaFixtures';
 import { chooseOption } from '../../../pages/ui/select';
 import { addInventoryTextFilter, rowCheckbox, untilListAnswers } from '../../../pages/ui/list';
-import { loadEnv, TestEnv } from '../../../utils/env';
 import { uniqueName } from '../../../utils/names';
-import { Cleanup, Json, adminApi, createCustomAttribute, createGroup, createTeamUser, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
+import { Json, createCustomAttribute, createGroup, createTeamUser, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
 import { assertToast, dismissToasts } from '../../../pages/ui/toast';
 import { watchApiCall } from '../../../pages/ui/waitForResponse';
 import { expectDisabledWithPermissionTooltip, expectEnabledWithoutPermissionTooltip, expectNamesMissingPermission } from '../../../pages/ui/permissionTooltip';
@@ -48,44 +48,16 @@ import {
 // the shared environment answers slowly while two workers run: a page or request gets 30 s before an assertion fails
 const expect = baseExpect.configure({ timeout: 30_000 });
 
-const REGRESSION = ['@epic-367', '@regression'];
+const REGRESSION = ['@epic-367', '@regression', '@exclusive'];
+const EPIC_ONLY = ['@epic-367', '@exclusive'];
 
 test.describe.configure({ timeout: 240_000 });
 
-let env: TestEnv;
-let grant: APIRequestContext;
-let admin: APIRequestContext;
-let persona: Persona;
 let keys: Keys;
-let cleanup = new Cleanup();
 const run = uniqueName('e367').toLowerCase();
 
-test.beforeAll(async () => {
-    test.setTimeout(90_000);
-    env = loadEnv();
-    grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
-    admin = adminApi(grant, env);
-    persona = await Persona.open(admin, grant, env);
+test.beforeAll(() => {
     keys = newKeyMaterial();
-});
-
-test.afterEach(async () => {
-    test.setTimeout(test.info().timeout + 300_000);
-    try {
-        await persona.restore();
-    } finally {
-        await cleanup.run(admin);
-        cleanup = new Cleanup();
-    }
-});
-
-test.afterAll(async () => {
-    try {
-        await persona?.dispose();
-    } finally {
-        await admin?.dispose();
-        await grant?.dispose();
-    }
 });
 
 const groupAllow = (...groups: Array<{ uuid: string; name: string }>) => ({
@@ -652,7 +624,7 @@ test.describe('read-only user, keyboard', () => {
 });
 
 test.describe('allowed-actions request fails', () => {
-    test('S21: a failed allowed-actions request falls back to the profile', { tag: ['@epic-367'] }, async ({ page }) => {
+    test('S21: a failed allowed-actions request falls back to the profile', { tag: EPIC_ONLY }, async ({ page }) => {
         test.setTimeout(300_000);
         const state = readSmokeState();
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
@@ -693,7 +665,7 @@ test.describe('allowed-actions request fails', () => {
 });
 
 test.describe('certificate without a location permission', () => {
-    test('S22: the Locations tab needs locations list', { tag: ['@epic-367'] }, async ({ page }) => {
+    test('S22: the Locations tab needs locations list', { tag: EPIC_ONLY }, async ({ page }) => {
         test.setTimeout(300_000);
         const state = readSmokeState();
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
@@ -754,7 +726,7 @@ test.describe('owner, detail page', () => {
 });
 
 test.describe('enabled controls end in no refusal', () => {
-    test('S14: no offered single-object action ends in Access denied', { tag: ['@epic-367'] }, async ({ page }) => {
+    test('S14: no offered single-object action ends in Access denied', { tag: EPIC_ONLY }, async ({ page }) => {
         test.setTimeout(600_000);
         const state = readSmokeState();
         if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
@@ -889,7 +861,7 @@ test.describe('grant on one object, detail page', () => {
 });
 
 test.describe('owner and group member, secret and key detail', () => {
-    test('S18: an owner and a group member see their secret and key listed, but not their detail', { tag: ['@epic-367'] }, async ({ page }) => {
+    test('S18: an owner and a group member see their secret and key listed, but not their detail', { tag: EPIC_ONLY }, async ({ page }) => {
         test.setTimeout(480_000);
         const groupSecret = await createGroup(admin, cleanup, `${run}-s18-g`);
         const groupKey = await createGroup(admin, cleanup, `${run}-s18-g2`);
@@ -974,7 +946,7 @@ test.describe('menu and list pages of restricted users', () => {
         expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
         await page.waitForLoadState('networkidle');
         const alerts = await table.alerts.allTextContents();
-        // bug draft: The Secrets page shows 403 error alerts to a user who owns a secret
+        // bug: https://github.com/OmniTrustILM/fe-administrator/issues/2541
         expect(alerts.length > 0 && alerts.every((a) => /403|forbidden|access denied/i.test(a)), `the known symptom is gone, remove test.fail: alerts were ${JSON.stringify(alerts)}`).toBe(true);
         test.fail(true, 'The Secrets page shows 403 error alerts to a user who owns a secret');
         expect(alerts, 'the Secrets page shows no error alert').toEqual([]);
