@@ -7,6 +7,7 @@
   ],
   "timezone": "Europe/Prague",
   "schedule": ["* 0-5 * * 1"],
+  "updateNotScheduled": false,
   "rebaseWhen": "conflicted",
   "labels": ["dependencies"],
   "packageRules": [
