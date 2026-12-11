@@ -32,7 +32,7 @@ test.describe('CVC certificates', () => {
         const uuid = await uploadedCvc(made);
         const detail = await getCertificate(made.admin, uuid);
         expect(detail.certificateType).toBe('CVC');
-        expect([...(detail.supportedOperations as string[])].sort()).toEqual(['rekey', 'renew', 'validate', 'validateChain']);
+        expect([...(detail.supportedOperations as string[])].sort()).toEqual(['checkCompliance', 'rekey', 'renew', 'validate', 'validateChain']);
     });
 
     test('S40: the chain of an uploaded CVC certificate is served', { tag: REGRESSION }, async ({ made }) => {
@@ -45,7 +45,7 @@ test.describe('CVC certificates', () => {
         const uuid = await uploadedCvc(made);
         const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [uuid]);
         expect(compliance.status, compliance.text.slice(0, 300)).toBe(204);
-        expect((await getCertificate(made.admin, uuid)).complianceStatus, 'a CVC has no RA profile, so no compliance profile applies').toBe('ok');
+        expect((await getCertificate(made.admin, uuid)).complianceStatus, 'a CVC has no RA profile, so no compliance profile applies').toBe('not_checked');
     });
 
     test('S41: a push of a CVC certificate to a location is refused with 422', { tag: REGRESSION }, async ({ made }) => {
