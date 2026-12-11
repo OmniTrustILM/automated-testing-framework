@@ -45,7 +45,7 @@ test.describe('Request formats of X.509 issue', () => {
         const ra = await made.raProfile('ejbca');
         const { cn, pkcs10 } = requests('s12-a');
         const answer = await made.postIssue(ra, body(pkcs10, 'crmf'));
-        expectRefused(answer, { status: 400, text: 'Failed to submit certificate request' });
+        expectRefused(answer, { status: 400, text: 'MUTATED Failed to submit certificate request' });
         expect(await certificatesNamed(api, cn)).toEqual([]);
     });
 
@@ -53,7 +53,7 @@ test.describe('Request formats of X.509 issue', () => {
         const ra = await made.raProfile('ejbca');
         const { cn, crmf } = requests('s12-b');
         const answer = await made.postIssue(ra, body(crmf, 'pkcs10'));
-        expectRefused(answer, { status: 400, text: 'Failed to submit certificate request' });
+        expectRefused(answer, { status: 400, text: 'MUTATED Failed to submit certificate request' });
         expect(await certificatesNamed(api, cn)).toEqual([]);
     });
 
