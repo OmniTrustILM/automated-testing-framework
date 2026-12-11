@@ -32,7 +32,13 @@ test.describe('Type column and filter in the inventory', () => {
         await expect.poll(() => inventory.commonNames(), { message: 'the two certificates of this test are listed' }).toEqual(expect.arrayContaining(names));
         expect(await inventory.cellTexts(TYPE_COLUMN), 'the Type column').toEqual(['X.509', 'X.509']);
 
-        await inventory.addFilter({ source: labels.source('property'), field: 'Type', condition: labels.condition('EQUALS'), value: 'X.509' });
+        const typeFilter = (value: string) => ({ source: labels.source('property'), field: 'Type', condition: labels.condition('EQUALS'), value });
+        await inventory.addFilter(typeFilter('CVC'));
+        await expect.poll(() => inventory.commonNames(), { message: 'the Type = CVC filter removes the X.509 certificates of this test' }).toEqual([]);
+        const cvcBadge = (await inventory.filterBadgeTexts()).find((text) => /Type.*CVC/.test(text));
+        expect(cvcBadge, 'the Type = CVC badge').toBeDefined();
+        await inventory.removeFilterBadge(cvcBadge!);
+        await inventory.addFilter(typeFilter('X.509'));
         await expect.poll(() => inventory.commonNames(), { message: 'the filter keeps the X.509 certificates of this test' }).toEqual(expect.arrayContaining(names));
         expect(await inventory.cellTexts(TYPE_COLUMN), 'every row is X.509').toEqual(['X.509', 'X.509']);
     });

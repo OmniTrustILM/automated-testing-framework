@@ -8,6 +8,8 @@ import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
 import { widgetTitled } from '../../../pages/ui/widget';
 import { CVCA_DER } from '../../../utils/cvcFixtures';
+import { certificate } from '../../../utils/regression/inventory/importFixtures';
+import { ownCommonName } from '../../../utils/regression/ledger/runState';
 import { test } from '../../../utils/epic259Utils';
 
 test.describe('CVC certificate detail page', () => {
@@ -18,10 +20,21 @@ test.describe('CVC certificate detail page', () => {
         expect(answer.status, answer.text.slice(0, 300)).toBe(201);
         const uuid = String((answer.json as { uuid: string }).uuid);
 
+        const x509 = await made.upload(Buffer.from(certificate(`${ownCommonName('s42').split('.')[0]}.example.test`).pem), 's42-x509');
+        expect(x509.status, x509.text.slice(0, 300)).toBe(201);
+
         await loginAsSmokeUser(page, env);
         const detail = new CertificateDetailPage(page);
+        await detail.goToDetail(String((x509.json as { uuid: string }).uuid));
+        await expect(detail.certificateProperties, 'control: the X.509 detail loaded').toBeVisible();
+        await detail.header.openMenu();
+        await expect(detail.revokeButton, 'control: the X.509 detail offers Revoke').toHaveCount(1);
+        await expect(detail.checkComplianceButton, 'control: the X.509 detail offers Check compliance').toHaveCount(1);
+        await detail.header.closeMenu();
+
         await detail.goToDetail(uuid);
         await expect(detail.certificateProperties, 'the shared properties are shown').toBeVisible();
+        await expect(page.getByRole('alert'), 'the page opened without an error').toHaveCount(0);
         for (const row of [/^State Issued/, /^Fingerprint [0-9a-f]{64}/, /^Public Key Algorithm /]) {
             await expect(detail.certificateProperties.getByRole('row', { name: row }), `shared row ${row}`).toBeVisible();
         }
