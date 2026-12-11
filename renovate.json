@@ -10,6 +10,10 @@
   "updateNotScheduled": false,
   "rebaseWhen": "conflicted",
   "labels": ["dependencies"],
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* 0-5 * * 1"]
+  },
   "packageRules": [
     {
       "description": "The microk8s pipeline is not in use: no updates for its workflows and actions.",
