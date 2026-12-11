@@ -30,6 +30,7 @@ test.describe('CVC certificate detail page', () => {
         await detail.header.openMenu();
         await expect(detail.revokeButton, 'control: the X.509 detail offers Revoke').toHaveCount(1);
         await expect(detail.checkComplianceButton, 'control: the X.509 detail offers Check compliance').toHaveCount(1);
+        await expect(page.getByRole('button', { name: /^Copy/ }), 'control: the X.509 detail offers Copy').not.toHaveCount(0);
         await detail.header.closeMenu();
 
         await detail.goToDetail(uuid);
