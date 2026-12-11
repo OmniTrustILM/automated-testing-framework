@@ -140,11 +140,65 @@ const short = (v: unknown): unknown => {
     return text !== undefined && text.length > 120 ? `${text.slice(0, 117)}…` : v;
 };
 
+/**
+ * How the validator reads the unions of the published document whose `oneOf` branches overlap, so a plain `oneOf` matches several:
+ * - a union with a `discriminator.mapping` selects its branch by the mapping (its branches do not pin the property themselves);
+ * - `marked`: a V2|V3 pair without a discriminator selects V3 when the property only V3 requires is present, V2 when it is absent;
+ * - `untyped`: V2 attribute content, which carries no discriminator on the wire and whose `ObjectAttributeContentV2.data` takes any value,
+ *   is read as `anyOf`, so the type of V2 content is not checked. The maintainers keep that shape until V2 sunsets
+ *   (interface-documentation#245, its redocly.yaml); the test reports it.
+ */
+export interface UnionReading {
+    marked: Readonly<Record<string, { property: string; branch: string }>>;
+    untyped: readonly string[];
+}
+
+export const DOCUMENT_UNIONS: UnionReading = {
+    marked: { AttributeContent: { property: 'contentType', branch: 'BaseAttributeContentDtoV3' } },
+    untyped: ['BaseAttributeContentDtoV2'],
+};
+
+function readableUnions(doc: OpenApiDocument, reading: UnionReading): { doc: OpenApiDocument; untyped: string[] } {
+    const schemas = doc.components?.schemas;
+    if (!schemas) return { doc, untyped: [] };
+    const copy: Record<string, JsonObject> = { ...schemas };
+    const untyped: string[] = [];
+    const refName = (b: JsonObject): string | undefined => (typeof b.$ref === 'string' ? b.$ref.split('/').pop() : undefined);
+    for (const [name, schema] of Object.entries(schemas)) {
+        const branches = schema.oneOf as JsonObject[] | undefined;
+        if (!Array.isArray(branches)) continue;
+        const discriminator = schema.discriminator as { propertyName?: string; mapping?: Record<string, string> } | undefined;
+        const marked = reading.marked[name];
+        if (discriminator?.propertyName && discriminator.mapping && Object.keys(discriminator.mapping).length) {
+            const { propertyName, mapping } = discriminator;
+            // A mapping value is a $ref or a bare schema name. A branch the mapping does not name stays as it is.
+            const target = (m: string): string => (m.includes('/') ? m : `#/components/schemas/${m}`);
+            const pinned = branches.map((b) => {
+                const values = Object.keys(mapping).filter((v) => target(mapping[v]) === b.$ref);
+                return values.length ? { allOf: [b, { required: [propertyName], properties: { [propertyName]: { enum: values } } }] } : b;
+            });
+            copy[name] = { ...schema, oneOf: pinned };
+        } else if (marked) {
+            copy[name] = { ...schema, oneOf: branches.map((b) => ({ allOf: [b, refName(b) === marked.branch ? { required: [marked.property] } : { not: { required: [marked.property] } }] })) };
+        } else if (reading.untyped.includes(name)) {
+            const { oneOf, ...rest } = schema;
+            copy[name] = { ...rest, anyOf: oneOf };
+            untyped.push(name);
+        }
+    }
+    return { doc: { ...doc, components: { ...doc.components, schemas: copy } }, untyped };
+}
+
 export class OpenApiValidator {
     private readonly ajv = newAjv();
     private readonly compiled = new Map<string, ValidateFunction>();
+    readonly doc: OpenApiDocument;
+    /** Unions read as `anyOf`, whose content type is not checked (DOCUMENT_UNIONS.untyped). */
+    readonly untyped: readonly string[];
 
-    constructor(readonly doc: OpenApiDocument) {}
+    constructor(doc: OpenApiDocument, reading: UnionReading = DOCUMENT_UNIONS) {
+        ({ doc: this.doc, untyped: this.untyped } = readableUnions(doc, reading));
+    }
 
     has(use: SchemaUse): boolean {
         return this.rawSchema(use) !== undefined;

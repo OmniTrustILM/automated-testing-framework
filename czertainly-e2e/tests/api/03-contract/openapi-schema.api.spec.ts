@@ -3,6 +3,7 @@
  * ilm#428, ilm#442. Existing objects are only read; own seeds are create-only and recorded in the ledger before the first assertion.
  */
 import { LONG_TEST_MS, WIDE_SWEEP_TEST_MS } from '../../../utils/regression/timeouts';
+import type { TestInfo } from '@playwright/test';
 import { expect, test } from '../../../fixtures/regressionFixtures';
 import { readJsonOk, send, searchPage, readAnswer } from '../../../utils/regression/inventory/searchApi';
 import { certById } from '../../../utils/regression/inventory/seedFull';
@@ -12,7 +13,7 @@ import { runName } from '../../../utils/regression/ledger/runState';
 import { uniqueSuffix } from '../../../utils/regression/text';
 import { certificateSeedPlan } from '../../../utils/regression/inventory/seedRows';
 import {
-    dateTimeZoneProblems, describeViolations, isBase64, openapiSource, OpenApiValidator, pageProblems, SchemaUse,
+    dateTimeZoneProblems, describeViolations, isBase64, openapiSource, OpenApiValidator, pageProblems, SchemaUse, Violation,
 } from '../../../utils/regression/inventory/openapiValidator';
 import { hasRunFamilyPrefix } from '../../../utils/regression/run/runId';
 import { testMeta, tags } from '../../../utils/regression/tags';
@@ -24,19 +25,57 @@ import { contentWithData } from '../../../utils/regression/inventory/credentials
 const ISSUES = ['ilm#428', 'ilm#442'];
 const DAY_MS = 24 * 3600 * 1000;
 
-/** The validator of the run's OpenAPI document; every test declares the `openapi-document` need, which skips when there is none. */
-function loadedDocument(): OpenApiValidator {
+/**
+ * The validator of the run's OpenAPI document; every test declares the `openapi-document` need, which skips when there is none.
+ * Overlapping unions are read as DOCUMENT_UNIONS says; the test records the ones whose content type it cannot check.
+ */
+function loadedDocument(testInfo: TestInfo): OpenApiValidator {
     const src = openapiSource();
     if ('skip' in src) throw new Error(src.skip);
-    return new OpenApiValidator(src.doc);
+    const v = new OpenApiValidator(src.doc);
+    if (v.untyped.length) testInfo.annotations.push({ type: 'document-limitation', description: `the type of the content is not checked, the document cannot tell it (interface-documentation#245): ${v.untyped.join(', ')}` });
+    return v;
 }
 
 const response = (path: string, method: 'get' | 'post' = 'get'): SchemaUse => ({ kind: 'response', path, method, status: '200' });
 
-/** Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming). */
-function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse): string {
+/**
+ * Violations that a filed bug of the document explains. They never fail a row on their own: they are recorded as a `known-bug`
+ * annotation and collected, and only the rows that carry the bug (`bug` in their meta) assert them, after `test.fail()`.
+ */
+const DOCUMENT_BUGS: ReadonlyArray<{ bug: string; reason: string; is: (x: Violation) => boolean; canShow: (body: unknown) => boolean }> = [
+    // connectorInterface is published as `type: "null"` beside its $ref: an object fails "must be null", a null fails "must be object".
+    {
+        bug: 'interfaces#1221',
+        reason: 'connectorInterface is published as type "null" beside its $ref',
+        is: (x) => /\/connectorInterface$/.test(x.instancePath) && (x.message.startsWith('must be null') || (x.message.startsWith('must be object') && x.value === null)),
+        canShow: (body) => /"connectorInterface":(\{|null)/.test(JSON.stringify(body ?? null)),
+    },
+];
+
+/** The known bug of a row: skips the row when no answer holds an object that can show it; returns the `test.fail()` reason. */
+function knownBug(row: string, bug: string, known: readonly string[], bodies: readonly unknown[]): string {
+    const b = DOCUMENT_BUGS.find((x) => x.bug === bug);
+    if (!b) throw new Error(`${row}: ${bug} is not in DOCUMENT_BUGS`);
+    test.skip(!known.length && !bodies.some((body) => b.canShow(body)), `${row}: the tier holds no object that can show ${bug}`);
+    return `${bug}: ${b.reason}; remove the row's bug once it is fixed`;
+}
+
+/**
+ * Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming).
+ * Only a row that carries a bug passes `known`: its violations of DOCUMENT_BUGS are left out of the text and pushed to `known`
+ * as `<bug> <label> <path>`. Without `known` every violation fails the row.
+ */
+function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, known?: string[]): string {
     if (p.status !== 200) return `${label}: answered ${p.status} ${p.text.slice(0, 160)}`;
-    const violations = v.validate(use, p.json);
+    const all = v.validate(use, p.json);
+    const violations = all.filter((x) => {
+        const bug = DOCUMENT_BUGS.find((b) => b.is(x));
+        if (!bug || !known) return true;
+        known.push(`${bug.bug} ${label} ${x.instancePath}`);
+        testInfo.annotations.push({ type: 'known-bug', description: `${bug.bug}: ${label} ${x.instancePath} ${x.message}` });
+        return false;
+    });
     const extra = v.extraMembers(use, p.json);
     if (extra.length) testInfo.annotations.push({ type: 'extra-members', description: `${label}: ${extra.slice(0, 8).join(', ')}${extra.length > 8 ? ` … ${extra.length - 8} more` : ''}` });
     const zones = dateTimeZoneProblems(p.json);
@@ -92,7 +131,7 @@ test.describe('OpenAPI schema of the certificate detail', { tag: tags.api }, () 
             }),
             async ({ api, own }, testInfo) => {
                 test.setTimeout(LONG_TEST_MS);
-                const v = loadedDocument();
+                const v = loadedDocument(testInfo);
                 const target = await pick(api, testInfo, own.spec, id);
                 test.skip(!target && id.startsWith('existing-'), 'the tier holds fewer certificates than this row needs');
                 const { uuid, ownObject, commonName } = target!;
@@ -136,10 +175,12 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
         list: { method: 'GET' | 'POST'; url: string; body?: JsonObject; member?: string };
         /** Detail GETs per row: the OpenAPI path template and the concrete URL. */
         details: Array<{ path: string; url: (row: JsonObject) => string | undefined }>;
+        /** A filed bug of the document that the detail shows: asserted after `test.fail()`. */
+        bug?: string;
     }
     const SEARCH = { itemsPerPage: 10, pageNumber: 1, filters: [] };
     const RESOURCES: Resource[] = [
-        { name: 'authority', list: { method: 'GET', url: '/api/v1/authorities' }, details: [{ path: '/v1/authorities/{uuid}', url: (r) => `/api/v1/authorities/${r.uuid}` }] },
+        { name: 'authority', list: { method: 'GET', url: '/api/v1/authorities' }, details: [{ path: '/v1/authorities/{uuid}', url: (r) => `/api/v1/authorities/${r.uuid}` }], bug: 'interfaces#1221' },
         {
             name: 'raProfile',
             list: { method: 'GET', url: '/api/v1/raProfiles' },
@@ -152,10 +193,11 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
         { name: 'credential', list: { method: 'GET', url: '/api/v1/credentials' }, details: [{ path: '/v1/credentials/{uuid}', url: (r) => `/api/v1/credentials/${r.uuid}` }] },
         { name: 'connector', list: { method: 'GET', url: '/api/v1/connectors' }, details: [{ path: '/v1/connectors/{uuid}', url: (r) => `/api/v1/connectors/${r.uuid}` }] },
         { name: 'group', list: { method: 'GET', url: '/api/v1/groups' }, details: [{ path: '/v1/groups/{uuid}', url: (r) => `/api/v1/groups/${r.uuid}` }] },
-        { name: 'key', list: { method: 'POST', url: '/api/v1/keys', body: SEARCH, member: 'cryptographicKeys' }, details: [{ path: '/v1/keys/{uuid}', url: (r) => `/api/v1/keys/${r.uuid}` }] },
+        // A list row is a key item; the key detail is addressed by the key the item belongs to (keyWrapperUuid).
+        { name: 'key', list: { method: 'POST', url: '/api/v1/keys', body: SEARCH, member: 'cryptographicKeys' }, details: [{ path: '/v1/keys/{uuid}', url: (r) => (r.keyWrapperUuid ? `/api/v1/keys/${r.keyWrapperUuid}` : undefined) }] },
         { name: 'discovery', list: { method: 'POST', url: '/api/v1/discoveries/list', body: SEARCH, member: 'discoveries' }, details: [{ path: '/v1/discoveries/{uuid}', url: (r) => `/api/v1/discoveries/${r.uuid}` }] },
         { name: 'customAttribute', list: { method: 'GET', url: '/api/v1/attributes/custom' }, details: [{ path: '/v1/attributes/custom/{uuid}', url: (r) => `/api/v1/attributes/custom/${r.uuid}` }] },
-        { name: 'oidEntry', list: { method: 'POST', url: '/api/v1/oids/list', body: SEARCH, member: 'items' }, details: [{ path: '/v1/oids/{oid}', url: (r) => (r.oid ? `/api/v1/oids/${encodeURIComponent(String(r.oid))}` : undefined) }] },
+        { name: 'oidEntry', list: { method: 'POST', url: '/api/v1/oids/list', body: SEARCH, member: 'oidEntries' }, details: [{ path: '/v1/oids/{oid}', url: (r) => (r.oid ? `/api/v1/oids/${encodeURIComponent(String(r.oid))}` : undefined) }] },
     ];
 
     async function rowsOfList(api: GuardedApi, l: Resource['list']): Promise<{ status: number; rows?: JsonObject[]; text: string }> {
@@ -168,12 +210,12 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
     for (const r of RESOURCES) {
         test(`the existing ${r.name} detail conforms to the OpenAPI document`,
             testMeta({
-                id: 'API-GEN-24', row: r.name, prio: 'P1', issue: ISSUES, needs: 'openapi-document',
+                id: 'API-GEN-24', row: r.name, prio: 'P1', issue: ISSUES, needs: 'openapi-document', ...(r.bug ? { bug: r.bug } : {}),
                 rule: ['ilm#428: the OpenAPI document is the oracle of the detail shape; read-only on existing objects', 'a SECRET attribute is serialised without data (ResponseAttributeSerializer)', 'the detail of up to 3 existing objects', ...(r.name === 'credential' ? ['the secret attribute is masked: no data'] : [])],
             }),
             async ({ api }, testInfo) => {
                 test.setTimeout(WIDE_SWEEP_TEST_MS);
-                const v = loadedDocument();
+                const v = loadedDocument(testInfo);
                 const documented = r.details.filter((d) => v.has(response(d.path)));
                 test.skip(!documented.length, `the document has no 200 JSON schema for ${r.details.map((d) => d.path).join(', ')}`);
                 for (const d of r.details.filter((x) => !documented.includes(x))) testInfo.annotations.push({ type: 'not-in-document', description: `GET ${d.path} has no 200 JSON schema in the document` });
@@ -184,12 +226,17 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                 const existing = list.rows!.filter((row) => !hasRunFamilyPrefix(String(row.name ?? row.commonName ?? ''))).slice(0, 3);
                 test.skip(!existing.length, `the tier holds no existing ${r.name} object to read`);
                 const problems: string[] = [];
+                const known: string[] = [];
+                const bodies: unknown[] = [];
+                const read: string[] = [];
                 for (const [i, row] of existing.entries()) {
                     for (const d of documented) {
                         const url = d.url(row);
                         if (!url) continue;
                         const p = await send(api, 'GET', url);
-                        problems.push(conformity(v, testInfo, `${r.name} #${i + 1} ${d.path}`, p, response(d.path)));
+                        problems.push(conformity(v, testInfo, `${r.name} #${i + 1} ${d.path}`, p, response(d.path), r.bug ? known : undefined));
+                        bodies.push(p.json);
+                        read.push(url);
                         if (r.name === 'credential' && p.status === 200) {
                             // The secret masking: a SECRET attribute carries no `data` in any content item.
                             const attributes = ((p.json as JsonObject).attributes ?? []) as JsonObject[];
@@ -197,14 +244,19 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                         }
                     }
                 }
+                expect(read.length, `${r.name}: no listed object gave a detail URL, so no detail was read`).toBeGreaterThan(0);
                 expect(problems.filter(Boolean).join('\n'), `${r.name} details that break the published schema`).toBe('');
+                if (r.bug) {
+                    test.fail(true, knownBug(r.name, r.bug, known, bodies));
+                    expect(known, `${r.name} violations of ${r.bug}`).toEqual([]);
+                }
             });
     }
 
     test('the own group and custom attribute of the certificate seed conform to the OpenAPI document',
         testMeta({ id: 'API-GEN-24', row: 'own', prio: 'P1', issue: ISSUES, needs: 'openapi-document', rule: ['the list item has null customAttributes, the detail the array', 'with their custom attribute content'] }),
         async ({ api, own }, testInfo) => {
-            const v = loadedDocument();
+            const v = loadedDocument(testInfo);
             const m = await certificateSeedPlan(api, testInfo, own.spec);
             const problems: string[] = [];
             const group = await send(api, 'GET', `/api/v1/groups/${m.groupUuids.a}`);
@@ -217,7 +269,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
     test('the current user\'s list views conform to the OpenAPI document',
         testMeta({ id: 'API-GEN-24', row: 'listViews', prio: 'P1', issue: ISSUES, needs: 'openapi-document', rule: ['core#2034 (per-user saved views); the detail of a view is the list item (no GET by uuid)', 'GET /v1/listViews?resource=certificates'] }),
         async ({ api }, testInfo) => {
-            const v = loadedDocument();
+            const v = loadedDocument(testInfo);
             const p = await send(api, 'GET', '/api/v1/listViews', { params: { resource: 'certificates' } });
             test.skip(p.status === 404, '/v1/listViews answers 404 on this build');
             const problems = conformity(v, testInfo, 'list views', p, response('/v1/listViews'));
@@ -233,6 +285,8 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
         path: string;
         url: string;
         params?: Record<string, string>;
+        /** A filed document bug every run on this tier shows here (see DOCUMENT_BUGS). */
+        bug?: string;
     }
     const SEARCH_BODY = { itemsPerPage: 10, pageNumber: 1, filters: [] };
     // Lists behind a sidebar page (fe-administrator Sidebar) and the dashboard statistics. Side-effect GETs (approvals) are left out.
@@ -245,11 +299,11 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
         { name: 'locations', method: 'POST', path: '/v1/locations', url: '/api/v1/locations' },
         { name: 'secrets', method: 'POST', path: '/v1/secrets', url: '/api/v1/secrets' },
         { name: 'entities', method: 'POST', path: '/v1/entities/list', url: '/api/v1/entities/list' },
-        { name: 'vaults', method: 'POST', path: '/v1/vaults/list', url: '/api/v1/vaults/list' },
+        { name: 'vaults', method: 'POST', path: '/v1/vaults/list', url: '/api/v1/vaults/list', bug: 'interfaces#1221' },
         { name: 'vaultProfiles', method: 'POST', path: '/v1/vaultProfiles/list', url: '/api/v1/vaultProfiles/list' },
         { name: 'groups', method: 'GET', path: '/v1/groups', url: '/api/v1/groups' },
         { name: 'credentials', method: 'GET', path: '/v1/credentials', url: '/api/v1/credentials' },
-        { name: 'authorities', method: 'GET', path: '/v1/authorities', url: '/api/v1/authorities' },
+        { name: 'authorities', method: 'GET', path: '/v1/authorities', url: '/api/v1/authorities', bug: 'interfaces#1221' },
         { name: 'raProfiles', method: 'GET', path: '/v1/raProfiles', url: '/api/v1/raProfiles' },
         { name: 'acmeProfiles', method: 'GET', path: '/v1/acmeProfiles', url: '/api/v1/acmeProfiles' },
         { name: 'scepProfiles', method: 'GET', path: '/v1/scepProfiles', url: '/api/v1/scepProfiles' },
@@ -271,19 +325,24 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
     for (const e of ENDPOINTS) {
         test(`${e.method} ${e.url} matches the OpenAPI document`,
             testMeta({
-                id: 'API-GEN-25', row: e.name, prio: 'P1', issue: ISSUES, needs: 'openapi-document',
+                id: 'API-GEN-25', row: e.name, prio: 'P1', issue: ISSUES, needs: 'openapi-document', ...(e.bug ? { bug: e.bug } : {}),
                 rule: ['ilm#428 (dates, enums, empty values): the OpenAPI document is the oracle', 'totalPages = ceil(totalItems / itemsPerPage); statistics shape', 'page invariants; every date-time carries a zone designator'],
             }),
             async ({ api }, testInfo) => {
-                const v = loadedDocument();
+                const v = loadedDocument(testInfo);
                 const use = response(e.path, e.method === 'POST' ? 'post' : 'get');
                 test.skip(!v.has(use), `the OpenAPI document has no 200 JSON schema for ${e.method} ${e.path}`);
                 const p = e.method === 'POST' ? await send(api, 'POST', e.url, { data: SEARCH_BODY }) : e.params ? await send(api, 'GET', e.url, { params: e.params }) : await readAnswer(api, e.url);
                 test.skip(p.status === 404, `${e.url} answers 404 on this build: not served here`);
-                const problem = conformity(v, testInfo, e.name, p, use);
+                const known: string[] = [];
+                const problem = conformity(v, testInfo, e.name, p, use, e.bug ? known : undefined);
                 const paging = p.status === 200 ? pageProblems(p.json).map((x) => `${e.name}: ${x}`) : [];
                 if (e.method === 'POST' && p.status === 200) expect(readJsonOk<JsonObject>(p, e.name).itemsPerPage, 'the requested page size is echoed').toBe(10);
                 expect([problem, ...paging].filter(Boolean).join('\n'), `${e.name} breaks the published schema or the page invariants`).toBe('');
+                if (e.bug) {
+                    test.fail(true, knownBug(e.name, e.bug, known, [p.json]));
+                    expect(known, `${e.name} violations of ${e.bug}`).toEqual([]);
+                }
             });
     }
 });
