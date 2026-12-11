@@ -26,6 +26,6 @@ test.describe('Issuance through OTPKI', () => {
         const issued = await made.issue({ uuid: String(raProfile!.uuid), name: RA_PROFILE, authorityUuid: String(authority!.uuid) }, { suffix: 's34', sans: { ip: [] }, keys: newKeyMaterial(3072).keys });
         const detail = await getCertificate(api, issued.uuid);
         expect(detail.state).toBe('issued');
-        expect(detail.certificateType).toBe('X.509');
+        expect(detail.certificateType).toBe('CVC');
     });
 });
