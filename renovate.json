@@ -1,0 +1,26 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "group:allNonMajor"
+  ],
+  "timezone": "Europe/Prague",
+  "schedule": ["* 0-5 * * 1"],
+  "rebaseWhen": "conflicted",
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "The microk8s pipeline is not in use: no updates for its workflows and actions.",
+      "matchFileNames": [
+        ".github/workflows/run-test-folder-action.yml",
+        ".github/workflows/schedule-test-manual-trigger.yml",
+        ".github/workflows/workflow_run_pruner.yml",
+        ".github/actions/create-k8s-cluster/**",
+        ".github/actions/deploy-testkube/**",
+        ".github/actions/upload-results/**"
+      ],
+      "enabled": false
+    }
+  ]
+}
