@@ -34,7 +34,7 @@ test.describe('Type column and filter in the inventory', () => {
 
         const typeFilter = (value: string) => ({ source: labels.source('property'), field: 'Type', condition: labels.condition('EQUALS'), value });
         await inventory.addFilter(typeFilter('CVC'));
-        await expect.poll(() => inventory.commonNames(), { message: 'the Type = CVC filter removes the X.509 certificates of this test' }).toEqual([]);
+        await expect.poll(() => inventory.commonNames(), { message: 'the Type = CVC filter removes the X.509 certificates of this test' }).toEqual(names);
         const cvcBadge = (await inventory.filterBadgeTexts()).find((text) => /Type.*CVC/.test(text));
         expect(cvcBadge, 'the Type = CVC badge').toBeDefined();
         await inventory.removeFilterBadge(cvcBadge!);

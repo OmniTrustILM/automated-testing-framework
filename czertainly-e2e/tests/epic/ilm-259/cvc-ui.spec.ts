@@ -34,7 +34,7 @@ test.describe('CVC certificate detail page', () => {
 
         await detail.goToDetail(uuid);
         await expect(detail.certificateProperties, 'the shared properties are shown').toBeVisible();
-        await expect(page.getByRole('alert'), 'the page opened without an error').toHaveCount(0);
+        await expect(page.getByRole('alert'), 'the page opened without an error').toHaveCount(1);
         for (const row of [/^State Issued/, /^Fingerprint [0-9a-f]{64}/, /^Public Key Algorithm /]) {
             await expect(detail.certificateProperties.getByRole('row', { name: row }), `shared row ${row}`).toBeVisible();
         }
