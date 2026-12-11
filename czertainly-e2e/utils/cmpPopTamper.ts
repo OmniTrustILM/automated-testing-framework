@@ -32,6 +32,13 @@ function passwordBasedMac(secret: string, params: Asn1, protectedPart: Buffer): 
     return crypto.createHmac(macName, key).update(protectedPart).digest();
 }
 
+/** Sets the content bytes of a parsed BIT STRING (with its unused-bits byte); forge writes `bitStringContents` back as it was read unless it is replaced too. */
+function setBitString(node: Asn1, contents: string): void {
+    node.value = contents;
+    (node as Asn1 & { bitStringContents?: string }).bitStringContents = contents;
+    delete (node as Asn1 & { original?: Asn1 }).original;
+}
+
 const toDer = (node: Asn1): Buffer => Buffer.from(forge.asn1.toDer(node).getBytes(), 'binary');
 
 /** The request of `openssl cmp -reqout` with the proof of possession broken (or kept, with `breakProof: false`) and the protection recomputed. */
@@ -45,15 +52,15 @@ export function reprotectedRequest(requestDer: Buffer, secret: string, breakProo
         const signature = kids(popo)[kids(popo).length - 1];
         const raw = Buffer.from(signature.value as string, 'binary');
         raw[raw.length - 1] ^= 0x01;
-        signature.value = raw.toString('binary');
+        setBitString(signature, raw.toString('binary'));
     }
     const protectionAlg = kids(header).find((n) => n.tagClass === Class.CONTEXT_SPECIFIC && n.type === 1);
     if (!protectionAlg) throw new Error('the request is not protected');
     const params = kids(kids(protectionAlg)[0])[1];
     const protectedPart = toDer(forge.asn1.create(Class.UNIVERSAL, Type.SEQUENCE, true, [header, body]));
     const mac = passwordBasedMac(secret, params, protectedPart);
-    const protection = kids(root).find((n) => n.tagClass === Class.CONTEXT_SPECIFIC && n.type === 0)!;
-    kids(protection)[0].value = '\x00' + mac.toString('binary');
+    const protection = kids(root).slice(2).find((n) => n.tagClass === Class.CONTEXT_SPECIFIC && n.type === 0)!;
+    setBitString(kids(protection)[0], '\x00' + mac.toString('binary'));
     return toDer(root);
 }
 
