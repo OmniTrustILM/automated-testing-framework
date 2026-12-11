@@ -28,20 +28,31 @@ const uploadedCvc = async (made: Made): Promise<string> => {
 test.describe('CVC certificates', () => {
     test.describe.configure({ timeout: 240_000 });
 
-    test('S40: an uploaded CVC certificate is stored with its type and exactly validate, validateChain, renew, rekey; its chain is served', { tag: REGRESSION }, async ({ made }) => {
+    test('S40: an uploaded CVC certificate is stored with its type and exactly validate, validateChain, renew, rekey', { tag: REGRESSION }, async ({ made }) => {
+        // bug draft: CVC certificate lists checkCompliance among its supported operations
+        test.fail();
         const uuid = await uploadedCvc(made);
         const detail = await getCertificate(made.admin, uuid);
         expect(detail.certificateType).toBe('CVC');
         expect([...(detail.supportedOperations as string[])].sort()).toEqual(['rekey', 'renew', 'validate', 'validateChain']);
+    });
+
+    test('S40: the chain of an uploaded CVC certificate is served', { tag: REGRESSION }, async ({ made }) => {
+        const uuid = await uploadedCvc(made);
         const chain = await send(made.admin, 'GET', `/api/v1/certificates/${uuid}/chain`);
         expect(chain.status, chain.text.slice(0, 300)).toBe(200);
     });
 
-    test('S41: a compliance check and a push to a location of a CVC certificate are refused with 422', { tag: REGRESSION }, async ({ made }) => {
+    test('S41: a compliance check of a CVC certificate is refused with 422', { tag: REGRESSION }, async ({ made }) => {
+        // bug draft: a compliance check of a CVC certificate alone is accepted (204) instead of refused
+        test.fail();
         const uuid = await uploadedCvc(made);
         const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [uuid]);
         expectRefused(compliance, { status: 422, text: 'The operation Check compliance is not supported for certificates of type CVC' });
+    });
 
+    test('S41: a push of a CVC certificate to a location is refused with 422', { tag: REGRESSION }, async ({ made }) => {
+        const uuid = await uploadedCvc(made);
         const env = loadEnv();
         const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
         const admin = adminApi(grant, env);

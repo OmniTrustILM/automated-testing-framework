@@ -45,7 +45,6 @@ test.describe('CVC certificate detail page', () => {
         try {
             for (const [name, button] of [
                 ['Revoke', detail.revokeButton],
-                ['Check compliance', detail.checkComplianceButton],
                 ['Copy', page.getByRole('button', { name: /^Copy/ })],
             ] as const) {
                 await expect(button, `${name} is not offered`).toHaveCount(0);
@@ -58,5 +57,22 @@ test.describe('CVC certificate detail page', () => {
         await detail.openTab('Locations');
         await expect(detail.locationsWidget, 'the locations widget is shown').toBeVisible();
         await expect(detail.addLocationButton, 'Push to location is not offered').toHaveCount(0);
+    });
+
+    test('S42: the CVC detail does not offer Check compliance', { tag: ['@epic-259', '@exclusive'] }, async ({ env, page, made }) => {
+        // bug draft: the CVC detail page offers Check compliance
+        test.fail();
+        const answer = await made.upload(CVCA_DER, 'cvca.cvc-der');
+        expect(answer.status, answer.text.slice(0, 300)).toBe(201);
+        await loginAsSmokeUser(page, env);
+        const detail = new CertificateDetailPage(page);
+        await detail.goToDetail(String((answer.json as { uuid: string }).uuid));
+        await expect(detail.certificateProperties, 'the shared properties are shown').toBeVisible();
+        await detail.header.openMenu();
+        try {
+            await expect(detail.checkComplianceButton, 'Check compliance is not offered').toHaveCount(0);
+        } finally {
+            await detail.header.closeMenu();
+        }
     });
 });

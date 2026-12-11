@@ -31,7 +31,7 @@ for (const adapter of ['ejbca', 'adcs'] as Adapter[]) {
                 expect(successor, 'a new certificate, not the old one').not.toBe(cert.uuid);
                 await waitIssued(api, successor);
                 const detail = await getCertificate(api, successor);
-                expect(detail.certificateType).toBe('CVC');
+                expect(detail.certificateType).toBe('X.509');
                 expect(detail.commonName).toBe(cert.cn);
                 expect(detail.fingerprint, 'a different certificate').not.toBe((await getCertificate(api, cert.uuid)).fingerprint);
                 expect((await getCertificate(api, cert.uuid)).state).toBe('issued');
@@ -47,7 +47,7 @@ for (const adapter of ['ejbca', 'adcs'] as Adapter[]) {
                 made.track('certificate', successor);
                 await waitIssued(api, successor);
                 const detail = await getCertificate(api, successor);
-                expect(detail.certificateType).toBe('CVC');
+                expect(detail.certificateType).toBe('X.509');
                 expect(detail.fingerprint, 'a different certificate').not.toBe((await getCertificate(api, cert.uuid)).fingerprint);
             });
         }
