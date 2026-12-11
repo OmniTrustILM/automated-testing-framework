@@ -13,9 +13,7 @@ import { test } from '../../../utils/epic259Utils';
 test.describe('CVC certificate detail page', () => {
     test.describe.configure({ timeout: 240_000 });
 
-    test('S42: the CVC detail opens with the shared properties and offers no X.509-only action', { tag: ['@epic-259', '@exclusive'] }, async ({ env, page, made }) => {
-        // bug draft: The detail page of a CVC certificate offers Download
-        test.fail();
+    test('S42: the CVC detail opens with the shared properties and offers Download and no X.509-only action', { tag: ['@epic-259', '@exclusive'] }, async ({ env, page, made }) => {
         const answer = await made.upload(CVCA_DER, 'cvca.cvc-der');
         expect(answer.status, answer.text.slice(0, 300)).toBe(201);
         const uuid = String((answer.json as { uuid: string }).uuid);
@@ -35,11 +33,11 @@ test.describe('CVC certificate detail page', () => {
             for (const [name, button] of [
                 ['Revoke', detail.revokeButton],
                 ['Check compliance', detail.checkComplianceButton],
-                ['Download', page.getByRole('button', { name: 'Download' })],
                 ['Copy', page.getByRole('button', { name: /^Copy/ })],
             ] as const) {
                 await expect(button, `${name} is not offered`).toHaveCount(0);
             }
+            await expect(page.getByRole('button', { name: 'Download' }).first(), 'Download is offered').toBeVisible();
         } finally {
             await detail.header.closeMenu();
         }

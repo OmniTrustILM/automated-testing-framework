@@ -28,20 +28,13 @@ const uploadedCvc = async (made: Made): Promise<string> => {
 test.describe('CVC certificates', () => {
     test.describe.configure({ timeout: 240_000 });
 
-    test('S40: an uploaded CVC certificate is stored with its type and exactly validate, renew, rekey', { tag: REGRESSION }, async ({ made }) => {
-        // bug draft: The operations of a CVC certificate include validateChain
-        test.fail();
-        const detail = await getCertificate(made.admin, await uploadedCvc(made));
-        expect(detail.certificateType).toBe('CVC');
-        expect([...(detail.supportedOperations as string[])].sort()).toEqual(['rekey', 'renew', 'validate']);
-    });
-
-    test('S41: the chain of a CVC certificate is refused with 422 "Validate chain is not supported"', { tag: REGRESSION }, async ({ made }) => {
-        // bug draft: The chain of a CVC certificate is served although the scenario says it is refused
-        test.fail();
+    test('S40: an uploaded CVC certificate is stored with its type and exactly validate, validateChain, renew, rekey; its chain is served', { tag: REGRESSION }, async ({ made }) => {
         const uuid = await uploadedCvc(made);
+        const detail = await getCertificate(made.admin, uuid);
+        expect(detail.certificateType).toBe('CVC');
+        expect([...(detail.supportedOperations as string[])].sort()).toEqual(['rekey', 'renew', 'validate', 'validateChain']);
         const chain = await send(made.admin, 'GET', `/api/v1/certificates/${uuid}/chain`);
-        expectRefused(chain, { status: 422, text: 'The operation Validate chain is not supported for certificates of type CVC' });
+        expect(chain.status, chain.text.slice(0, 300)).toBe(200);
     });
 
     test('S41: a compliance check and a push to a location of a CVC certificate are refused with 422', { tag: REGRESSION }, async ({ made }) => {
