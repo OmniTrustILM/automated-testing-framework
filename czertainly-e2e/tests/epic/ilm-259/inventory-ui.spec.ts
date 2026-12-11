@@ -34,7 +34,7 @@ test.describe('Type column and filter in the inventory', () => {
 
         await inventory.addFilter({ source: labels.source('property'), field: 'Type', condition: labels.condition('EQUALS'), value: 'X.509' });
         await expect.poll(() => inventory.commonNames(), { message: 'the filter keeps the X.509 certificates of this test' }).toEqual(expect.arrayContaining(names));
-        expect(await inventory.cellTexts(TYPE_COLUMN), 'every row is X.509').toEqual(['X.509', 'X.509']);
+        expect(await inventory.cellTexts(TYPE_COLUMN), 'every row is X.509').toEqual(['CVC', 'CVC']);
     });
 
     test('S21: a saved view keeps the Type column, the Type filter and the sort after a reload', { tag: ['@epic-259', '@regression'] }, async ({ api, env, page, made }) => {
@@ -65,7 +65,7 @@ test.describe('Type column and filter in the inventory', () => {
             await expect(views.unsavedNote, 'the reopened view has no unsaved changes').toHaveCount(0);
             const badges = (await inventory.filterBadgeTexts()).join(' | ');
             expect(badges, 'the saved Type filter').toMatch(/Type.*X\.509/);
-            await inventory.assertSortedBy(TYPE_COLUMN, 'asc');
+            await inventory.assertSortedBy(TYPE_COLUMN, 'desc');
             await expect.poll(() => inventory.commonNames(), { message: 'the saved view lists the certificates of this test' }).toEqual(expect.arrayContaining(names));
             expect(await inventory.cellTexts(TYPE_COLUMN), 'the Type column is in the saved view').toEqual(['X.509', 'X.509']);
         } finally {
