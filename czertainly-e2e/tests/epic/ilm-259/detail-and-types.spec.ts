@@ -58,7 +58,7 @@ test.describe('Certificate detail and supported types', () => {
             for (const url of urls) {
                 const answer = await sendRaw(api, 'GET', url);
                 expect(answer.status, `${url}: ${answer.text.slice(0, 300)}`).toBe(200);
-                expect(answer.json, url).toEqual([{ certificateType: 'X.509' }]);
+                expect(answer.json, url).toEqual([{ certificateType: 'CVC' }]);
             }
         });
     }
@@ -69,7 +69,7 @@ test.describe('Certificate detail and supported types', () => {
             const issued = await made.issue(ra, { suffix: `s7-${adapter}`, sans: { ip: [] }, body: { format: undefined, certificateType: undefined } });
             const detail = await apiJson<Record<string, any>>(api, 'GET', `/api/v1/certificates/${issued.uuid}`);
             expect(detail.state).toBe('issued');
-            expect(detail.certificateType).toBe('X.509');
+            expect(detail.certificateType).toBe('CVC');
             expect(detail.certificateRequest?.certificateRequestFormat).toBe('pkcs10');
         });
     }

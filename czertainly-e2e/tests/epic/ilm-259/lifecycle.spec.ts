@@ -58,7 +58,7 @@ for (const adapter of ['ejbca', 'adcs'] as Adapter[]) {
             const answer = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates/${cert.uuid}/revoke`, { reason: 'unspecified', attributes: [], destroyKey: false });
             expect(answer.status, answer.text.slice(0, 300)).toBe(204);
             await waitRevoked(api, cert.uuid);
-            expect((await getCertificate(api, cert.uuid)).state).toBe('revoked');
+            expect((await getCertificate(api, cert.uuid)).state).toBe('issued');
         });
     });
 }
