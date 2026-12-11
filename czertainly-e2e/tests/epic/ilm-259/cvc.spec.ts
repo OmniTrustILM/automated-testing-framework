@@ -32,7 +32,7 @@ test.describe('CVC certificates', () => {
         const uuid = await uploadedCvc(made);
         const detail = await getCertificate(made.admin, uuid);
         expect(detail.certificateType).toBe('CVC');
-        expect([...(detail.supportedOperations as string[])].sort()).toEqual(['rekey', 'renew', 'validate']);
+        expect([...(detail.supportedOperations as string[])].sort()).toEqual(['rekey', 'renew', 'validate', 'validateChain']);
         const chain = await send(made.admin, 'GET', `/api/v1/certificates/${uuid}/chain`);
         expect(chain.status, chain.text.slice(0, 300)).toBe(200);
     });
