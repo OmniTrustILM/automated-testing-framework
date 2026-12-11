@@ -16,10 +16,10 @@ const nameOfAdapter = (adapter: Adapter): string => (adapter === 'ejbca' ? 'EJBC
 
 interface Refusal { label: string; certificateType: string; format?: string; message: (raName: string) => string }
 const REFUSED_TYPES: Refusal[] = [
-    { label: 'CVC without a format', certificateType: 'CVC', message: (ra) => `The authority of the RA profile ${ra} does not issue certificates of type CVC` },
-    { label: 'CVC with format pkcs10', certificateType: 'CVC', format: 'pkcs10', message: () => 'The request format pkcs10 is not supported for certificates of type CVC' },
-    { label: 'SSH without a format', certificateType: 'SSH', message: () => 'Unsupported certificate type: SSHX' },
-    { label: 'SSH with format pkcs10', certificateType: 'SSH', format: 'pkcs10', message: () => 'Unsupported certificate type: SSHX' },
+    { label: 'CVC without a format', certificateType: 'CVC', message: (ra) => `The authority of the RA profile ${ra} does not issue certificates of type CVX` },
+    { label: 'CVC with format pkcs10', certificateType: 'CVC', format: 'pkcs10', message: () => 'The request format pkcs10 is not supported for certificates of type CVX' },
+    { label: 'SSH without a format', certificateType: 'SSH', message: () => 'Unsupported certificate type: SSH' },
+    { label: 'SSH with format pkcs10', certificateType: 'SSH', format: 'pkcs10', message: () => 'Unsupported certificate type: SSH' },
 ];
 
 const MALFORMED_TYPES: Array<[string, unknown]> = [
@@ -52,7 +52,7 @@ test.describe('Issue refusals by certificate type', () => {
                 const ra = await made.raProfile(adapter);
                 const { cn, body } = await issueBody(value, 'pkcs10');
                 const answer = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates`, body);
-                expectRefused(answer, { status: 400, text: 'Unable to read HTTP messages' });
+                expectRefused(answer, { status: 400, text: 'Unable to read HTTP message' });
                 expect(await certificatesNamed(api, cn), 'nothing is created').toEqual([]);
             });
         }
