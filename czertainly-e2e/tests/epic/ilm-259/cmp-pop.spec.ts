@@ -37,7 +37,8 @@ test.describe('Proof of possession in CMP', () => {
         const createdAfter = await serverCreatedAfter(api);
         const control = await post(reprotectedRequest(controlDer, run.secret, false));
         await own.issuedNamed(cn, createdAfter, 'CMP ir with an intact proof of possession (positive control)');
-        expect(cmpAnswerStatus(control.body), 'the intact request is accepted: the control proves the re-protection is valid').toMatchObject({ body: 'ip', status: { statusLabel: 'accepted' } });
+        const controlAnswer = cmpAnswerStatus(control.body);
+        expect(controlAnswer, `the intact request is accepted: the control proves the re-protection is valid (HTTP ${control.status}, ${JSON.stringify(controlAnswer.status)})`).toMatchObject({ body: 'ip', status: { statusLabel: 'accepted' } });
         const issuedBefore = (await certificatesNamed(api, cn)).length;
         expect(issuedBefore, 'the control request was issued').toBe(1);
 
