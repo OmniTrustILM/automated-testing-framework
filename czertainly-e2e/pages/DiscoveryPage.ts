@@ -195,12 +195,10 @@ export class DiscoveryPage {
         await expect(headers, 'Discovered Certificates headings, in order').toHaveText(DISCOVERED_CERTIFICATE_HEADERS);
 
         const firstRow = rows.first();
-        const nameCell = await cellByHeader(this.certificateTable, firstRow, 'commonName', 'the Discovered Certificates table');
-        await expect(nameCell, 'first discovered certificate has a name').toHaveText(/\S/);
-
-        const rowText = await firstRow.textContent();
-        expect(rowText).toMatch(/(?:\w{2}:)+\w{2}/); // Fingerprint-like
-        expect(rowText).toMatch(/\d{4}-\d{2}-\d{2}/); // Date-like
+        const cell = (headerId: string) => cellByHeader(this.certificateTable, firstRow, headerId, 'the Discovered Certificates table');
+        await expect(await cell('commonName'), 'first discovered certificate has a name').toHaveText(/\S/);
+        await expect(await cell('notBefore'), 'Valid from is a date and time').toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+        await expect(await cell('fingerprint'), 'Fingerprint is a SHA-256 hex digest').toHaveText(/^[0-9a-f]{64}$/);
     }
 
     async openCertificateDetailsAndVerify() {
