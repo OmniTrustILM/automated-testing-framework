@@ -1,6 +1,6 @@
 export const DISCOVERED_CERTIFICATE_HEADERS = [
-    'Type',
     'Name',
+    'Type',
     'Identifier',
     'Issuer',
     'Valid from',
