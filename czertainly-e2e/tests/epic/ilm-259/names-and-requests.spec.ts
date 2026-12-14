@@ -14,17 +14,13 @@ import { csrFromKey, newKeyPair } from '../../../utils/regression/pkiBuilders';
 import { certificateWithoutCommonName, certificatesNamed, test } from '../../../utils/epic259Utils';
 
 const REGRESSION = ['@epic-259', '@regression'];
-const uuidOf = (answer: { status: number; text: string; json?: unknown }): string => {
-    expect(answer.status, answer.text.slice(0, 300)).toBe(201);
-    return String((answer.json as { uuid: string }).uuid);
-};
 
 test.describe('Display name and renew with a foreign key', () => {
     test('S36: displayName is in the detail, the list row and the content, and is "<empty>" without a CN', { tag: REGRESSION }, async ({ api, made }) => {
         const named = certificate(ownCommonName('s36-cn'));
         const bare = certificateWithoutCommonName();
-        const namedUuid = uuidOf(await made.upload(Buffer.from(named.pem), named.cn));
-        const bareUuid = uuidOf(await made.upload(Buffer.from(bare.pem), 'certificate-without-cn'));
+        const namedUuid = await made.uploadCreated(Buffer.from(named.pem), named.cn);
+        const bareUuid = await made.uploadCreated(Buffer.from(bare.pem), 'certificate-without-cn');
 
         for (const [uuid, fingerprint, expected] of [[namedUuid, named.fingerprint, named.cn], [bareUuid, bare.fingerprint, '<empty>']] as const) {
             expect((await getCertificate(api, uuid)).displayName, `detail of ${expected}`).toBe(expected);

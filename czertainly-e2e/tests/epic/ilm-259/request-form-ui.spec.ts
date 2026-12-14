@@ -36,7 +36,7 @@ test.describe('Add Certificate form', () => {
 
         await form.pasteCsr(csr.pem);
         const uuid = await form.submitIssue({ acceptWarnings: true });
-        made.track('certificate', uuid);
+        made.track({ status: 200, uuid, text: '' }, cn, 'S23 certificate issued through the form');
         await waitIssued(made.admin, uuid);
 
         const detail = await getCertificate(made.admin, uuid);

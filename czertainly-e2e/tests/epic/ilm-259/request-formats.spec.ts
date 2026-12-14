@@ -30,7 +30,7 @@ test.describe('Request formats of X.509 issue', () => {
         test(`S8: issue with certificateType X.509 and format ${format} on EJBCA-NG gives an X.509 certificate with that request format`, { tag: REGRESSION }, async ({ api, made }) => {
             const ra = await made.raProfile('ejbca');
             const { cn, ...built } = requests(`s8-${format}`);
-            const answer = await made.postIssue(ra, body(built[format], format));
+            const answer = await made.postIssue(ra, body(built[format], format), cn);
             expect(answer.status, answer.text.slice(0, 300)).toBe(200);
             const uuid = String((answer.json as { uuid: string }).uuid);
             await waitIssued(api, uuid);
@@ -44,7 +44,7 @@ test.describe('Request formats of X.509 issue', () => {
     test('S12: format crmf with PKCS#10 content is refused with 400 and nothing is created', { tag: REGRESSION }, async ({ api, made }) => {
         const ra = await made.raProfile('ejbca');
         const { cn, pkcs10 } = requests('s12-a');
-        const answer = await made.postIssue(ra, body(pkcs10, 'crmf'));
+        const answer = await made.postIssue(ra, body(pkcs10, 'crmf'), cn);
         expectRefused(answer, { status: 400, text: 'Failed to submit certificate request' });
         expect(await certificatesNamed(api, cn)).toEqual([]);
     });
@@ -52,7 +52,7 @@ test.describe('Request formats of X.509 issue', () => {
     test('S12: format pkcs10 with CRMF content is refused with 400 and nothing is created', { tag: REGRESSION }, async ({ api, made }) => {
         const ra = await made.raProfile('ejbca');
         const { cn, crmf } = requests('s12-b');
-        const answer = await made.postIssue(ra, body(crmf, 'pkcs10'));
+        const answer = await made.postIssue(ra, body(crmf, 'pkcs10'), cn);
         expectRefused(answer, { status: 400, text: 'Failed to submit certificate request' });
         expect(await certificatesNamed(api, cn)).toEqual([]);
     });

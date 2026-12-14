@@ -344,7 +344,7 @@ export class CertificateListPage {
     }
 
     /** The column ids shown, in order, without the checkbox column. */
-    private async visibleColumns(): Promise<string[]> {
+    async visibleColumns(): Promise<string[]> {
         return (await this.allHeaderIds()).filter((id) => id !== '__checkbox__');
     }
 
@@ -475,6 +475,12 @@ export class CertificateListPage {
     async openColumnMenu(columnId: string): Promise<void> {
         await this.columnMenuItem(columnId, 'trigger').click();
         await expect(this.columnMenu(columnId)).toBeVisible();
+    }
+
+    /** Moves a column to the start or the end of the table through its header menu. */
+    async moveColumn(columnId: string, to: 'start' | 'end'): Promise<void> {
+        await this.openColumnMenu(columnId);
+        await this.columnMenuItem(columnId, `move-${to}`).click();
     }
 
     async closeColumnMenu(columnId: string): Promise<void> {

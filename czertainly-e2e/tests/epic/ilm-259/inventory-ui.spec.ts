@@ -10,6 +10,7 @@ import { InventoryViewTabs } from '../../../pages/InventoryViewTabs';
 import { certificate } from '../../../utils/regression/inventory/importFixtures';
 import { PlatformLabels } from '../../../utils/regression/inventory/fieldLabels';
 import { ownCommonName } from '../../../utils/regression/ledger/runState';
+import { recordCleanupFailure } from '../../../utils/cleanupLedger';
 import { send } from '../../../utils/epicOwnership';
 import { test } from '../../../utils/epic259Utils';
 
@@ -19,10 +20,7 @@ test.describe('Type column and filter in the inventory', () => {
     test('S21: the Type column shows X.509 for the test certificates and the Type = X.509 filter lists them', { tag: ['@epic-259', '@regression'] }, async ({ api, env, page, made }) => {
         const prefix = ownCommonName('s21').split('.')[0];
         const names = [`${prefix}-a.example.test`, `${prefix}-b.example.test`];
-        for (const name of names) {
-            const answer = await made.upload(Buffer.from(certificate(name).pem), name);
-            expect(answer.status, answer.text.slice(0, 300)).toBe(201);
-        }
+        for (const name of names) await made.uploadCreated(Buffer.from(certificate(name).pem), name);
         const labels = await PlatformLabels.read(api);
 
         await loginAsSmokeUser(page, env);
@@ -43,14 +41,11 @@ test.describe('Type column and filter in the inventory', () => {
         expect(await inventory.cellTexts(TYPE_COLUMN), 'every row is X.509').toEqual(['X.509', 'X.509']);
     });
 
-    test('S21: a saved view keeps the Type column, the Type filter and the sort after a reload', { tag: ['@epic-259', '@regression'] }, async ({ api, env, page, made }) => {
+    test('S21: a saved view keeps the moved Type column, the Type filter and the sort after a reload', { tag: ['@epic-259', '@regression'] }, async ({ api, env, page, made }) => {
         const prefix = ownCommonName('s21v').split('.')[0];
         const viewName = `${prefix}-view`;
         const names = [`${prefix}-a.example.test`, `${prefix}-b.example.test`];
-        for (const name of names) {
-            const answer = await made.upload(Buffer.from(certificate(name).pem), name);
-            expect(answer.status, answer.text.slice(0, 300)).toBe(201);
-        }
+        for (const name of names) await made.uploadCreated(Buffer.from(certificate(name).pem), name);
         const labels = await PlatformLabels.read(api);
 
         try {
@@ -63,6 +58,12 @@ test.describe('Type column and filter in the inventory', () => {
             await inventory.addFilter({ source: labels.source('property'), field: 'Type', condition: labels.condition('EQUALS'), value: 'X.509' });
             await inventory.sortBy(TYPE_COLUMN);
             await inventory.assertSortedBy(TYPE_COLUMN, 'asc');
+            const before = await inventory.visibleColumns();
+            const moveTo = before.at(-1) === TYPE_COLUMN ? 'start' : 'end';
+            await inventory.moveColumn(TYPE_COLUMN, moveTo);
+            const moved = [...before.filter((id) => id !== TYPE_COLUMN)];
+            if (moveTo === 'start') moved.unshift(TYPE_COLUMN); else moved.push(TYPE_COLUMN);
+            await inventory.assertColumns(moved);
             await views.saveChanges(viewName);
 
             await page.reload();
@@ -73,11 +74,18 @@ test.describe('Type column and filter in the inventory', () => {
             expect(badges, 'the saved Type filter').toMatch(/Type.*X\.509/);
             await inventory.assertSortedBy(TYPE_COLUMN, 'asc');
             await expect.poll(() => inventory.commonNames(), { message: 'the saved view lists the certificates of this test' }).toEqual(expect.arrayContaining(names));
+            await inventory.assertColumns(moved);
             expect(await inventory.cellTexts(TYPE_COLUMN), 'the Type column is in the saved view').toEqual(['X.509', 'X.509']);
         } finally {
             const listed = await send(made.admin, 'GET', '/api/v1/listViews?resource=certificates');
-            const own = (Array.isArray(listed.json) ? listed.json : []) as Array<{ uuid: string; name: string }>;
-            for (const view of own.filter((v) => v.name === viewName)) await send(made.admin, 'DELETE', `/api/v1/listViews/${view.uuid}`);
+            if (listed.status < 200 || listed.status >= 300 || !Array.isArray(listed.json)) {
+                recordCleanupFailure({ resource: 'listView', name: viewName, status: listed.status, message: `the saved views could not be listed: ${listed.text.slice(0, 300)}` });
+            } else {
+                for (const view of (listed.json as Array<{ uuid: string; name: string }>).filter((v) => v.name === viewName)) {
+                    const removed = await send(made.admin, 'DELETE', `/api/v1/listViews/${view.uuid}`);
+                    if ((removed.status < 200 || removed.status >= 300) && removed.status !== 404) recordCleanupFailure({ resource: 'listView', uuid: view.uuid, name: viewName, status: removed.status, message: removed.text.slice(0, 300) });
+                }
+            }
         }
     });
 });

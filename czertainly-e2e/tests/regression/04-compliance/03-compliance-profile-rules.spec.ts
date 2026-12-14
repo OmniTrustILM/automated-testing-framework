@@ -3,46 +3,21 @@
  * Re-adding the same rule replaces it, so a second own profile holds the other value.
  */
 import { expect, test } from '../../../fixtures/regressionFixtures';
-import type { AttributeDefinition } from '../../../utils/regression/platform/cryptoAlgorithmCases';
-import { requestAttributesFrom } from '../../../utils/regression/customAttributes';
-import { associateOwnComplianceProfile, checkOwnCertificateCompliance, createOwnComplianceProfile, expectedOverallStatus, listProviderRules, overallComplianceStatus, patchOwnComplianceRule } from '../../../utils/regression/platform/complianceProfiles';
-import { connectorVersion, listConnectors } from '../../../utils/regression/platform/connectorApi';
+import { associateOwnComplianceProfile, checkOwnCertificateCompliance, createOwnComplianceProfile, expectedOverallStatus, keyLengthAttributes, overallComplianceStatus, patchOwnComplianceRule, x509KeyLengthRule } from '../../../utils/regression/platform/complianceProfiles';
 import { getCertificate } from '../../../utils/regression/apiReads';
 import { testMeta, tags } from '../../../utils/regression/tags';
 import { LIFECYCLE_MS } from '../../../utils/regression/timeouts';
-import type { JsonObject } from '../../../utils/regression/json';
 import { cloneRunRaProfile, type RunRaProfile } from '../../../utils/regression/ownRaProfiles';
 import { isIssueOnly } from '../../../utils/regression/ledger/ledger';
-
-/** The `cus_key_length` rule attributes: the condition option matching `condition`, the integer `length`. */
-function keyLengthAttributes(rule: JsonObject, condition: 'Equals' | 'NotEquals' | 'Greater' | 'Lesser', length: number): JsonObject[] {
-    const defs = (rule.attributes ?? []) as AttributeDefinition[];
-    const values: Record<string, unknown> = {};
-    for (const d of defs) {
-        if (/condition/i.test(d.name)) values[d.name] = (d.content ?? []).find((o) => String(o.reference ?? o.data).toLowerCase() === condition.toLowerCase())?.data ?? condition;
-        else if (/length|value/i.test(d.name) || /integer/i.test(String(d.contentType))) values[d.name] = length;
-    }
-    return requestAttributesFrom(defs, values, String(length));
-}
 
 test.describe('Compliance profiles (API)', { tag: tags.regression }, () => {
     test('the compliance status of an own certificate follows its rules and nok wins',
         testMeta({ id: 'REG-COMP-03', prio: 'P2', issue: 'ilm#436', needs: 'ca', rule: ['ilm#70 (overall nok if any rule is nok, na if none applies, else ok)'] }),
         async ({ api, own, ownRaProfile: ra }, testInfo) => {
             test.setTimeout(LIFECYCLE_MS);
-            let x509: { uuid: string } | undefined;
-            for (const connector of (await listConnectors(api)).filter((c) => c.status === 'connected')) {
-                const groups = ((await connectorVersion(api, connector.uuid)).detail?.functionGroups ?? []) as JsonObject[];
-                if (groups.some((g) => (g.functionGroupCode === 'complianceProvider' || g.code === 'complianceProvider') && ((g.kinds ?? []) as string[]).includes('x509'))) {
-                    x509 = connector;
-                    break;
-                }
-            }
-            test.skip(!x509, 'no connected x509 compliance provider on this tier');
-            const rules = await listProviderRules(api, { connectorUuid: x509!.uuid, kind: 'x509' });
-            const keyLength = rules.find((r) => String(r.name) === 'cus_key_length');
-            expect(keyLength, 'the provider offers cus_key_length').toBeTruthy();
-            const rule = { ruleUuid: String(keyLength!.uuid), connectorUuid: x509!.uuid, kind: 'x509' };
+            const found = await x509KeyLengthRule(api);
+            test.skip(!found, 'no connected x509 compliance provider with the key length rule on this tier');
+            const { rule, ref: ruleRef } = found!;
             // A pre-existing issue-only run profile (REG_RA_PROFILE_NAME) cannot take the association: the test clones its own then.
             const target: RunRaProfile = isIssueOnly(ra) ? await cloneRunRaProfile(api, own.spec, 'comp') : ra;
             const raRef = { uuid: target.uuid, name: target.name, kind: 'own' } as const;
@@ -57,8 +32,8 @@ test.describe('Compliance profiles (API)', { tag: tags.regression }, () => {
                 expect(overallComplianceStatus(result), JSON.stringify(result).slice(0, 300)).toBe(expected);
             });
             const add = async (condition: 'Equals', length: number) =>
-                expect((await patchOwnComplianceRule(api, profile, rule, keyLengthAttributes(keyLength!, condition, length))).status(), `add the rule ${condition} ${length}`).toBeLessThan(300);
-            const remove = async () => expect((await patchOwnComplianceRule(api, profile, rule, [], true)).status(), 'remove the rule').toBeLessThan(300);
+                expect((await patchOwnComplianceRule(api, profile, ruleRef, keyLengthAttributes(rule, condition, length))).status(), `add the rule ${condition} ${length}`).toBeLessThan(300);
+            const remove = async () => expect((await patchOwnComplianceRule(api, profile, ruleRef, [], true)).status(), 'remove the rule').toBeLessThan(300);
 
             // Core skips a profile without rules (not_checked, not na); the na arm needs an existing rule that does not apply and is not built here.
             await test.step('A profile without rules checks nothing → not_checked (na needs an existing rule that does not apply)', async () => {
@@ -78,7 +53,7 @@ test.describe('Compliance profiles (API)', { tag: tags.regression }, () => {
             await check('Equals 2048 on profile 1 → ok', 'ok');
             const second = await createOwnComplianceProfile(api, own.spec, 'comp2');
             expect((await associateOwnComplianceProfile(api, second, 'raProfiles', raRef)).status(), 'the second profile is associated').toBeLessThan(300);
-            expect((await patchOwnComplianceRule(api, second, rule, keyLengthAttributes(keyLength!, 'Equals', 4096))).status(), 'the second profile holds Equals 4096').toBeLessThan(300);
+            expect((await patchOwnComplianceRule(api, second, ruleRef, keyLengthAttributes(rule, 'Equals', 4096))).status(), 'the second profile holds Equals 4096').toBeLessThan(300);
             await check('ok (profile 1) + nok (profile 2) together → nok', expectedOverallStatus(['ok', 'nok']));
         });
 });

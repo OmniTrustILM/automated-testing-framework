@@ -1,67 +1,51 @@
-/**
- * epic259Utils — Epic ilm#259 (certificate types): an own RA profile on a named authority connector, and the reads the type scenarios share.
- * WHY: the run's RA profile (`ownRaProfile`) is on whichever CA is healthy first; the scenarios need the EJBCA-NG (v2) and the MS-ADCS-NG (v3) adapter on purpose.
- * HOW: copy an enabled RA profile of a connected authority of that connector into an own one, as the regression fixtures do.
- */
+/** epic259Utils — Epic ilm#259: the `made` fixture (own RA profile on a named adapter, certificates and uploads removed after the test) and shared helpers. */
 import { request as playwrightRequest, type APIRequestContext } from '@playwright/test';
-import { test as regressionTest } from '../fixtures/regressionFixtures';
+import { expect, test as regressionTest } from '../fixtures/regressionFixtures';
 import { loadEnv } from './env';
 import { adminApi, removeFromInventory, send } from './epicOwnership';
 import { recordCleanupFailure, statusOf } from './cleanupLedger';
+import { requiredCustomAttributes } from './regression/customAttributes';
 import { send as sendGuarded } from './regression/inventory/searchApi';
 import { ROUTES, uploadBody } from './regression/inventory/importFixtures';
-import { listProviderRules } from './regression/platform/complianceProfiles';
-import { connectorVersion, listConnectors } from './regression/platform/connectorApi';
-import type { AttributeDefinition } from './regression/platform/cryptoAlgorithmCases';
-import { requestAttributesFrom, requiredCustomAttributes } from './regression/customAttributes';
 import { runName } from './regression/ledger/runState';
 import { issueOwnCertificate, IssuedCertificate } from './regression/ownCertificates';
 import * as forge from 'node-forge';
 import { newKeyPair, sha256Hex } from './regression/pkiBuilders';
-import { ApiAnswer, apiJson } from './regression/apiReads';
+import { ApiAnswer, searchCertificates } from './regression/apiReads';
 import { opsBase } from './regression/lifecycle/certificateLabels';
 import { sendRaw } from './regression/lifecycle/rawAnswers';
 import type { GuardedApi } from './regression/guard/types';
 import type { JsonObject } from './regression/json';
-import { rowsOf } from './regression/json';
-import { createOwnRaProfileLike, OwnRaProfile, RaLike } from './regression/ownRaProfiles';
-import { hasRunFamilyPrefix } from './regression/run/runId';
+import { createOwnRaProfileLike, OwnRaProfile, pickHealthyAuthority, RaLike } from './regression/ownRaProfiles';
 import { DEFAULT_EJBCA_CONNECTOR, settings } from './regression/run/settings';
 
 export type Adapter = 'ejbca' | 'adcs';
+export const ADAPTERS: Adapter[] = ['ejbca', 'adcs'];
+export const adapterLabel = (adapter: Adapter): string => (adapter === 'ejbca' ? 'EJBCA-NG (v2)' : 'MS-ADCS-NG (v3)');
 
-export const connectorOf = (adapter: Adapter): string => (adapter === 'ejbca' ? DEFAULT_EJBCA_CONNECTOR : settings().adcsConnector);
+const connectorOf = (adapter: Adapter): string => (adapter === 'ejbca' ? DEFAULT_EJBCA_CONNECTOR : settings().adcsConnector);
 
-/** A new own RA profile on a connected authority of the adapter's connector; undefined when the environment has none. */
-export async function ownRaProfileOn(api: GuardedApi, spec: string, adapter: Adapter): Promise<OwnRaProfile | undefined> {
-    const connectorName = connectorOf(adapter);
-    const authorities = await apiJson<JsonObject[]>(api, 'GET', '/api/v1/authorities');
-    const onConnector = authorities.filter((a) => a.connectorName === connectorName && a.status === 'connected' && !hasRunFamilyPrefix(String(a.name)));
-    const raProfiles = await apiJson<JsonObject[]>(api, 'GET', '/api/v1/raProfiles');
-    const source = raProfiles.find((r) => r.enabled === true && !hasRunFamilyPrefix(String(r.name)) && onConnector.some((a) => a.uuid === r.authorityInstanceUuid));
-    if (!source) return undefined;
-    return createOwnRaProfileLike(api, spec, `t-${adapter}`, {
-        source: { uuid: String(source.uuid), authorityUuid: String(source.authorityInstanceUuid) },
-        note: `Epic ilm#259: own RA profile on ${connectorName}`,
-    });
+/** A new own RA profile on the healthy authority of the adapter's connector, or the reason the environment has none. */
+async function ownRaProfileOn(api: GuardedApi, spec: string, adapter: Adapter): Promise<OwnRaProfile | { skip: string }> {
+    const source = await pickHealthyAuthority(api, { ...process.env, REG_CA_CONNECTORS: connectorOf(adapter) });
+    if ('skip' in source) return source;
+    return createOwnRaProfileLike(api, spec, `t-${adapter}`, { source, note: `Epic ilm#259: own RA profile on ${source.connectorName}` });
 }
 
 /** The certificates of the inventory with this common name (any state). */
-export async function certificatesNamed(api: APIRequestContext, commonName: string): Promise<JsonObject[]> {
-    const body = await apiJson<JsonObject>(api, 'POST', '/api/v1/certificates', {
-        itemsPerPage: 50, pageNumber: 1,
-        filters: [{ fieldSource: 'property', fieldIdentifier: 'COMMON_NAME', condition: 'EQUALS', value: commonName }],
-    });
-    return rowsOf(body.certificates);
-}
+export const certificatesNamed = (api: APIRequestContext, commonName: string): Promise<JsonObject[]> =>
+    searchCertificates(api, [{ fieldSource: 'property', fieldIdentifier: 'COMMON_NAME', condition: 'EQUALS', value: commonName }]);
 
 /** The certificates of the inventory under the RA profile of this name (any state). */
-export async function certificatesOfRaProfile(api: APIRequestContext, raProfileName: string): Promise<JsonObject[]> {
-    const body = await apiJson<JsonObject>(api, 'POST', '/api/v1/certificates', {
-        itemsPerPage: 50, pageNumber: 1,
-        filters: [{ fieldSource: 'property', fieldIdentifier: 'RA_PROFILE_NAME', condition: 'EQUALS', value: raProfileName }],
-    });
-    return rowsOf(body.certificates);
+export const certificatesOfRaProfile = (api: APIRequestContext, raProfileName: string): Promise<JsonObject[]> =>
+    searchCertificates(api, [{ fieldSource: 'property', fieldIdentifier: 'RA_PROFILE_NAME', condition: 'EQUALS', value: raProfileName }]);
+
+/** Deletes the certificates; any answer other than 2xx or 404 goes to the cleanup ledger. */
+export async function deleteCertificates(admin: APIRequestContext, uuids: string[]): Promise<void> {
+    for (const uuid of uuids) {
+        const answer = await send(admin, 'DELETE', `/api/v1/certificates/${uuid}`);
+        if ((answer.status < 200 || answer.status >= 300) && answer.status !== 404) recordCleanupFailure({ resource: 'certificate', uuid, status: answer.status, message: answer.text.slice(0, 300) });
+    }
 }
 
 type IssueOptions = Parameters<typeof issueOwnCertificate>[3];
@@ -74,14 +58,16 @@ export interface Made {
     raProfile(adapter: Adapter): Promise<OwnRaProfile>;
     /** A certificate issued through the RA profile with an external CSR, waited until issued. */
     issue(ra: RaLike, options?: IssueOptions): Promise<IssuedCertificate>;
-    /** A raw v2 issue; the certificate it creates, if any, is removed after the test. */
-    postIssue(ra: RaLike, body: JsonObject): Promise<ApiAnswer>;
+    /** A raw v2 issue; the certificate it creates, if any, is recorded under `name` and removed after the test. */
+    postIssue(ra: RaLike, body: JsonObject, name: string): Promise<ApiAnswer>;
     /** A plain upload (`POST /v1/certificates/upload`) of the file; the certificate it creates, if any, is removed with its key after the test. */
     upload(file: Buffer, name: string): Promise<ApiAnswer>;
+    /** An upload that must answer 201: the new certificate's uuid. */
+    uploadCreated(file: Buffer, name: string): Promise<string>;
     /** A certificate that an upload or import made: removed with its key after the test. */
     trackUpload(uuid: string): void;
-    /** A certificate or RA profile the test created by other means. */
-    track(kind: 'certificate' | 'raProfile', uuid: string, authorityUuid?: string): void;
+    /** A certificate another call created (a successor, a UI issue): recorded when its answer arrives, removed after the test; returns its uuid, if the answer has one. */
+    track(answer: ApiAnswer | { status: number; uuid: string; text: string }, name: string, note: string): string | undefined;
 }
 
 export const test = regressionTest.extend<{ made: Made }>({
@@ -90,24 +76,24 @@ export const test = regressionTest.extend<{ made: Made }>({
         const uploads: string[] = [];
         const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
         const admin = adminApi(grant, loadEnv());
-        const raProfiles: Array<{ uuid: string; authorityUuid: string }> = [];
+        const raProfiles: string[] = [];
         const made: Made = {
             admin,
             async raProfile(adapter) {
                 const ra = await ownRaProfileOn(api, own.spec, adapter);
-                if (!ra) testInfo.skip(true, `no connected ${connectorOf(adapter)} authority with an enabled RA profile`);
-                raProfiles.push({ uuid: ra!.uuid, authorityUuid: ra!.authorityUuid });
-                return ra!;
+                if ('skip' in ra) testInfo.skip(true, ra.skip);
+                const profile = ra as OwnRaProfile;
+                raProfiles.push(profile.uuid);
+                return profile;
             },
             async issue(ra, options) {
                 const issued = await issueOwnCertificate(api, ra, own.spec, options);
                 certificates.push(issued.uuid);
                 return issued;
             },
-            async postIssue(ra, body) {
+            async postIssue(ra, body, name) {
                 const answer = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates`, body);
-                const uuid = (answer.json as JsonObject | undefined)?.uuid;
-                if (typeof uuid === 'string') certificates.push(uuid);
+                made.track(answer, name, 'Epic ilm#259 raw v2 issue');
                 return answer;
             },
             async upload(file, name) {
@@ -117,10 +103,16 @@ export const test = regressionTest.extend<{ made: Made }>({
                 if (typeof uuid === 'string') uploads.push(uuid);
                 return answer;
             },
+            async uploadCreated(file, name) {
+                const answer = await made.upload(file, name);
+                expect(answer.status, answer.text.slice(0, 300)).toBe(201);
+                return String((answer.json as { uuid: string }).uuid);
+            },
             trackUpload: (uuid) => { uploads.push(uuid); },
-            track(kind, uuid, authorityUuid) {
-                if (kind === 'certificate') certificates.push(uuid);
-                else raProfiles.push({ uuid, authorityUuid: authorityUuid! });
+            track(answer, name, note) {
+                const ref = own.probe('certificates', answer, { name, note });
+                if (ref) certificates.push(ref.uuid);
+                return ref?.uuid;
             },
         };
         try {
@@ -128,8 +120,8 @@ export const test = regressionTest.extend<{ made: Made }>({
         } finally {
             try {
                 for (const uuid of uploads) await removeFromInventory(admin, uuid).catch((e: unknown) => recordCleanupFailure({ resource: 'certificate', name: uuid, status: statusOf(e), message: String(e) }));
-                for (const uuid of certificates) await send(admin, 'DELETE', `/api/v1/certificates/${uuid}`);
-                for (const ra of raProfiles) await send(admin, 'DELETE', `/api/v1/raProfiles/${ra.uuid}`);
+                await deleteCertificates(admin, certificates);
+                for (const uuid of raProfiles) await send(admin, 'DELETE', `/api/v1/raProfiles/${uuid}`);
             } finally {
                 await grant.dispose();
             }
@@ -150,23 +142,4 @@ export function certificateWithoutCommonName(): { pem: string; der: Buffer; fing
     cert.sign(keys.privateKey, forge.md.sha256.create());
     const der = Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(), 'binary');
     return { pem: forge.pki.certificateToPem(cert), der, fingerprint: sha256Hex(der) };
-}
-
-/** The `cus_key_length` rule of a connected x509 compliance provider with its attributes set to "Equals `length`"; undefined when no provider offers it. */
-export async function keyLengthRule(api: GuardedApi, length: number): Promise<{ ref: { ruleUuid: string; connectorUuid: string; kind: string }; attributes: JsonObject[] } | undefined> {
-    for (const connector of (await listConnectors(api)).filter((c) => c.status === 'connected')) {
-        const groups = ((await connectorVersion(api, connector.uuid)).detail?.functionGroups ?? []) as JsonObject[];
-        const offersX509 = groups.some((g) => (g.functionGroupCode === 'complianceProvider' || g.code === 'complianceProvider') && ((g.kinds ?? []) as string[]).includes('x509'));
-        if (!offersX509) continue;
-        const rule = (await listProviderRules(api, { connectorUuid: connector.uuid, kind: 'x509' })).find((r) => String(r.name) === 'cus_key_length');
-        if (!rule) continue;
-        const defs = (rule.attributes ?? []) as AttributeDefinition[];
-        const values: Record<string, unknown> = {};
-        for (const d of defs) {
-            if (/condition/i.test(d.name)) values[d.name] = (d.content ?? []).find((o) => String(o.reference ?? o.data).toLowerCase() === 'equals')?.data ?? 'Equals';
-            else if (/length|value/i.test(d.name) || /integer/i.test(String(d.contentType))) values[d.name] = length;
-        }
-        return { ref: { ruleUuid: String(rule.uuid), connectorUuid: connector.uuid, kind: 'x509' }, attributes: requestAttributesFrom(defs, values, String(length)) };
-    }
-    return undefined;
 }

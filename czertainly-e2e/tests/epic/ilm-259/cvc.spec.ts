@@ -19,11 +19,7 @@ import { Made, test } from '../../../utils/epic259Utils';
 
 // All CVC tests upload the same file, and the product stores one certificate per fingerprint: they must not run in parallel (@exclusive: own execution, one worker).
 const REGRESSION = ['@epic-259', '@regression', '@exclusive'];
-const uploadedCvc = async (made: Made): Promise<string> => {
-    const answer = await made.upload(CVCA_DER, 'cvca.cvc-der');
-    expect(answer.status, answer.text.slice(0, 300)).toBe(201);
-    return String((answer.json as { uuid: string }).uuid);
-};
+const uploadedCvc = (made: Made): Promise<string> => made.uploadCreated(CVCA_DER, 'cvca.cvc-der');
 
 test.describe('CVC certificates', () => {
     test.describe.configure({ timeout: 240_000 });

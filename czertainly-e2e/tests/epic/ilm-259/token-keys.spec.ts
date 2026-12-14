@@ -3,17 +3,16 @@
  * WHY: without an external CSR the platform builds the request itself and signs it with the token's key; the certificate type must not change that.
  * HOW: two keys on a software token profile of this test; issue with the first key, renew without a key, rekey with the second; read the key each certificate is linked to.
  */
-import { request as playwrightRequest } from '@playwright/test';
 import { expect } from '../../../fixtures/regressionFixtures';
 import { getCertificate } from '../../../utils/regression/apiReads';
 import { opsBase } from '../../../utils/regression/lifecycle/certificateLabels';
 import { ownCommonName } from '../../../utils/regression/ledger/runState';
 import { waitIssued } from '../../../utils/regression/ownCertificates';
 import { signingOperationAttributes } from '../../../utils/timestamping/provision/attributes';
-import { Cleanup, adminApi, send, sendOk } from '../../../utils/epicOwnership';
+import { Cleanup, send, sendOk } from '../../../utils/epicOwnership';
+import type { ApiAnswer } from '../../../utils/regression/apiReads';
 import { createKey } from '../../../utils/epicVisibility';
-import { loadEnv } from '../../../utils/env';
-import { test } from '../../../utils/epic259Utils';
+import { deleteCertificates, test } from '../../../utils/epic259Utils';
 
 interface Json { [key: string]: any }
 
@@ -22,9 +21,7 @@ test.describe('Requests built from a token key', () => {
 
     test('S37: issue with the first key, renew without a key and rekey with the second are X.509 and carry the expected keys', { tag: ['@epic-259', '@regression'] }, async ({ made }) => {
         const ra = await made.raProfile('ejbca');
-        const env = loadEnv();
-        const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
-        const admin = adminApi(grant, env);
+        const admin = made.admin;
         const cleanup = new Cleanup();
         const issued: string[] = [];
         try {
@@ -40,7 +37,11 @@ test.describe('Requests built from a token key', () => {
             const csrDefinitions = (await sendOk(admin, 'GET', '/api/v1/certificates/csr/attributes')).json as Json[];
             const commonName = csrDefinitions.find((d) => d.name === 'commonName' && d.contentType === 'string');
             const cn = ownCommonName('s37');
-            const track = (uuid: string): string => { issued.push(uuid); made.track('certificate', uuid); return uuid; };
+            const track = (answer: ApiAnswer, note: string): string => {
+                const uuid = made.track(answer, cn, note)!;
+                issued.push(uuid);
+                return uuid;
+            };
 
             const issue = await send(admin, 'POST', `${opsBase(ra)}/certificates`, {
                 format: 'pkcs10',
@@ -52,12 +53,12 @@ test.describe('Requests built from a token key', () => {
                 customAttributes: [],
             });
             expect(issue.status, issue.text.slice(0, 300)).toBe(200);
-            const issuedUuid = track(String((issue.json as Json).uuid));
+            const issuedUuid = track(issue, 'S37 issue from the first key');
             await waitIssued(admin, issuedUuid);
 
             const renew = await send(admin, 'POST', `${opsBase(ra)}/certificates/${issuedUuid}/renew`, { attributes: [] });
             expect(renew.status, renew.text.slice(0, 300)).toBe(200);
-            const renewedUuid = track(String((renew.json as Json).uuid));
+            const renewedUuid = track(renew, 'S37 renew without a key');
             await waitIssued(admin, renewedUuid);
 
             const rekey = await send(admin, 'POST', `${opsBase(ra)}/certificates/${issuedUuid}/rekey`, {
@@ -67,7 +68,7 @@ test.describe('Requests built from a token key', () => {
                 tokenProfileUuid: first.tokenProfileUuid,
             });
             expect(rekey.status, rekey.text.slice(0, 300)).toBe(200);
-            const rekeyedUuid = track(String((rekey.json as Json).uuid));
+            const rekeyedUuid = track(rekey, 'S37 rekey with the second key');
             await waitIssued(admin, rekeyedUuid);
 
             for (const [what, uuid, key] of [['issued', issuedUuid, first.uuid], ['renewed', renewedUuid, first.uuid], ['rekeyed', rekeyedUuid, second.uuid]] as const) {
@@ -76,9 +77,8 @@ test.describe('Requests built from a token key', () => {
                 expect((detail.key as Json | undefined)?.uuid, `${what} certificate is linked to the expected key`).toBe(key);
             }
         } finally {
-            for (const uuid of issued) await send(admin, 'DELETE', `/api/v1/certificates/${uuid}`);
+            await deleteCertificates(admin, issued);
             await cleanup.run(admin);
-            await grant.dispose();
         }
     });
 });

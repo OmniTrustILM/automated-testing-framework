@@ -15,17 +15,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const REGRESSION = ['@epic-259', '@regression'];
-const created = (answer: { status: number; text: string; json?: unknown }): string => {
-    expect(answer.status, answer.text.slice(0, 300)).toBe(201);
-    return String((answer.json as { uuid: string }).uuid);
-};
 
 test.describe('Upload of X.509 certificates', () => {
     test('S17: a PEM and a DER upload are stored as X.509 with the SHA-256 fingerprint of the DER', { tag: REGRESSION }, async ({ api, made }) => {
         const pem = certificate(ownCommonName('s17-pem'));
         const der = certificate(ownCommonName('s17-der'));
         for (const [identity, file] of [[pem, Buffer.from(pem.pem)], [der, der.der]] as const) {
-            const uuid = created(await made.upload(file, identity.cn));
+            const uuid = await made.uploadCreated(file, identity.cn);
             const detail = await getCertificate(api, uuid);
             expect(detail.certificateType, identity.cn).toBe('X.509');
             expect(detail.fingerprint, identity.cn).toBe(identity.fingerprint);
@@ -38,9 +34,9 @@ test.describe('Upload of X.509 certificates', () => {
         const unknownIssuer = certificate(ownCommonName('s18-hidden-ca'), { ca: true });
         const orphan = certificate(ownCommonName('s18-orphan'), { issuer: unknownIssuer });
 
-        const intermediateUuid = created(await made.upload(Buffer.from(intermediate.pem), intermediate.cn));
-        const leafUuid = created(await made.upload(Buffer.from(leaf.pem), leaf.cn));
-        const orphanUuid = created(await made.upload(Buffer.from(orphan.pem), orphan.cn));
+        const intermediateUuid = await made.uploadCreated(Buffer.from(intermediate.pem), intermediate.cn);
+        const leafUuid = await made.uploadCreated(Buffer.from(leaf.pem), leaf.cn);
+        const orphanUuid = await made.uploadCreated(Buffer.from(orphan.pem), orphan.cn);
 
         expect((await getCertificate(api, leafUuid)).issuerCertificateUuid, 'the leaf points at the intermediate').toBe(intermediateUuid);
         const stored = await getCertificate(api, orphanUuid);

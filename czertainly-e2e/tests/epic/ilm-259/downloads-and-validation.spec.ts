@@ -13,8 +13,7 @@ import { parseCertificate, sha256Fingerprint } from '../../../utils/regression/p
 import { pollUntil } from '../../../utils/regression/wait';
 import { send } from '../../../utils/epicOwnership';
 import { test } from '../../../utils/epic259Utils';
-import { associateOwnComplianceProfile, checkOwnCertificateCompliance, createOwnComplianceProfile, overallComplianceStatus, patchOwnComplianceRule } from '../../../utils/regression/platform/complianceProfiles';
-import { keyLengthRule } from '../../../utils/epic259Utils';
+import { associateOwnComplianceProfile, checkOwnCertificateCompliance, createOwnComplianceProfile, keyLengthAttributes, overallComplianceStatus, patchOwnComplianceRule, x509KeyLengthRule } from '../../../utils/regression/platform/complianceProfiles';
 import * as forge from 'node-forge';
 
 const REGRESSION = ['@epic-259', '@regression'];
@@ -44,9 +43,7 @@ test.describe('Downloads, validation and compliance', () => {
         const leaf = certificate(ownCommonName('s30-leaf'), { issuer: intermediate });
         const uuids: string[] = [];
         for (const identity of [root, intermediate, leaf]) {
-            const answer = await made.upload(Buffer.from(identity.pem), identity.cn);
-            expect(answer.status, answer.text.slice(0, 300)).toBe(201);
-            uuids.push(String((answer.json as { uuid: string }).uuid));
+            uuids.push(await made.uploadCreated(Buffer.from(identity.pem), identity.cn));
         }
         const leafUuid = uuids[2];
 
@@ -84,13 +81,13 @@ test.describe('Downloads, validation and compliance', () => {
     });
 
     test('S31: the compliance result of an X.509 certificate under a rule is shown on the certificate', { tag: REGRESSION }, async ({ api, own, made }) => {
-        const rule = await keyLengthRule(api, 2048);
+        const rule = await x509KeyLengthRule(api);
         test.skip(!rule, 'no connected x509 compliance provider with the key length rule');
         const ra = await made.raProfile('ejbca');
         const issued = await made.issue(ra, { suffix: 's31-comp', sans: { ip: [] } });
         const profile = await createOwnComplianceProfile(api, own.spec, 's31');
         expect((await associateOwnComplianceProfile(api, profile, 'raProfiles', ra)).status(), 'the compliance profile is associated with the RA profile').toBeLessThan(300);
-        expect((await patchOwnComplianceRule(api, profile, rule!.ref, rule!.attributes)).status(), 'the rule key length equals 2048 is added').toBeLessThan(300);
+        expect((await patchOwnComplianceRule(api, profile, rule!.ref, keyLengthAttributes(rule!.rule, 'Equals', 2048))).status(), 'the rule key length equals 2048 is added').toBeLessThan(300);
         const checked = await checkOwnCertificateCompliance(api, issued);
         expect(overallComplianceStatus(checked), JSON.stringify(checked).slice(0, 300)).toBe('ok');
         expect(String((await getCertificate(api, issued.uuid)).complianceStatus).toLowerCase(), 'the certificate shows the result').toBe('ok');
