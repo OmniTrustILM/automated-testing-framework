@@ -946,9 +946,6 @@ test.describe('menu and list pages of restricted users', () => {
         expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
         await page.waitForLoadState('networkidle');
         const alerts = await table.alerts.allTextContents();
-        // bug: https://github.com/OmniTrustILM/fe-administrator/issues/2541
-        expect(alerts.length > 0 && alerts.every((a) => /403|forbidden|access denied/i.test(a)), `the known symptom is gone, remove test.fail: alerts were ${JSON.stringify(alerts)}`).toBe(true);
-        test.fail(true, 'The Secrets page shows 403 error alerts to a user who owns a secret');
         expect(alerts, 'the Secrets page shows no error alert').toEqual([]);
     });
 
@@ -1192,12 +1189,17 @@ test.describe('locations tab of a certificate', () => {
             if (allowed) await expectEnabled(remove, label);
             else await expectDisabledByPermission(remove, label);
         };
-        const checkPush = async (location: KeystoreLocation, label: string, allowed: boolean) => {
+        const checkPush = async (location: KeystoreLocation, label: string) => {
             const dialog = await openPushDialog();
             await checkRow(dialog, location.name, true);
-            if (allowed) await expectEnabled(pushButton(), label);
-            else await expectDisabledByPermission(pushButton(), label);
+            await expectEnabled(pushButton(), label);
             await dismissToasts(page);
+            await certificatePage.locationsDialogButton('Cancel').click();
+        };
+        const expectNotOffered = async (offered: KeystoreLocation, notOffered: KeystoreLocation, label: string) => {
+            const dialog = await openPushDialog();
+            await expect(rowCheckbox(dialog, offered.name), `${label}: ${offered.name} is listed`).toBeVisible();
+            await expect(rowCheckbox(dialog, notOffered.name), `${label}: ${notOffered.name} is not listed`).toHaveCount(0);
             await certificatePage.locationsDialogButton('Cancel').click();
         };
 
@@ -1211,8 +1213,8 @@ test.describe('locations tab of a certificate', () => {
             await checkRemove([f.l2], 'P-loc: Remove with L2 alone', false);
 
             await openLocations(f.push.uuid);
-            await checkPush(f.l1, 'P-loc: Push to L1', true);
-            await checkPush(f.l2, 'P-loc: Push to L2', false);
+            await checkPush(f.l1, 'P-loc: Push to L1');
+            await expectNotOffered(f.l1, f.l2, 'P-loc: the push dialog');
 
             for (const [label, actions, allowed] of [['P-loc-all', ['list', 'detail', 'update'], true], ['P-loc-ro', ['list', 'detail'], false]] as const) {
                 await persona.restore();
@@ -1221,7 +1223,8 @@ test.describe('locations tab of a certificate', () => {
                 await openLocations(f.own.uuid);
                 await checkRemove([f.l1, f.l2], `${label}: Remove with L1 and L2`, allowed);
                 await openLocations(f.push.uuid);
-                await checkPush(f.l2, `${label}: Push to L2`, allowed);
+                if (allowed) await checkPush(f.l2, `${label}: Push to L2`);
+                else await expectDisabledByPermission(certificatePage.addLocationButton, `${label}: Push to location`);
             }
 
             await persona.restore();
