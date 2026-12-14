@@ -93,7 +93,7 @@ export const test = regressionTest.extend<{ made: Made }>({
                 certificates.push(issued.uuid);
                 if (issued.answer.status !== 200) throw new Error(`v2 issue answered ${issued.answer.status}: ${issued.answer.text.slice(0, 300)}`);
                 try {
-                    await waitIssued(api, issued.uuid, 1); // MUTATION
+                    await waitIssued(api, issued.uuid, options?.timeoutMs);
                 } catch (e) {
                     await recordDerivedKeyOf(api, issued.uuid, issued.createdAfter, own.spec).catch(() => undefined);
                     throw e;
@@ -131,7 +131,6 @@ export const test = regressionTest.extend<{ made: Made }>({
             try {
                 for (const uuid of uploads) await removeFromInventory(admin, uuid).catch((e: unknown) => recordCleanupFailure({ resource: 'certificate', name: uuid, status: statusOf(e), message: String(e) }));
                 await deleteCertificates(admin, certificates);
-                for (const uuid of certificates) console.log(`MUTATION-CHECK after cleanup GET ${uuid} -> ${(await send(admin, 'GET', `/api/v1/certificates/${uuid}`)).status}`); // MUTATION
                 for (const uuid of raProfiles) {
                     const answer = await send(admin, 'DELETE', `/api/v1/raProfiles/${uuid}`);
                     if ((answer.status < 200 || answer.status >= 300) && answer.status !== 404) recordCleanupFailure({ resource: 'raProfile', uuid, status: answer.status, message: answer.text.slice(0, 300) });
