@@ -8,7 +8,8 @@ import { requiredCustomAttributes } from './regression/customAttributes';
 import { send as sendGuarded } from './regression/inventory/searchApi';
 import { ROUTES, uploadBody } from './regression/inventory/importFixtures';
 import { runName } from './regression/ledger/runState';
-import { issueOwnCertificate, IssuedCertificate } from './regression/ownCertificates';
+import { issueOwnCertificate, IssuedCertificate, submitOwnCertificate, waitIssued } from './regression/ownCertificates';
+import { recordDerivedKeyOf } from './regression/issuedRecords';
 import * as forge from 'node-forge';
 import { newKeyPair, sha256Hex } from './regression/pkiBuilders';
 import { ApiAnswer, searchCertificates } from './regression/apiReads';
@@ -87,8 +88,17 @@ export const test = regressionTest.extend<{ made: Made }>({
                 return profile;
             },
             async issue(ra, options) {
-                const issued = await issueOwnCertificate(api, ra, own.spec, options);
+                // Submit first and list the uuid before the status check and the wait, so a certificate that ends 'failed' is still deleted.
+                const issued = await submitOwnCertificate(api, ra, own.spec, options);
                 certificates.push(issued.uuid);
+                if (issued.answer.status !== 200) throw new Error(`v2 issue answered ${issued.answer.status}: ${issued.answer.text.slice(0, 300)}`);
+                try {
+                    await waitIssued(api, issued.uuid, options?.timeoutMs);
+                } catch (e) {
+                    await recordDerivedKeyOf(api, issued.uuid, issued.createdAfter, own.spec).catch(() => undefined);
+                    throw e;
+                }
+                await recordDerivedKeyOf(api, issued.uuid, issued.createdAfter, own.spec);
                 return issued;
             },
             async postIssue(ra, body, name) {
