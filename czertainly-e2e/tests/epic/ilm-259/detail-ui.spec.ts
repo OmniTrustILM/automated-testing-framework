@@ -24,7 +24,7 @@ test.describe('Certificate detail page', () => {
             await expect(button, `${name} is offered and enabled`).toBeEnabled();
         }
         await detail.openTab('Validation');
-        await expect(detail.main.getByRole('heading', { name: 'Validation Status' }), 'Validate is offered: the Validation Status widget is shown').toBeVisible();
+        await expect(detail.validationStatusHeading, 'Validate is offered: the Validation Status widget is shown').toBeVisible();
         await detail.openTab('Locations');
         // The page leaves the button out when the type lacks the operation; whether it is enabled depends on the account's grants on locations, not on the type.
         await expect(detail.addLocationButton, 'Push to location is offered').toBeVisible();
@@ -39,16 +39,22 @@ test.describe('Certificate detail page', () => {
         const detail = new CertificateDetailPage(page);
         await detail.goToDetail(issued.uuid);
         await expect(detail.certificateProperties, 'the properties table is shown').toBeVisible();
-        const valueOf = (id: string) => detail.certificateProperties.locator(`tr[data-id="${id}"] td`).nth(1);
         const shown: Record<string, unknown> = {
             commonName: api.commonName, issuerDN: api.issuerDn, subjectDN: api.subjectDn, publicKeyAlgorithm: api.publicKeyAlgorithm,
             signatureAlgorithm: api.signatureAlgorithm, fingerprint: api.fingerprint, keySize: api.keySize,
+            validFrom: await detail.shownDate(String(api.notBefore)), expiresAt: await detail.shownDate(String(api.notAfter)),
         };
         for (const [id, value] of Object.entries(shown)) {
-            await expect(valueOf(id), `row ${id}`).toContainText(String(value));
+            await expect(detail.propertyValue(id), `row ${id}`).toContainText(String(value));
         }
+        const extendedKeyUsage = api.extendedKeyUsage as string[];
+        expect(extendedKeyUsage.length, 'the certificate has extended key usages to compare').toBeGreaterThan(0);
+        for (const usage of extendedKeyUsage) await expect(detail.propertyValue('extendedKeyUsage'), `extended key usage ${usage}`).toContainText(usage);
         for (const id of ['serialNumber', 'key', 'certState', 'validationStatus', 'complianceStatus', 'keyUsage', 'subjectType', 'asn1structure']) {
-            await expect(detail.certificateProperties.locator(`tr[data-id="${id}"]`), `row ${id} is in the same table`).toBeVisible();
+            await expect(detail.propertyRow(id), `row ${id} is in the same table`).toBeVisible();
         }
+        const sans = Object.entries(api.subjectAlternativeNames as Record<string, string[]>).filter(([, values]) => values.length > 0);
+        expect(sans.length, 'the certificate has subject alternative names to compare').toBeGreaterThan(0);
+        for (const [type, values] of sans) await expect(detail.sanRow(type), `SAN ${type} in its widget`).toContainText(values.join(', '));
     });
 });

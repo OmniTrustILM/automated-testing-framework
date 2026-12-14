@@ -237,6 +237,13 @@ export class CertificatePage {
         await chooseOption(this.page, this.keySourceTrigger, /external/i);
     }
 
+    /** The form offers no request format: no label, no PKCS#10 or CRMF text, no selector. */
+    async assertNoRequestFormatChoice(): Promise<void> {
+        await expect(this.main.getByText(/request format/i), 'there is no format choice').toHaveCount(0);
+        await expect(this.main.getByText(/\b(pkcs\s?#?10|crmf)\b/i), 'neither request format is offered as a choice').toHaveCount(0);
+        await expect(this.main.getByRole('combobox').filter({ hasText: /pkcs|crmf/i }), 'no format selector').toHaveCount(0);
+    }
+
     async pasteCsr(csrPem: string): Promise<void> {
         logger.info('Pasting CSR into form');
         await this.csrTextarea.scrollIntoViewIfNeeded();
