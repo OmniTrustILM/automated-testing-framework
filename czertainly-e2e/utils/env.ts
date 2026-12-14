@@ -91,6 +91,14 @@ export function keystoreEntityEnv(vars: NodeJS.ProcessEnv = process.env): Keysto
   };
 }
 
+/** The External Authority Provider connector's name and address, read from the environment only, by the tests that need it. */
+export function externalAuthorityProviderEnv(vars: NodeJS.ProcessEnv = process.env): { name: string; url: string } {
+  const names = ['EXTERNAL_AP_CONNECTOR_NAME', 'EXTERNAL_AP_CONNECTOR_URL'];
+  const missing = names.filter((name) => !vars[name]);
+  if (missing.length > 0) throw new Error(`Missing env vars of the External Authority Provider: ${missing.join(', ')}`);
+  return { name: vars.EXTERNAL_AP_CONNECTOR_NAME as string, url: vars.EXTERNAL_AP_CONNECTOR_URL as string };
+}
+
 function required(name: string): string {
   const value = process.env[name];
   if (!value) {
