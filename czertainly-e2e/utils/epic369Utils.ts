@@ -169,7 +169,7 @@ export async function archiveCertificate(api: APIRequestContext, certUuid: strin
     await call(api, 'patch', `/v1/certificates/${certUuid}/archive`);
 }
 
-export async function getCertificate(api: APIRequestContext, uuid: string): Promise<{ uuid: string; commonName: string; complianceStatus: string; validationStatus: string; archived?: boolean; state: string }> {
+export async function getCertificate(api: APIRequestContext, uuid: string): Promise<{ uuid: string; commonName: string; complianceStatus: string; validationStatus: string; archived?: boolean; state: string; subjectDn: string; serialNumber: string; issuerDn: string; notAfter: string }> {
     return call(api, 'get', `/v1/certificates/${uuid}`);
 }
 

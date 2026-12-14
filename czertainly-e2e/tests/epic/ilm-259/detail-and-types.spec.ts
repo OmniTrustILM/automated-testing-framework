@@ -2,11 +2,11 @@
  * detail-and-types — Epic ilm#259: the certificate detail keeps its X.509 fields and gains the common ones; the supported operations and types.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
-import { apiJson, getCertificate } from '../../../utils/regression/apiReads';
+import { getCertificate } from '../../../utils/regression/apiReads';
 import { sendRaw } from '../../../utils/regression/lifecycle/rawAnswers';
 import { opsBase } from '../../../utils/regression/lifecycle/certificateLabels';
 import { ISSUE_MS } from '../../../utils/regression/timeouts';
-import { Adapter, test } from '../../../utils/epic259Utils';
+import { ADAPTERS, adapterLabel, test } from '../../../utils/epic259Utils';
 
 const REGRESSION = ['@epic-259', '@regression'];
 
@@ -56,8 +56,8 @@ test.describe('Certificate detail and supported types', () => {
         expect([...(detail.supportedOperations as string[])].sort()).toEqual([...FULL_OPERATION_SET].sort());
     });
 
-    for (const adapter of ['ejbca', 'adcs'] as Adapter[]) {
-        test(`S6: the supported types of an RA profile on ${adapter === 'ejbca' ? 'EJBCA-NG (v2)' : 'MS-ADCS-NG (v3)'} are X.509 only, on both endpoints`, { tag: REGRESSION }, async ({ api, made }) => {
+    for (const adapter of ADAPTERS) {
+        test(`S6: the supported types of an RA profile on ${adapterLabel(adapter)} are X.509 only, on both endpoints`, { tag: REGRESSION }, async ({ api, made }) => {
             const ra = await made.raProfile(adapter);
             const urls = [
                 `/api/v1/authorities/${ra.authorityUuid}/raProfiles/${ra.uuid}/certificateTypes`,
@@ -71,8 +71,8 @@ test.describe('Certificate detail and supported types', () => {
         });
     }
 
-    for (const adapter of ['ejbca', 'adcs'] as Adapter[]) {
-        test(`S7: issue without certificateType and format on ${adapter === 'ejbca' ? 'EJBCA-NG (v2)' : 'MS-ADCS-NG (v3)'} gives an X.509 certificate with a PKCS#10 request`, { tag: REGRESSION }, async ({ api, made }) => {
+    for (const adapter of ADAPTERS) {
+        test(`S7: issue without certificateType and format on ${adapterLabel(adapter)} gives an X.509 certificate with a PKCS#10 request`, { tag: REGRESSION }, async ({ api, made }) => {
             const ra = await made.raProfile(adapter);
             const issued = await made.issue(ra, { suffix: `s7-${adapter}`, sans: { ip: [] }, body: { format: undefined, certificateType: undefined } });
             const detail = await getCertificate(api, issued.uuid);

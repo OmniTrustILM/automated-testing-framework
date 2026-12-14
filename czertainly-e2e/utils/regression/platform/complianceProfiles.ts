@@ -63,14 +63,20 @@ export function expectedOverallStatus(ruleStatuses: readonly string[]): 'ok' | '
     return 'ok';
 }
 
-/** The first connected x509 compliance provider that offers the `cus_key_length` rule, with its catalogue entry; undefined when none does. */
+/**
+ * The first connected x509 compliance provider that offers the `cus_key_length` rule, with its catalogue entry.
+ * Undefined when no connected x509 compliance provider exists (the caller skips); throws when a provider exists but none offers the rule (the test fails).
+ */
 export async function x509KeyLengthRule(api: GuardedApi): Promise<{ ref: { ruleUuid: string; connectorUuid: string; kind: string }; rule: JsonObject } | undefined> {
+    let providers = 0;
     for (const connector of (await listConnectors(api)).filter((c) => c.status === 'connected')) {
         const groups = ((await connectorVersion(api, connector.uuid)).detail?.functionGroups ?? []) as JsonObject[];
         if (!groups.some((g) => (g.functionGroupCode === 'complianceProvider' || g.code === 'complianceProvider') && ((g.kinds ?? []) as string[]).includes('x509'))) continue;
+        providers++;
         const rule = (await listProviderRules(api, { connectorUuid: connector.uuid, kind: 'x509' })).find((r) => String(r.name) === 'cus_key_length');
         if (rule) return { ref: { ruleUuid: String(rule.uuid), connectorUuid: connector.uuid, kind: 'x509' }, rule };
     }
+    if (providers > 0) throw new Error(`the provider offers cus_key_length: ${providers} connected x509 compliance provider(s), none lists the rule`);
     return undefined;
 }
 

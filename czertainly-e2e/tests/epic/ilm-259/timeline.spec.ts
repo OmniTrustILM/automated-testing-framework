@@ -52,7 +52,7 @@ test.describe('@epic-259 expiry notification timeline', () => {
             try {
                 const uuid = (await findTimelineCertificates(api, prefix))[NAME];
                 if (!uuid) throw new Error(`${ENVIRONMENT} certificate ${prefix}${NAME} of the seed is not found: the timeline was not seeded or was removed`);
-                const detail = (await call(api, 'get', `/v1/certificates/${uuid}`)) as { subjectDn: string; serialNumber: string; issuerDn: string; notAfter: string };
+                const detail = await getCertificate(api, uuid);
                 const notifications = notificationsOf(await listMyNotifications(api), uuid).filter(isExpiring);
                 const runs = await statusJobRuns(api);
                 expect(notifications.length, 'the job sent an expiring notification').toBeGreaterThan(0);

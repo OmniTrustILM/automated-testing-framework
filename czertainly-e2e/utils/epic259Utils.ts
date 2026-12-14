@@ -121,7 +121,10 @@ export const test = regressionTest.extend<{ made: Made }>({
             try {
                 for (const uuid of uploads) await removeFromInventory(admin, uuid).catch((e: unknown) => recordCleanupFailure({ resource: 'certificate', name: uuid, status: statusOf(e), message: String(e) }));
                 await deleteCertificates(admin, certificates);
-                for (const uuid of raProfiles) await send(admin, 'DELETE', `/api/v1/raProfiles/${uuid}`);
+                for (const uuid of raProfiles) {
+                    const answer = await send(admin, 'DELETE', `/api/v1/raProfiles/${uuid}`);
+                    if ((answer.status < 200 || answer.status >= 300) && answer.status !== 404) recordCleanupFailure({ resource: 'raProfile', uuid, status: answer.status, message: answer.text.slice(0, 300) });
+                }
             } finally {
                 await grant.dispose();
             }

@@ -36,9 +36,9 @@ test.describe('Requests built from a token key', () => {
             const commonName = csrDefinitions.find((d) => d.name === 'commonName' && d.contentType === 'string');
             const cn = ownCommonName('s37');
             const track = (answer: ApiAnswer, note: string): string => {
-                const uuid = made.track(answer, cn, note)!;
-                issued.push(uuid);
-                return uuid;
+                const uuid = made.track(answer, cn, note);
+                if (uuid) issued.push(uuid);
+                return uuid as string;
             };
 
             const issue = await send(admin, 'POST', `${opsBase(ra)}/certificates`, {
@@ -50,13 +50,13 @@ test.describe('Requests built from a token key', () => {
                 tokenProfileUuid: first.tokenProfileUuid,
                 customAttributes: [],
             });
-            expect(issue.status, issue.text.slice(0, 300)).toBe(200);
             const issuedUuid = track(issue, 'S37 issue from the first key');
+            expect(issue.status, issue.text.slice(0, 300)).toBe(200);
             await waitIssued(admin, issuedUuid);
 
             const renew = await send(admin, 'POST', `${opsBase(ra)}/certificates/${issuedUuid}/renew`, { attributes: [] });
-            expect(renew.status, renew.text.slice(0, 300)).toBe(200);
             const renewedUuid = track(renew, 'S37 renew without a key');
+            expect(renew.status, renew.text.slice(0, 300)).toBe(200);
             await waitIssued(admin, renewedUuid);
 
             const rekey = await send(admin, 'POST', `${opsBase(ra)}/certificates/${issuedUuid}/rekey`, {
@@ -65,8 +65,8 @@ test.describe('Requests built from a token key', () => {
                 keyUuid: second.uuid,
                 tokenProfileUuid: first.tokenProfileUuid,
             });
-            expect(rekey.status, rekey.text.slice(0, 300)).toBe(200);
             const rekeyedUuid = track(rekey, 'S37 rekey with the second key');
+            expect(rekey.status, rekey.text.slice(0, 300)).toBe(200);
             await waitIssued(admin, rekeyedUuid);
 
             for (const [what, uuid, key] of [['issued', issuedUuid, first.uuid], ['renewed', renewedUuid, first.uuid], ['rekeyed', rekeyedUuid, second.uuid]] as const) {

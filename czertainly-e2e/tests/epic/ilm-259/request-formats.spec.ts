@@ -59,6 +59,7 @@ test.describe('Request formats of X.509 issue', () => {
         const ra = await made.raProfile('ejbca');
         const issued = await made.issue(ra, { suffix: 's12-c', sans: { ip: [] } });
         const answer = await sendRaw(api, 'POST', `${opsBase(ra)}/certificates/${issued.uuid}/renew`, { request: 'not-base64!', format: 'pkcs10', attributes: [] });
+        made.track(answer, issued.cn, 'S12 renew with a request that is not Base64');
         expectRefused(answer, { status: 400, text: 'The content is not a certificate request in Base64' });
         expect(await certificatesNamed(api, issued.cn), 'only the original certificate exists').toHaveLength(1);
     });
