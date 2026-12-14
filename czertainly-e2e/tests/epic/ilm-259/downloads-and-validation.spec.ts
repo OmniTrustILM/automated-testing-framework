@@ -16,7 +16,6 @@ import { associateOwnComplianceProfile, checkOwnCertificateCompliance, createOwn
 import * as forge from 'node-forge';
 
 const REGRESSION = ['@epic-259', '@regression'];
-const VALIDATION_STATUSES = ['not_checked', 'failed', 'inactive', 'invalid', 'valid', 'revoked', 'expiring', 'expired'];
 
 interface Download { format: string; encoding: string; content: string }
 
@@ -66,13 +65,10 @@ test.describe('Downloads, validation and compliance', () => {
         const ra = await made.raProfile('ejbca');
         const issued = await made.issue(ra, { suffix: 's31', sans: { ip: [] } });
         const validated = await pollUntil(() => getCertificate(api, issued.uuid), (detail) => !!detail.validationStatus && detail.validationStatus !== 'not_checked', { timeoutMs: 90_000, intervalMs: 3000, tolerateErrors: 0, onTimeout: 'return' });
-        expect(VALIDATION_STATUSES, 'automatic validation gives a known status').toContain(validated?.validationStatus);
-        expect(validated?.validationStatus, 'automatic validation sets a status').not.toBe('not_checked');
-        expect(validated?.validationStatus, 'automatic validation does not fail').not.toBe('failed');
+        expect(validated?.validationStatus, 'automatic validation of a fresh certificate').toBe('valid');
 
         const result = await apiJson<{ resultStatus: string }>(api, 'GET', `/api/v1/certificates/${issued.uuid}/validate`);
-        expect(VALIDATION_STATUSES, 'explicit validation gives a known result').toContain(result.resultStatus);
-        expect(result.resultStatus, 'explicit validation does not fail').not.toBe('failed');
+        expect(result.resultStatus, 'explicit validation of a fresh certificate').toBe('valid');
         expect((await getCertificate(api, issued.uuid)).validationStatus, 'the certificate stores the explicit result').toBe(result.resultStatus);
 
         const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid]);
