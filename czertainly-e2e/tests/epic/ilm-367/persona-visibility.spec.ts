@@ -946,7 +946,7 @@ test.describe('menu and list pages of restricted users', () => {
         expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
         await page.waitForLoadState('networkidle');
         const alerts = await table.alerts.allTextContents();
-        expect(alerts, 'the Secrets page shows no error alert').toEqual(['x']);
+        expect(alerts, 'the Secrets page shows no error alert').toEqual([]);
     });
 
     test('S2: the filter panel of Secrets filters by a typed Owner value', { tag: REGRESSION }, async ({ page }) => {
@@ -1199,7 +1199,7 @@ test.describe('locations tab of a certificate', () => {
         const expectNotOffered = async (offered: KeystoreLocation, notOffered: KeystoreLocation, label: string) => {
             const dialog = await openPushDialog();
             await expect(rowCheckbox(dialog, offered.name), `${label}: ${offered.name} is listed`).toBeVisible();
-            await expect(rowCheckbox(dialog, notOffered.name), `${label}: ${notOffered.name} is not listed`).toHaveCount(1);
+            await expect(rowCheckbox(dialog, notOffered.name), `${label}: ${notOffered.name} is not listed`).toHaveCount(0);
             await certificatePage.locationsDialogButton('Cancel').click();
         };
 
