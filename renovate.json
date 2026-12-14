@@ -21,6 +21,12 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "Any Playwright update, minor ones included, needs the same mcr.microsoft.com/playwright image in the Testkube workflows: own PR, opened only once ticked in the Dependency Dashboard.",
+      "matchPackageNames": ["@playwright/test"],
+      "groupName": "Playwright",
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "The microk8s pipeline is not in use: no updates for its workflows and actions.",
       "matchFileNames": [
         ".github/workflows/run-test-folder-action.yml",
