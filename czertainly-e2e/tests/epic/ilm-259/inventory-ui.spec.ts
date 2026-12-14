@@ -72,7 +72,7 @@ test.describe('Type column and filter in the inventory', () => {
             expect(badges, 'the saved Type filter').toMatch(/Type.*X\.509/);
             await inventory.assertSortedBy(TYPE_COLUMN, 'asc');
             await expect.poll(() => inventory.commonNames(), { message: 'the saved view lists the certificates of this test' }).toEqual(expect.arrayContaining(names));
-            await inventory.assertColumns(moved);
+            await inventory.assertColumns(before);
             expect(await inventory.cellTexts(TYPE_COLUMN), 'the Type column is in the saved view').toEqual(['X.509', 'X.509']);
         } finally {
             const listed = await send(made.admin, 'GET', '/api/v1/listViews?resource=certificates');

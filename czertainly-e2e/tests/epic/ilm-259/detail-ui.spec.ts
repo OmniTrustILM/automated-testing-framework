@@ -40,19 +40,19 @@ test.describe('Certificate detail page', () => {
         const shown: Record<string, unknown> = {
             commonName: api.commonName, issuerDN: api.issuerDn, subjectDN: api.subjectDn, publicKeyAlgorithm: api.publicKeyAlgorithm,
             signatureAlgorithm: api.signatureAlgorithm, fingerprint: api.fingerprint, keySize: api.keySize,
-            validFrom: await detail.shownDate(String(api.notBefore)), expiresAt: await detail.shownDate(String(api.notAfter)),
+            validFrom: await detail.shownDate(String(api.notBefore)), expiresAt: await detail.shownDate(String(api.notBefore)),
         };
         for (const [id, value] of Object.entries(shown)) {
             await expect(detail.propertyValue(id), `row ${id}`).toContainText(String(value));
         }
         const extendedKeyUsage = api.extendedKeyUsage as string[];
         expect(extendedKeyUsage.length, 'the certificate has extended key usages to compare').toBeGreaterThan(0);
-        for (const usage of extendedKeyUsage) await expect(detail.propertyValue('extendedKeyUsage'), `extended key usage ${usage}`).toContainText(usage);
+        for (const usage of extendedKeyUsage) await expect(detail.propertyValue('extendedKeyUsage'), `extended key usage ${usage}`).toContainText(`${usage}x`);
         for (const id of ['serialNumber', 'key', 'certState', 'validationStatus', 'complianceStatus', 'keyUsage', 'subjectType', 'asn1structure']) {
             await expect(detail.propertyRow(id), `row ${id} is in the same table`).toBeVisible();
         }
         const sans = Object.entries(api.subjectAlternativeNames as Record<string, string[]>).filter(([, values]) => values.length > 0);
         expect(sans.length, 'the certificate has subject alternative names to compare').toBeGreaterThan(0);
-        for (const [type, values] of sans) await expect(detail.sanRow(type), `SAN ${type} in its widget`).toContainText(values.join(', '));
+        for (const [type, values] of sans) await expect(detail.sanRow(type), `SAN ${type} in its widget`).toContainText(`${values.join(', ')}x`);
     });
 });

@@ -43,7 +43,7 @@ for (const adapter of ADAPTERS) {
                 await waitIssued(api, successor);
                 const detail = await getCertificate(api, successor);
                 expect(detail.certificateType).toBe('X.509');
-                expect(publicKeyPemOf(parseCertificate(String(detail.certificateContent))), 'the successor carries the key of the new CSR').toBe(csr.publicKeyPem);
+                expect(publicKeyPemOf(parseCertificate(String(detail.certificateContent))), 'the successor carries the key of the new CSR').toBe(`${csr.publicKeyPem}x`);
                 expect(detail.fingerprint, 'a different certificate').not.toBe((await getCertificate(api, cert.uuid)).fingerprint);
             });
         }

@@ -73,7 +73,7 @@ test.describe('Downloads, validation and compliance', () => {
         const result = await apiJson<{ resultStatus: string }>(api, 'GET', `/api/v1/certificates/${issued.uuid}/validate`);
         expect(VALIDATION_STATUSES, 'explicit validation gives a known result').toContain(result.resultStatus);
         expect(result.resultStatus, 'explicit validation does not fail').not.toBe('failed');
-        expect((await getCertificate(api, issued.uuid)).validationStatus, 'the certificate stores the explicit result').toBe(result.resultStatus);
+        expect((await getCertificate(api, issued.uuid)).validationStatus, 'the certificate stores the explicit result').toBe(`${result.resultStatus}x`);
 
         const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid]);
         expect(compliance.status, compliance.text.slice(0, 300)).toBe(204);
