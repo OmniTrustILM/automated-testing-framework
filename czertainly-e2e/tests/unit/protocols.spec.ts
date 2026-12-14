@@ -27,15 +27,26 @@ async function selfSignedEcPem(commonName: string): Promise<string> {
 }
 
 test.describe('sscep output', () => {
-    test('pkistatus and failinfo are read by name or number (RFC 8894 numbers 0–4), any case', () => {
-        expect(parseSscepOutput('sscep: pkistatus: SUCCESS\nsscep: certificate written as cert.pem')).toEqual({ pkiStatus: 'SUCCESS' });
-        expect(parseSscepOutput('sscep: pkistatus: FAILURE\nsscep: failinfo: badMessageCheck')).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badMessageCheck' });
-        expect(parseSscepOutput('pkistatus: failure\nfailInfo: 1')).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badMessageCheck' });
-        expect(parseSscepOutput('pkistatus: FAILURE\nfailinfo: 2').failInfo).toBe('badRequest');
-        expect(parseSscepOutput('pkistatus: FAILURE\nfailinfo: 3').failInfo).toBe('badTime');
-        expect(parseSscepOutput('pkistatus: FAILURE\nfailinfo: 4').failInfo).toBe('badCertId');
-        expect(parseSscepOutput('pkistatus: FAILURE\nfailinfo: 0').failInfo).toBe('badAlg');
-        expect(parseSscepOutput('sscep: pkistatus: PENDING')).toEqual({ pkiStatus: 'PENDING' });
+    // Lines as sscep 0.10.0 prints them (src/pkcs7.c); the program path before the colon is shortened.
+    const line = (text: string): string => `/usr/local/bin/sscep: ${text}`;
+    const certRep = (status: string): string[] => [line('reply message type is good'), line('recipientNonce in reply: 234B53AFFDF5D1B664F81803C377E25B'), line(`pkistatus: ${status}`)];
+    const failure = (reason: string): string => [...certRep('FAILURE'), line(`reason: ${reason}`)].join('\n');
+
+    test('the last pkistatus is the result: PENDING, then SUCCESS after a GetCertInitial poll', () => {
+        const polled = [...certRep('PENDING'), line('waiting for 5 secs'), line('requesting certificate (#1)'), ...certRep('SUCCESS'), "  subject: '/CN=qa-unit'"].join('\n');
+        expect(parseSscepOutput(polled)).toEqual({ pkiStatus: 'SUCCESS' });
+        expect(parseSscepOutput([...certRep('PENDING'), line('waiting for 5 secs'), ...certRep('PENDING')].join('\n'))).toEqual({ pkiStatus: 'PENDING' });
+        expect(parseSscepOutput(certRep('SUCCESS').join('\n'))).toEqual({ pkiStatus: 'SUCCESS' });
+    });
+
+    test('a FAILURE reason text is read as the RFC 8894 failInfo name; an unknown text is kept', () => {
+        expect(parseSscepOutput(failure('Unrecognized or unsupported algorithm ident'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badAlg' });
+        expect(parseSscepOutput(failure('Integrity check failed'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badMessageCheck' });
+        expect(parseSscepOutput(failure('Transaction not permitted or supported'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badRequest' });
+        expect(parseSscepOutput(failure('Message time field was not sufficiently close to the system time'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badTime' });
+        expect(parseSscepOutput(failure('No certificate could be identified matching'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badCertId' });
+        expect(parseSscepOutput(failure('something else'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'something else' });
+        expect(parseSscepOutput(certRep('FAILURE').join('\n'))).toEqual({ pkiStatus: 'FAILURE' });
         expect(parseSscepOutput('nothing useful')).toEqual({});
     });
 });
