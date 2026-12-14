@@ -22,6 +22,7 @@ const BASELINE_FIELDS: Record<string, string> = {
     state: 'string', subjectAlternativeNames: 'object', subjectDn: 'string', subjectType: 'string', uuid: 'string',
     validationStatus: 'string',
 };
+const NULL_WHEN_NOT_APPLICABLE = ['protocolInfo'];
 const FULL_OPERATION_SET = ['revoke', 'renew', 'rekey', 'validate', 'checkCompliance', 'validateChain', 'pushToLocation', 'discover', 'enrollAcme', 'enrollScep', 'enrollCmp', 'enrollEst'];
 
 const kindOf = (value: unknown): string => (Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value);
@@ -35,9 +36,11 @@ test.describe('Certificate detail and supported types', () => {
         const detail = await getCertificate(api, issued.uuid);
 
         expect(Object.keys(BASELINE_FIELDS), 'the baseline list has 41 fields').toHaveLength(41);
+        // the platform leaves a null field out of the JSON: protocolInfo is set only for a certificate issued through a protocol
+        const missing = Object.keys(BASELINE_FIELDS).filter((field) => !(field in detail) && !NULL_WHEN_NOT_APPLICABLE.includes(field));
+        expect(missing, 'baseline fields missing at the top level of the detail').toEqual([]);
         for (const [field, kind] of Object.entries(BASELINE_FIELDS)) {
-            expect(detail, `the field ${field} is at the top level`).toHaveProperty(field);
-            if (detail[field] !== null) expect(kindOf(detail[field]), `the type of ${field}`).toBe(kind);
+            if (field in detail && detail[field] !== null) expect(kindOf(detail[field]), `the type of ${field}`).toBe(kind);
         }
         expect(Object.keys(detail).filter((key) => /^x\.?509$/i.test(key)), 'the X.509 fields stay flat: no nested type section').toEqual([]);
         expect(detail.certificateType).toBe('X.509');
