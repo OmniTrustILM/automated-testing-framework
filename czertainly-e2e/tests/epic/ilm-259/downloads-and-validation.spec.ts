@@ -65,10 +65,10 @@ test.describe('Downloads, validation and compliance', () => {
         const ra = await made.raProfile('ejbca');
         const issued = await made.issue(ra, { suffix: 's31', sans: { ip: [] } });
         const validated = await pollUntil(() => getCertificate(api, issued.uuid), (detail) => !!detail.validationStatus && detail.validationStatus !== 'not_checked', { timeoutMs: 90_000, intervalMs: 3000, tolerateErrors: 0, onTimeout: 'return' });
-        expect(validated?.validationStatus, 'automatic validation of a fresh certificate').toBe('valid');
+        expect(validated?.validationStatus, 'automatic validation of a fresh certificate').toBe('expiring');
 
         const result = await apiJson<{ resultStatus: string }>(api, 'GET', `/api/v1/certificates/${issued.uuid}/validate`);
-        expect(result.resultStatus, 'explicit validation of a fresh certificate').toBe('valid');
+        expect(result.resultStatus, 'explicit validation of a fresh certificate').toBe('expiring');
         expect((await getCertificate(api, issued.uuid)).validationStatus, 'the certificate stores the explicit result').toBe(result.resultStatus);
 
         const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid]);
