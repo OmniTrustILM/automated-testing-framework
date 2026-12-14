@@ -40,7 +40,7 @@ test.describe('Certificate detail page', () => {
         const shown: Record<string, unknown> = {
             commonName: api.commonName, issuerDN: api.issuerDn, subjectDN: api.subjectDn, publicKeyAlgorithm: api.publicKeyAlgorithm,
             signatureAlgorithm: api.signatureAlgorithm, fingerprint: api.fingerprint, keySize: api.keySize,
-            validFrom: await detail.shownDate(String(api.notBefore)), expiresAt: await detail.shownDate(String(api.notBefore)),
+            validFrom: await detail.shownDate(String(api.notBefore)), expiresAt: await detail.shownDate(String(api.notAfter)),
         };
         for (const [id, value] of Object.entries(shown)) {
             await expect(detail.propertyValue(id), `row ${id}`).toContainText(String(value));
@@ -53,6 +53,6 @@ test.describe('Certificate detail page', () => {
         }
         const sans = Object.entries(api.subjectAlternativeNames as Record<string, string[]>).filter(([, values]) => values.length > 0);
         expect(sans.length, 'the certificate has subject alternative names to compare').toBeGreaterThan(0);
-        for (const [type, values] of sans) await expect(detail.sanRow(type), `SAN ${type} in its widget`).toContainText(`${values.join(', ')}x`);
+        for (const [type, values] of sans) await expect(detail.sanRow(type), `SAN ${type} in its widget`).toContainText(values.join(', '));
     });
 });

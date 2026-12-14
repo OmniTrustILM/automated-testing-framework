@@ -12,7 +12,7 @@ const REGRESSION = ['@epic-259', '@regression'];
 
 // the 41 top-level fields of the baseline detail of an EJBCA-NG certificate, each with its JSON type
 const BASELINE_FIELDS: Record<string, string> = {
-    archived: 'string', certificateContent: 'string', certificateRequest: 'object', certificateType: 'string', commonName: 'string',
+    archived: 'boolean', certificateContent: 'string', certificateRequest: 'object', certificateType: 'string', commonName: 'string',
     complianceStatus: 'string', customAttributes: 'array', extendedKeyUsage: 'array', fingerprint: 'string', groups: 'array',
     hybridCertificate: 'boolean', identifyAttributes: 'array', issueAttributes: 'array', issuerCertificateUuid: 'string', issuerCommonName: 'string',
     issuerDn: 'string', issuerSerialNumber: 'string', key: 'object', keySize: 'number', keyUsage: 'array',
