@@ -78,7 +78,7 @@ export class CertificateDetailPage {
         this.updateOwnerButton = this.main.getByRole('button', { name: 'Update Owner' });
         this.stateBadge = this.main.locator('tr[data-id="certState"] [data-testid="certificate-status"]');
 
-        this.copyButton = page.getByRole('button', { name: /^Nonexistent/ });
+        this.copyButton = page.getByRole('button', { name: /^Copy/ });
         this.downloadButton = page.getByRole('button', { name: 'Download' }).first();
         this.errorAlert = page.getByRole('alert');
         this.validationStatusHeading = this.main.getByRole('heading', { name: 'Validation Status' });
