@@ -3,13 +3,14 @@
  */
 import { Page, Locator, expect } from '@playwright/test';
 import { Logger } from '../utils/Logger';
-import { DEF_CERTIFICATE_TABLE_HEADERS, CERTIFICATE_DETAILS_TABS } from '../utils/constants';
+import { DISCOVERED_CERTIFICATE_HEADERS, CERTIFICATE_DETAILS_TABS } from '../utils/constants';
 
 import { Navigation } from './Navigation';
 import type { CreateAnswer } from './ui/createAnswer';
 import { submitCreate, waitForDetailRoute } from './ui/detailRoute';
 import { customAttributesDefined, fillRequiredCustomAttributes, fillText } from './ui/form';
 import { chooseOption } from './ui/select';
+import { cellByHeader } from './ui/table';
 const logger = new Logger('DiscoveryPage');
 
 /** The create form of a v1 discovery: `hosts` are comma-separated hosts, ranges or CIDR; `provider` is the connector's name. */
@@ -190,17 +191,14 @@ export class DiscoveryPage {
             expect(await rows.count()).toBe(2);
         }, "Wait for certificate rows").toPass();
 
-        const headers = this.certificateTable.locator('thead tr th');
-        await expect(headers, 'Headers should match expected certificate table headers').toContainText(
-            DEF_CERTIFICATE_TABLE_HEADERS.map((h) => new RegExp(h, 'i')),
-        );
+        const headers = this.certificateTable.getByRole('columnheader');
+        await expect(headers, 'Discovered Certificates headings, in order').toHaveText(DISCOVERED_CERTIFICATE_HEADERS);
 
         const firstRow = rows.first();
-        await expect(firstRow.locator('td').nth(0)).not.toBeEmpty();
-
-        const rowText = await firstRow.textContent();
-        expect(rowText).toMatch(/(?:\w{2}:)+\w{2}/); // Fingerprint-like
-        expect(rowText).toMatch(/\d{4}-\d{2}-\d{2}/); // Date-like
+        const cell = (headerId: string) => cellByHeader(this.certificateTable, firstRow, headerId, 'the Discovered Certificates table');
+        await expect(await cell('commonName'), 'first discovered certificate has a name').toHaveText(/\S/);
+        await expect(await cell('notBefore'), 'Valid from is a date and time').toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+        await expect(await cell('fingerprint'), 'Fingerprint is a SHA-256 hex digest').toHaveText(/^[0-9a-f]{64}$/);
     }
 
     async openCertificateDetailsAndVerify() {

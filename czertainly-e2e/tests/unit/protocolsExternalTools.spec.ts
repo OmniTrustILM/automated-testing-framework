@@ -54,12 +54,13 @@ test('sscep enroll: cipher, digest, verbose and poll flags reach the tool; SUCCE
     expect(argsOf(dir)).toEqual(['enroll', '-u', 'https://ilm.example/x/pkiclient.exe', '-v', '-c', 'ca.crt-0', '-e', 'ca.crt-0', '-k', 'k.pem', '-r', 'r.csr', '-l', 'out.crt', '-E', 'aes', '-S', 'sha256', '-n', '1', '-t', '5', '-T', '15']);
 });
 
-test('sscep enroll: a FAILURE with a failinfo is read and no certificate is returned', ({}, testInfo) => {
+test('sscep enroll: a FAILURE with its reason is read and no certificate is returned', ({}, testInfo) => {
     const dir = testInfo.outputPath('enroll-fail');
     const cwd = prepareWorkDir(path.join(dir, 'work'));
-    const fake = fakeTool(dir, 'sscep', `console.error('sscep: pkistatus: FAILURE\\nsscep: failinfo: badMessageCheck');`, 1);
+    // sscep prints the status and the reason on stdout and exits with its pkistatus (FAILURE = 2, src/sscep.h)
+    const fake = fakeTool(dir, 'sscep', `console.log('sscep: pkistatus: FAILURE\\nsscep: reason: Integrity check failed');`, 2);
     const res = sscepEnroll({ url: 'https://ilm.example/x/pkiclient.exe', caCertFile: 'ca', keyFile: 'k', csrFile: 'r', certOutFile: 'out.crt', cwd, cmd: fake });
-    expect(res.exitCode).toBe(1);
+    expect(res.exitCode).toBe(2);
     expect(res.pkiStatus).toBe('FAILURE');
     expect(res.failInfo).toBe('badMessageCheck');
     expect(res.certificatePem).toBeUndefined();
@@ -78,6 +79,10 @@ test('openssl cmp: the arguments reach the tool, the secret only through the env
     expect(argsOf(dir)).toEqual(expect.arrayContaining(['-secret', `env:${CMP_SECRET_ENV}`, '-path', '/api/v1/protocols/cmp/raProfile/r']));
     expect(argsOf(dir).join(' ')).not.toContain(secret);
     expect(envOf(dir)[CMP_SECRET_ENV]).toBe(secret);
+
+    opensslCmp({ command: 'ir', server: 'https://ilm.example', path: '/p', secret, cwd, bin: ok, tlsTrusted: 'tier-ca.pem' });
+    const args = argsOf(dir);
+    expect(args.slice(args.indexOf('-tls_used'), args.indexOf('-tls_used') + 3)).toEqual(['-tls_used', '-tls_trusted', 'tier-ca.pem']);
 
     const rejected = fakeTool(dir, 'openssl-rr', `console.error('CMP error: received error:PKIStatus: rejection; PKIFailureInfo: certRevoked; StatusString: "already revoked"');`, 1);
     const rr = opensslCmp({ command: 'rr', server: 'https://ilm.example', path: '/p', secret, oldCert: 'c.pem', cwd, bin: rejected });

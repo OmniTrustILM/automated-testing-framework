@@ -211,7 +211,7 @@ test.describe('Key operations', { tag: tags.api }, () => {
                         expect(cipherOutputOf(await d.json()), 'the decrypted data equals the plain data').toBe(plain);
                     });
                 }
-                await test.step('null data → 422; plaintext over the RSA limit → 4xx', async () => {
+                await test.step('null data → 422', async () => {
                     // The FIELD `cipherData` missing (`getCipherData() == null`), not a null element.
                     const n = await send(api, 'POST', operationUrl(pub, 'encrypt'), { data: { cipherAttributes: [] } });
                     expect(n.status, n.text.slice(0, 300)).toBe(422);
@@ -219,14 +219,37 @@ test.describe('Key operations', { tag: tags.api }, () => {
                     const nd = await send(api, 'POST', operationUrl(priv, 'decrypt'), { data: { cipherAttributes: [] } });
                     expect(nd.status, nd.text.slice(0, 300)).toBe(422);
                     expect(expect422Messages(nd.text).join(' ')).toContain('Cannot decrypt null data');
-                    const pkcs1 = cipherAttributesFor(defs, PKCS1);
-                    expect(pkcs1, 'the PKCS#1 v1.5 encryption selection is offered').toBeDefined();
-                    const big = await cipherWithItem(api, pub, 'encrypt', randomData(1024), pkcs1!);
-                    expect(big.status()).toBeGreaterThanOrEqual(400);
-                    expect(big.status()).toBeLessThan(500);
                 });
             });
     }
+
+    test('plaintext over the RSA block limit is refused with a 4xx',
+        testMeta({
+            id: 'API-KEY-16', row: 'over-limit', prio: 'P1', issue: 'ilm#431', bug: 'software-cryptography-provider#175',
+            rule: ['software-cryptography-provider#175 (data longer than one RSA block is a request error, 4xx; today the connector answers 500 ArrayIndexOutOfBoundsException and core 502)', '1024 bytes exceed one PKCS#1 v1.5 block of every offered RSA size'],
+        }),
+        async ({ api, ownKeys }, testInfo) => {
+            test.setTimeout(API_VARIANTS_TEST_MS);
+            const c = await ownKeys.chain();
+            const statuses: number[] = [];
+            for (const family of encryptedFamilies('scp-v2')) {
+                await test.step(`${FAMILIES[family].label}: within the limit 200, over it refused`, async () => {
+                    const key = await ownKeys.make(`k16o-${family}`, { chain: c, family, enabled: true });
+                    const pub = itemRef(c, 'public', key);
+                    const pkcs1 = cipherAttributesFor(await listEncryptAttributes(api, pub), PKCS1);
+                    expect(pkcs1, 'the PKCS#1 v1.5 encryption selection is offered').toBeDefined();
+                    const fits = await cipherWithItem(api, pub, 'encrypt', randomData(32), pkcs1!);
+                    expect(fits.status(), `control: 32 bytes encrypt; ${await fits.text()}`).toBe(200);
+                    const big = await cipherWithItem(api, pub, 'encrypt', randomData(1024), pkcs1!);
+                    const text = (await big.text()).slice(0, 300);
+                    testInfo.annotations.push({ type: 'refusal', description: `${family} 1024 bytes: ${big.status()} ${text.slice(0, 120)}` });
+                    expect([400, 422, 502], `${family}: ${text}`).toContain(big.status());
+                    statuses.push(big.status());
+                });
+            }
+            test.fail(true, 'software-cryptography-provider#175: data over the RSA block limit answers 502 (connector 500) instead of a 4xx; remove this marker once it is fixed');
+            expect(statuses.filter((s) => s >= 500), 'over-limit encrypts answered 5xx').toEqual([]);
+        });
 
     test('encrypting with a key that is not RSA is refused with a 4xx',
         testMeta({ id: 'API-KEY-16', row: 'non-rsa', prio: 'P1', issue: 'ilm#431', rule: ['the key algorithm cases: encrypt / decrypt on non-RSA rejected; the forbidden-usage map covers ECDSA only: the provider refuses at operation time)'] }),

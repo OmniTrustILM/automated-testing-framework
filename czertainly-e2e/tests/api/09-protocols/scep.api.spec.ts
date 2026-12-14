@@ -3,7 +3,7 @@
  * Two own SCEP profiles and one own RA profile are created once for the file; the garbage bytes are fixed.
  */
 import { expect, test } from '../../../fixtures/regressionFixtures';
-import { expectMessageObject } from '../../../utils/regression/errorContract';
+import { expectMessageObject, leakReason } from '../../../utils/regression/errorContract';
 import { GuardedApi } from '../../../utils/regression/guard/types';
 import { ensureProtocolCaCertificate, orSkipWithoutProtocolCa, ProtocolCa } from '../../../utils/regression/protocols/protocolCa';
 import { fixedGarbage, protocolGet, protocolPost, ProtocolResponse, stackTextIn } from '../../../utils/regression/protocols/protocolHttp';
@@ -149,16 +149,16 @@ test.describe('SCEP endpoint answers', { tag: tags.api }, () => {
             });
         });
 
-    test('form-encoded random bytes answer 400 with an empty body',
-        testMeta({ id: 'API-PROT-37', row: 'form-encoded binary body', prio: 'P1', needs: 'ca', issue: 'ilm#430', rule: ['ilm#430 table "SCEP form-encoded binary body: 400 empty"; the migrated build\'s 401 was core#2502 (fixed)'] }),
+    test('form-encoded random bytes answer 400 and the body shows no internals',
+        testMeta({ id: 'API-PROT-37', row: 'form-encoded binary body', prio: 'P1', needs: 'ca', issue: 'ilm#430', rule: ['ilm#430 table "SCEP form-encoded binary body: 400"; the migrated build\'s 401 was core#2502 (fixed)', 'the body: Spring\'s standard error JSON since core#2554 lets the error page answer (the empty body in ilm#430 was before it); never a stack trace or an exception class'] }),
         async ({ api, env, own }) => {
             test.setTimeout(ISSUE_MS);
             const t = await test.step('Prerequisite: an enabled SCEP profile activated on the dedicated RA profile', async () => targets(api, own.spec, env));
             const res = await test.step('POST ?operation=PKIOperation as application/x-www-form-urlencoded with 256 random bytes', async () =>
                 protocolPost(`${t.raUrl}?operation=PKIOperation`, { contentType: 'application/x-www-form-urlencoded', body: garbage() }));
-            await test.step('400 with an empty body', async () => {
+            await test.step('400, and the body leaks no internals', async () => {
                 expect(res.status, res.text.slice(0, 300)).toBe(400);
-                expect(res.text.trim()).toBe('');
+                expect(leakReason(res.text), res.text.slice(0, 300)).toBeUndefined();
             });
         });
 

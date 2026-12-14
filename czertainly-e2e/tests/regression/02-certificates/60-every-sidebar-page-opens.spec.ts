@@ -34,7 +34,6 @@ const get = (path: string): SweepPage['list'] => ({ method: 'GET', path: new Reg
 const post = (path: string): SweepPage['list'] => ({ method: 'POST', path: new RegExp(`${path}$`) });
 
 const FLAG_PROXIES = 'the Proxies entry is offered only when the deployment sets ENABLE_PROXIES=true (fe utils/feature-flags.ts)';
-const FLAG_TRUSTED = 'the Trusted Certificates entry is offered only when the deployment sets ENABLE_TRUSTED_CERTIFICATES=true (fe utils/feature-flags.ts)';
 const LISTING_CRYPTO = 'the Crypto Assets entries are offered only to a user whose profile lists the cryptoAssets listing (the admin UI router)';
 
 const DASHBOARDS: SweepPage[] = [
@@ -62,6 +61,7 @@ const SEARCH_LISTS: SweepPage[] = [
     { name: 'Protocols > TSP Profiles', parent: 'Protocols', link: 'TSP Profiles', url: route('tspprofiles'), sidebarId: 'sidebar-protocols-tspprofiles', list: post('/v1/tspProfiles/list'), shape: 'paged' },
     { name: 'Settings > Custom OIDs', parent: 'Settings', link: 'Custom OIDs', url: route('custom-oids'), sidebarId: 'sidebar-settings-custom-oids', list: post('/v1/oids/list'), shape: 'paged' },
     { name: 'Settings > Time Quality', parent: 'Settings', link: 'Time Quality', url: route('timequalityconfigurations'), sidebarId: 'sidebar-settings-timequalityconfigurations', list: post('/v1/timeQualityConfigurations/list'), shape: 'paged' },
+    { name: 'Settings > Trusted Certificates', parent: 'Settings', link: 'Trusted Certificates', url: route('trustedcertificates'), sidebarId: 'sidebar-settings-trustedcertificates', list: post('/v2/trustedCertificates/list'), shape: 'paged' },
     { name: 'Audit Logs', link: 'Audit Logs', url: route('auditlogs'), sidebarId: 'sidebar-auditlogs', list: post('/v1/auditLogs'), shape: 'paged' },
 ];
 
@@ -91,7 +91,6 @@ const BARE_LISTS: SweepPage[] = [
     { name: 'Protocols > SCEP Profiles', parent: 'Protocols', link: 'SCEP Profiles', url: route('scepprofiles'), sidebarId: 'sidebar-protocols-scepprofiles', list: get('/v1/scepProfiles'), shape: 'bare' },
     { name: 'Settings > Custom Attributes', parent: 'Settings', link: 'Custom Attributes', url: route('customattributes'), sidebarId: 'sidebar-settings-customattributes', list: get('/v1/attributes/custom'), shape: 'bare' },
     { name: 'Settings > Global Metadata', parent: 'Settings', link: 'Global Metadata', url: route('globalmetadata'), sidebarId: 'sidebar-settings-globalmetadata', list: get('/v1/attributes/metadata'), shape: 'bare' },
-    { name: 'Settings > Trusted Certificates', parent: 'Settings', link: 'Trusted Certificates', url: route('trustedcertificates'), sidebarId: 'sidebar-settings-trustedcertificates', list: get('/v1/trustedCertificates'), shape: 'bare', optional: FLAG_TRUSTED },
     { name: 'Workflows > Rules', parent: 'Workflows', link: 'Rules', url: route('rules'), sidebarId: 'sidebar-workflows-rules', list: get('/v1/workflows/rules'), shape: 'bare' },
     { name: 'Workflows > Actions', parent: 'Workflows', link: 'Actions', url: route('actions'), sidebarId: 'sidebar-workflows-actions', list: get('/v1/workflows/actions'), shape: 'bare' },
     { name: 'Workflows > Triggers', parent: 'Workflows', link: 'Triggers', url: route('triggers'), sidebarId: 'sidebar-workflows-triggers', list: get('/v1/workflows/triggers'), shape: 'bare' },

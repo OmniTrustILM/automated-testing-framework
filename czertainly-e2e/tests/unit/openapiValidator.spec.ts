@@ -85,9 +85,27 @@ test('extraMembers reports members the schema does not declare (nested and in ar
 });
 
 test('parseOpenApi and openapiSource: a named reason for every unusable input, never a throw', () => {
-    expect(parseOpenApi('not json')).toMatchObject({ problem: expect.stringMatching(/not JSON/) });
+    expect(parseOpenApi('not json')).toMatchObject({ problem: expect.stringMatching(/not an OpenAPI 3 document/) });
+    expect(parseOpenApi('openapi: [3.1')).toMatchObject({ problem: expect.stringMatching(/neither JSON nor YAML/) });
     expect(parseOpenApi('{"swagger":"2.0","paths":{"/a":{}}}')).toMatchObject({ problem: expect.stringMatching(/OpenAPI 3/) });
     expect(parseOpenApi('{"openapi":"3.1.0","paths":{}}')).toMatchObject({ problem: expect.stringMatching(/no paths/) });
+    const cut = { ...DOC, components: { schemas: { Page: DOC.components!.schemas!.Page } } };
+    expect(parseOpenApi('openapi: 3.1.0\npaths:\n  /a: {}\nx: &x {a: 1, b: *x}\n'), 'a YAML alias that cycles').toMatchObject({ doc: expect.anything() });
+    const schemas = DOC.components!.schemas!;
+    const withSchemas = (extra: object, media: object = {}) => JSON.stringify({ ...DOC, components: { schemas: { ...schemas, ...extra } }, paths: { ...DOC.paths, '/v1/s': { get: { responses: { 200: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Thing' }, ...media } } } } } } } });
+    const data = { example: { $ref: '#/data/1' }, examples: { one: { value: { $ref: '#/data/2' } } }, schema: { $ref: '#/components/schemas/with%20space' } };
+    expect('doc' in parseOpenApi(withSchemas({ 'with space': { type: 'string', default: { $ref: '#/data/3' }, enum: [{ $ref: '#/data/4' }], examples: [{ $ref: '#/data/5' }] } }, data)),
+        'a percent-encoded $ref resolves; a $ref key in example, examples, default or enum is data').toBe(true);
+    expect(parseOpenApi(withSchemas({ Holder: { type: 'object', properties: { example: { $ref: '#/components/schemas/Missing' } } } })), 'a property named example is a schema')
+        .toMatchObject({ problem: expect.stringMatching(/#\/components\/schemas\/Missing/) });
+    expect(parseOpenApi(withSchemas({ Thing: null })), 'a file cut right after a component name leaves a null target').toMatchObject({ problem: expect.stringMatching(/#\/components\/schemas\/Thing/) });
+    const links = { one: { operationId: 'x', parameters: { id: { $ref: '#/data/6' } }, requestBody: { $ref: '#/data/7' } }, two: { $ref: '#/components/links/Missing' } };
+    const linked = JSON.parse(withSchemas({}));
+    linked.paths['/v1/s'].get.responses[200].links = links;
+    expect(parseOpenApi(JSON.stringify(linked)), 'a Link Object\'s parameters and requestBody are data; a link that is a $ref is checked')
+        .toMatchObject({ problem: expect.stringMatching(/^1 \$ref target\(s\) missing, e\.g\. #\/components\/links\/Missing/) });
+    expect('doc' in parseOpenApi(withSchemas({ Any: true, Holder: { properties: { a: { $ref: '#/components/schemas/Any' } } } })), 'a boolean schema is a target').toBe(true);
+    expect(parseOpenApi(JSON.stringify(cut)), 'a file cut inside its components').toMatchObject({ problem: expect.stringMatching(/1 \$ref target\(s\) missing, e\.g\. #\/components\/schemas\/Thing/) });
     expect('doc' in parseOpenApi(JSON.stringify(DOC))).toBe(true);
     expect(openapiSource({})).toMatchObject({ skip: expect.stringMatching(/REG_OPENAPI_FILE is not set/) });
     expect(openapiSource({ REG_OPENAPI_FILE: '/no/such/file.json' })).toMatchObject({ skip: expect.stringMatching(/cannot be read/) });
@@ -102,7 +120,28 @@ test('openapiSource reads the file named by REG_OPENAPI_FILE and caches it per m
     const second = openapiSource({ REG_OPENAPI_FILE: file });
     expect('doc' in first && 'doc' in second && first.doc === second.doc, 'the parsed document is cached per file and mtime').toBe(true);
     fs.writeFileSync(file, 'garbage');
-    expect(openapiSource({ REG_OPENAPI_FILE: file })).toMatchObject({ skip: expect.stringMatching(/not JSON/) });
+    expect(openapiSource({ REG_OPENAPI_FILE: file })).toMatchObject({ skip: expect.stringMatching(/not an OpenAPI 3 document/) });
+});
+
+test('parseOpenApi reads the YAML form of the document like the JSON one, with timestamps kept as strings', () => {
+    const yaml = [
+        'openapi: 3.1.0',
+        'paths:',
+        '  /v1/page:',
+        '    get:',
+        '      responses:',
+        "        '200':",
+        '          description: ok',
+        'components:',
+        '  schemas:',
+        '    Stamp:',
+        '      type: string',
+        '      format: date-time',
+        '      example: 2026-01-02T03:04:05Z',
+    ].join('\n');
+    const parsed = parseOpenApi(yaml);
+    expect('doc' in parsed && Object.keys(parsed.doc.paths)).toEqual(['/v1/page']);
+    expect('doc' in parsed && parsed.doc.components?.schemas?.Stamp.example, 'a YAML timestamp is not turned into a Date').toBe('2026-01-02T03:04:05Z');
 });
 
 test('pageProblems: totalPages = ceil(totalItems / itemsPerPage), rows <= itemsPerPage, integers; a non-page is no problem', () => {
@@ -124,4 +163,39 @@ test('dateTimeZoneProblems finds a date-time without a zone designator anywhere;
     expect(isBase64('AAEC')).toBe(true);
     expect(isBase64('AAE')).toBe(false);
     expect(isBase64('A A E C')).toBe(false);
+});
+
+test('union reading: a discriminated union selects its branch by the mapping; a marked V2|V3 pair by its marker; an untyped one is anyOf', () => {
+    const kind = { type: 'string', enum: ['text', 'any'] };
+    const text = { type: 'object', required: ['data'], properties: { kind, data: { type: 'string' } } };
+    const any = { type: 'object', required: ['data'], properties: { kind, data: {} } };
+    const branches = [{ $ref: '#/components/schemas/Text' }, { $ref: '#/components/schemas/Any' }];
+    const schemas = {
+        ...DOC.components!.schemas!, Text: text, Any: any,
+        Tagged: { oneOf: branches, discriminator: { propertyName: 'kind', mapping: { text: '#/components/schemas/Text', any: '#/components/schemas/Any' } } },
+        Short: { oneOf: branches, discriminator: { propertyName: 'kind', mapping: { text: 'Text', any: 'Any' } } },
+        Marked: { oneOf: branches },
+        Bare: { oneOf: branches },
+        Other: { oneOf: branches },
+    };
+    const doc: OpenApiDocument = { ...DOC, components: { schemas } };
+    const c = (name: string) => ({ kind: 'component', name } as const);
+    const strict = new OpenApiValidator(doc, { marked: {}, untyped: [] });
+    expect(strict.untyped).toEqual([]);
+    expect(strict.validate(c('Bare'), { kind: 'text', data: 'x' }).map((x) => x.message).join('|'), 'two overlapping branches fail oneOf').toMatch(/exactly one/);
+    expect(strict.validate(c('Tagged'), { kind: 'text', data: 'x' }), 'the mapping picks Text').toEqual([]);
+    expect(strict.validate(c('Tagged'), { kind: 'any', data: 5 }), 'the mapping picks Any').toEqual([]);
+    expect(strict.validate(c('Tagged'), { kind: 'text', data: 5 }).length, 'Text is checked, not Any: a number fails').toBeGreaterThan(0);
+    expect(strict.validate(c('Tagged'), { data: 'x' }).length, 'no discriminator value, no branch').toBeGreaterThan(0);
+    expect(strict.validate(c('Short'), { kind: 'text', data: 'x' }), 'a mapping by bare schema name picks Text too').toEqual([]);
+    expect(strict.validate(c('Short'), { kind: 'text', data: 5 }).length, 'and checks it').toBeGreaterThan(0);
+    const v = new OpenApiValidator(doc, { marked: { Marked: { property: 'kind', branch: 'Text' } }, untyped: ['Bare', 'Missing', 'Tagged'] });
+    expect(v.untyped, 'only named unions without a discriminator, as anyOf').toEqual(['Bare']);
+    expect(v.validate(c('Marked'), { kind: 'text', data: 'x' }), 'the marker picks Text').toEqual([]);
+    expect(v.validate(c('Marked'), { kind: 'text', data: 5 }).length, 'with the marker the Text branch is checked: a number fails').toBeGreaterThan(0);
+    expect(v.validate(c('Marked'), { data: 5 }), 'without the marker the Any branch').toEqual([]);
+    expect(v.validate(c('Bare'), { kind: 'text', data: 'x' })).toEqual([]);
+    expect(v.validate(c('Bare'), { kind: 'text' }).length, 'a value no branch takes still fails').toBeGreaterThan(0);
+    expect(v.validate(c('Other'), { kind: 'text', data: 'x' }).length, 'an unnamed union stays oneOf').toBeGreaterThan(0);
+    expect(schemas.Tagged.oneOf[0], 'the input document is not changed').toEqual({ $ref: '#/components/schemas/Text' });
 });
