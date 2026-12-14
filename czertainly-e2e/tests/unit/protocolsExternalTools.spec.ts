@@ -54,12 +54,13 @@ test('sscep enroll: cipher, digest, verbose and poll flags reach the tool; SUCCE
     expect(argsOf(dir)).toEqual(['enroll', '-u', 'https://ilm.example/x/pkiclient.exe', '-v', '-c', 'ca.crt-0', '-e', 'ca.crt-0', '-k', 'k.pem', '-r', 'r.csr', '-l', 'out.crt', '-E', 'aes', '-S', 'sha256', '-n', '1', '-t', '5', '-T', '15']);
 });
 
-test('sscep enroll: a FAILURE with a failinfo is read and no certificate is returned', ({}, testInfo) => {
+test('sscep enroll: a FAILURE with its reason is read and no certificate is returned', ({}, testInfo) => {
     const dir = testInfo.outputPath('enroll-fail');
     const cwd = prepareWorkDir(path.join(dir, 'work'));
-    const fake = fakeTool(dir, 'sscep', `console.error('sscep: pkistatus: FAILURE\\nsscep: failinfo: badMessageCheck');`, 1);
+    // sscep prints the status and the reason on stdout and exits with its pkistatus (FAILURE = 2, src/sscep.h)
+    const fake = fakeTool(dir, 'sscep', `console.log('sscep: pkistatus: FAILURE\\nsscep: reason: Integrity check failed');`, 2);
     const res = sscepEnroll({ url: 'https://ilm.example/x/pkiclient.exe', caCertFile: 'ca', keyFile: 'k', csrFile: 'r', certOutFile: 'out.crt', cwd, cmd: fake });
-    expect(res.exitCode).toBe(1);
+    expect(res.exitCode).toBe(2);
     expect(res.pkiStatus).toBe('FAILURE');
     expect(res.failInfo).toBe('badMessageCheck');
     expect(res.certificatePem).toBeUndefined();

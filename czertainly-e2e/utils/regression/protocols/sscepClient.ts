@@ -1,5 +1,5 @@
 /**
- * sscepClient — runs `sscep` for `getca` and `enroll` (PKCSReq, no long pending wait) and reads its `pkistatus` / `failinfo` output; every
+ * sscepClient — runs `sscep` for `getca` and `enroll` (PKCSReq, no long pending wait) and reads its `pkistatus` / `reason` output; every
  * file lives under the test's output directory.
  */
 import * as fs from 'fs';
@@ -17,17 +17,27 @@ export interface SscepStatus {
     failInfo?: string;
 }
 
-const FAIL_INFO_BY_NUMBER: Record<string, string> = { '0': 'badAlg', '1': 'badMessageCheck', '2': 'badRequest', '3': 'badTime', '4': 'badCertId' };
+// sscep 0.10.0 prints a `pkistatus:` line for every CertRep it reads: a PENDING answer, then one per GetCertInitial poll. The last one is
+// the result. On FAILURE it prints the failInfo only as text after `reason:` (src/pkcs7.c, the strings in src/sscep.h), never its number.
+const FAIL_INFO_BY_REASON: ReadonlyArray<readonly [string, string]> = [
+    ['unrecognized or unsupported algorithm', 'badAlg'],
+    ['integrity check failed', 'badMessageCheck'],
+    ['transaction not permitted or supported', 'badRequest'],
+    ['message time field was not sufficiently close', 'badTime'],
+    ['no certificate could be identified matching', 'badCertId'],
+];
+
+const lastMatch = (text: string, re: RegExp): RegExpMatchArray | undefined => [...text.matchAll(re)].pop();
 
 export function parseSscepOutput(text: string): SscepStatus {
     const out: SscepStatus = {};
-    const status = /pkistatus:\s*([A-Za-z]+)/i.exec(text);
+    const status = lastMatch(text, /pkistatus:\s*([A-Za-z]+)/gi);
     if (status) {
         const s = status[1].toUpperCase();
         if (s === 'SUCCESS' || s === 'FAILURE' || s === 'PENDING') out.pkiStatus = s;
     }
-    const fail = /fail\s*info:\s*([A-Za-z0-9]+)/i.exec(text);
-    if (fail) out.failInfo = FAIL_INFO_BY_NUMBER[fail[1]] ?? fail[1];
+    const reason = out.pkiStatus === 'FAILURE' ? lastMatch(text, /reason:\s*(.+)/gi)?.[1].trim() : undefined;
+    if (reason) out.failInfo = FAIL_INFO_BY_REASON.find(([start]) => reason.toLowerCase().startsWith(start))?.[1] ?? reason;
     return out;
 }
 
