@@ -68,7 +68,7 @@ test.describe('Downloads, validation and compliance', () => {
         expect(validated?.validationStatus, 'automatic validation of a fresh certificate').toBe('valid');
 
         const result = await apiJson<{ resultStatus: string }>(api, 'GET', `/api/v1/certificates/${issued.uuid}/validate`);
-        expect(result.resultStatus, 'explicit validation of a fresh certificate').toBe('expiring');
+        expect(result.resultStatus, 'explicit validation of a fresh certificate').toBe('valid');
         expect((await getCertificate(api, issued.uuid)).validationStatus, 'the certificate stores the explicit result').toBe(result.resultStatus);
 
         const compliance = await send(made.admin, 'POST', '/api/v2/compliance/certificates', [issued.uuid]);
