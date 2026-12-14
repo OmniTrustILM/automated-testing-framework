@@ -14,7 +14,8 @@ import { cmpAnswerStatus, reprotectedRequest } from '../../../utils/cmpPopTamper
 import { certificatesNamed } from '../../../utils/epic259Utils';
 
 test.describe('Proof of possession in CMP', () => {
-    test('S15: CMP rejects an ir whose proof-of-possession signature does not verify with failInfo badPOP and issues nothing', { tag: ['@epic-259', '@regression'] }, async ({ api, own, cmpRig: run }, testInfo) => {
+    // The reason is the `fixme` annotation: it reaches the report (a fixme body never runs).
+    test.fixme('S15: CMP rejects an ir whose proof-of-possession signature does not verify with failInfo badPOP and issues nothing', { tag: ['@epic-259', '@regression'], annotation: [{ type: 'fixme', description: 'automated-testing-framework#212: the test creates the shared run RA profile qa-reg-adhoc-ra in its own worker and Epic runs never remove run-ledger objects, so a second night fails on the duplicate' }] }, async ({ api, own, cmpRig: run }, testInfo) => {
         test.setTimeout(ISSUE_MS);
         const cwd = prepareWorkDir(testInfo.outputPath('cmp-pop'));
         const cn = ownName('cmp-pop');

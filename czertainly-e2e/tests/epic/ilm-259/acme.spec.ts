@@ -9,7 +9,8 @@ import { ACME_ORDER_MS } from '../../../utils/regression/timeouts';
 import { test } from '../../../utils/epic259Utils';
 
 test.describe('ACME on the certificate types', () => {
-    test('S25: an ACME order and a second order of the same account are issued and stored as X.509', { tag: ['@epic-259', '@regression'] }, async ({ api, own }) => {
+    // The reason is the `fixme` annotation: it reaches the report (a fixme body never runs).
+    test.fixme('S25: an ACME order and a second order of the same account are issued and stored as X.509', { tag: ['@epic-259', '@regression'], annotation: [{ type: 'fixme', description: 'automated-testing-framework#212: the test creates the shared run RA profile qa-reg-adhoc-ra in its own worker and Epic runs never remove run-ledger objects, so a second night fails on the duplicate' }] }, async ({ api, own }) => {
         test.setTimeout(2 * ACME_ORDER_MS);
         const run = await startAcmeRun(api, own.spec);
 

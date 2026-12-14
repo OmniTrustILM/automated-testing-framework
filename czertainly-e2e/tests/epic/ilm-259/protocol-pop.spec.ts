@@ -18,7 +18,8 @@ function withBrokenSignature(csrPem: string): string {
 }
 
 test.describe('Proof of possession in SCEP', () => {
-    test('S14: SCEP refuses a PKCSReq whose PKCS#10 signature does not verify with failInfo badRequest and issues nothing', { tag: ['@epic-259', '@regression'] }, async ({ api, own, scepRig: run }, testInfo) => {
+    // The reason is the `fixme` annotation: it reaches the report (a fixme body never runs).
+    test.fixme('S14: SCEP refuses a PKCSReq whose PKCS#10 signature does not verify with failInfo badRequest and issues nothing', { tag: ['@epic-259', '@regression'], annotation: [{ type: 'fixme', description: 'automated-testing-framework#212 and automated-testing-framework#221: the test creates the shared run RA profile qa-reg-adhoc-ra in its own worker and Epic runs never remove run-ledger objects (so a second night fails on the duplicate); the SCEP rig also needs plain-HTTP SCEP (#221)' }] }, async ({ api, own, scepRig: run }, testInfo) => {
         test.setTimeout(ISSUE_MS);
         const cwd = prepareWorkDir(testInfo.outputPath('sscep-pop'));
         const got = sscepGetCa({ url: run.url, caFile: 'ca.crt', cwd });
