@@ -47,12 +47,12 @@ test.describe('Certificate detail page', () => {
         }
         const extendedKeyUsage = api.extendedKeyUsage as string[];
         expect(extendedKeyUsage.length, 'the certificate has extended key usages to compare').toBeGreaterThan(0);
-        for (const usage of extendedKeyUsage) await expect(detail.propertyValue('extendedKeyUsage'), `extended key usage ${usage}`).toContainText(`${usage}x`);
+        for (const usage of extendedKeyUsage) await expect(detail.propertyValue('extendedKeyUsage'), `extended key usage ${usage}`).toContainText(usage);
         for (const id of ['serialNumber', 'key', 'certState', 'validationStatus', 'complianceStatus', 'keyUsage', 'subjectType', 'asn1structure']) {
             await expect(detail.propertyRow(id), `row ${id} is in the same table`).toBeVisible();
         }
         const sans = Object.entries(api.subjectAlternativeNames as Record<string, string[]>).filter(([, values]) => values.length > 0);
         expect(sans.length, 'the certificate has subject alternative names to compare').toBeGreaterThan(0);
-        for (const [type, values] of sans) await expect(detail.sanRow(type), `SAN ${type} in its widget`).toContainText(values.join(', '));
+        for (const [type, values] of sans) await expect(detail.sanRow(type), `SAN ${type} in its widget`).toContainText(`${values.join(', ')}x`);
     });
 });
