@@ -40,16 +40,16 @@ const spkiOfForgeKey = (key: forge.pki.PublicKey): string =>
 
 export const newKeyPair = (): forge.pki.rsa.KeyPair => forge.pki.rsa.generateKeyPair(2048);
 
-/** An RSA-2048 key pair from the native generator (fast), with the encodings the import fixtures and TLS target need. */
+/** An RSA key pair (2048 bits unless given) from the native generator (fast), with the encodings the import fixtures and TLS target need. */
 export interface KeyMaterial {
     keys: forge.pki.rsa.KeyPair;
     spki: Buffer;
     pkcs8Pem: string;
 }
 
-export function newKeyMaterial(): KeyMaterial {
+export function newKeyMaterial(modulusLength = 2048): KeyMaterial {
     const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
-        modulusLength: 2048,
+        modulusLength,
         privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
         publicKeyEncoding: { type: 'spki', format: 'der' },
     });

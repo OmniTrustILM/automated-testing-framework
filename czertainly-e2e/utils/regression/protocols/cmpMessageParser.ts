@@ -19,7 +19,7 @@ const PKI_BODY_TYPES: Readonly<Record<number, string>> = {
     23: 'error', 24: 'certConf', 25: 'pollReq', 26: 'pollRep',
 };
 
-interface PkiStatusInfo {
+export interface PkiStatusInfo {
     status: number;
     statusLabel: string;
     statusStrings: string[];
@@ -73,7 +73,7 @@ function freeText(node: Asn1 | undefined): string[] {
     return children(node).filter((c) => isUniversal(c, Type.UTF8)).map((c) => bytesOf(c).toString('utf8'));
 }
 
-function statusInfo(node: Asn1): PkiStatusInfo {
+export function statusInfo(node: Asn1): PkiStatusInfo {
     if (!isUniversal(node, Type.SEQUENCE)) throw new Error('PKIStatusInfo is not a SEQUENCE');
     const parts = children(node);
     const status = parts[0] && isUniversal(parts[0], Type.INTEGER) ? integerOf(parts[0]) : -1;

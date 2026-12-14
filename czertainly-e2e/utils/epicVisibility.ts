@@ -285,9 +285,9 @@ export async function ownedObjects(api: APIRequestContext, userUuid: string): Pr
     return owned;
 }
 
-/** An RSA key pair on a software token of its own (removed with it by the cleanup), in the groups given. */
-export async function createKey(admin: APIRequestContext, cleanup: Cleanup, name: string, opts: { groups?: string[] } = {}): Promise<Named> {
-    const tokenProfileUuid = await createSoftwareTokenProfile(admin, cleanup, `${name}-token`);
+/** An RSA key pair on a software token of its own (removed with it by the cleanup), or on the token profile given, in the groups given. */
+export async function createKey(admin: APIRequestContext, cleanup: Cleanup, name: string, opts: { groups?: string[]; tokenProfileUuid?: string } = {}): Promise<Named & { tokenProfileUuid: string }> {
+    const tokenProfileUuid = opts.tokenProfileUuid ?? await createSoftwareTokenProfile(admin, cleanup, `${name}-token`);
     const profile = ((await sendOk(admin, 'GET', '/api/v1/tokenProfiles?enabled=true')).json as Json[]).find((p) => p.uuid === tokenProfileUuid);
     if (!profile) throw new Error(`The token profile ${tokenProfileUuid} is not listed`);
     const tokenUuid = String(profile.tokenInstanceUuid);
@@ -311,7 +311,7 @@ export async function createKey(admin: APIRequestContext, cleanup: Cleanup, name
     const stored = (await sendOk(admin, 'GET', `/api/v1/keys/${uuid}`)).json as Json;
     const storedGroups = ((stored.groups ?? []) as Json[]).map((g) => String(g.uuid)).sort();
     if (JSON.stringify(storedGroups) !== JSON.stringify([...(opts.groups ?? [])].sort())) throw new Error(`The key ${name} has groups [${storedGroups}] after it was created, expected [${opts.groups ?? []}]`);
-    return { uuid, name };
+    return { uuid, name, tokenProfileUuid };
 }
 
 /** An RA profile under the given authority (the global setup's when none is given), created disabled as the platform makes it and removed by the cleanup. */

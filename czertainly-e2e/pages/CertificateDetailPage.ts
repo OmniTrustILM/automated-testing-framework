@@ -41,6 +41,13 @@ export class CertificateDetailPage {
     readonly updateOwnerButton: Locator;
     readonly stateBadge: Locator;
 
+    // Page-wide: the header menu's Copy and Download, the error alert, the Validation tab's widget heading, the SAN widget
+    readonly copyButton: Locator;
+    readonly downloadButton: Locator;
+    readonly errorAlert: Locator;
+    readonly validationStatusHeading: Locator;
+    readonly subjectAlternativeNamesWidget: Locator;
+
     // Locations tab: the widget with Push (plus) and Remove (trash), and the dialog of Push and Remove
     readonly locationsWidget: Locator;
     readonly addLocationButton: Locator;
@@ -70,6 +77,12 @@ export class CertificateDetailPage {
         this.checkComplianceButton = this.certificateProperties.getByTestId('gavel-button');
         this.updateOwnerButton = this.main.getByRole('button', { name: 'Update Owner' });
         this.stateBadge = this.main.locator('tr[data-id="certState"] [data-testid="certificate-status"]');
+
+        this.copyButton = page.getByRole('button', { name: /^Copy/ });
+        this.downloadButton = page.getByRole('button', { name: 'Download' }).first();
+        this.errorAlert = page.getByRole('alert');
+        this.validationStatusHeading = this.main.getByRole('heading', { name: 'Validation Status' });
+        this.subjectAlternativeNamesWidget = widgetTitled(this.main, 'Subject Alternative Names');
 
         this.registrationWidget = widgetTitled(this.main, 'Registration');
 
@@ -103,6 +116,35 @@ export class CertificateDetailPage {
             unarchive: this.unarchiveButton,
         };
         return buttons[action];
+    }
+
+    /** A row of Certificate Properties by its `data-id` (commonName, fingerprint, expiresAt, ...). */
+    propertyRow(id: string): Locator {
+        return this.certificateProperties.locator(`tr[data-id="${id}"]`);
+    }
+
+    /** The value cell of a Certificate Properties row. */
+    propertyValue(id: string): Locator {
+        return this.propertyRow(id).locator('td').nth(1);
+    }
+
+    /** The rows of Certificate Properties whose text matches. */
+    propertyRowsMatching(text: RegExp): Locator {
+        return this.certificateProperties.getByRole('row', { name: text });
+    }
+
+    /** The row of one general-name type (dNSName, iPAddress, ...) of the Subject Alternative Names widget. */
+    sanRow(type: string): Locator {
+        return this.subjectAlternativeNamesWidget.locator(`tr[data-id="${type}"]`);
+    }
+
+    /** A date as the page prints it: `YYYY-MM-DD HH:mm:ss` in the browser's time zone. */
+    async shownDate(iso: string): Promise<string> {
+        return this.page.evaluate((value) => {
+            const d = new Date(value);
+            const two = (n: number): string => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+        }, iso);
     }
 
     registrationRow(row: 'state' | 'expires' | 'failedAttempts'): Locator {

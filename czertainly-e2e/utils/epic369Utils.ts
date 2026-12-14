@@ -3,8 +3,11 @@
  * Own wrappers: the objects outlive one execution (regression mutations need its ledger), and `call` marks gateway errors as ENVIRONMENT.
  */
 
-import { APIRequestContext } from '@playwright/test';
-import { expect } from '@playwright/test';
+import { APIRequestContext, expect, test } from '@playwright/test';
+import { minLifetimeForTest } from './auth/accessToken';
+import { getAuthenticatedApiContext } from './auth/apiContext';
+import type { TestEnv } from './env';
+import { escapeRegExp } from './regression/text';
 import { Logger } from './Logger';
 import { recordCleanupFailure } from './cleanupLedger';
 import { csrFromKey, newKeyMaterial } from './regression/pkiBuilders';
@@ -18,7 +21,9 @@ const logger = new Logger('Epic369Utils');
 export const NOT_COMPLIANT_EVENT = 'certificate_not_compliant';
 export const EXPIRING_EVENT = 'certificate_expiring';
 const STATUS_JOB_NAME = 'updateCertificateStatusJob';
-const NAME_ROOT = 'atf-e369-';
+/** The name root of the objects of one Epic's timelines, `atf-e<epic>-`; a sweep removes only the timelines of its own root. */
+export const NAME_ROOT = 'atf-e369-';
+const noteOf = (root: string): string => `atf epic ${/e(\d+)-$/.exec(root)?.[1] ?? '?'}`;
 const SMOKE_RA_PROFILE = 'smoke-raprofile-'; // global-setup's name for the RA profile of each execution
 const STALE_AFTER_MS = 6 * 60 * 60 * 1000;
 
@@ -35,7 +40,7 @@ function timelineId(): string {
 }
 
 /** Name prefix of all objects of one timeline. */
-export const prefixOf = (id: string = timelineId()): string => `${NAME_ROOT}${id}-`;
+export const prefixOf = (id: string = timelineId(), root: string = NAME_ROOT): string => `${root}${id}-`;
 
 /** The custom attribute name allows letters, digits and underscores only. */
 export const attributeNameOf = (prefix: string): string => `${prefix.replace(/[^a-z0-9]+/gi, '_')}flag`;
@@ -72,15 +77,15 @@ export async function userUuidOf(api: APIRequestContext, username: string): Prom
     return user.uuid;
 }
 
-export async function createGroup(api: APIRequestContext, name: string): Promise<string> {
-    return (await call(api, 'post', '/v1/groups', { name, description: `atf epic 369 timeline, created ${new Date().toISOString()}` })).uuid;
+export async function createGroup(api: APIRequestContext, name: string, root: string = NAME_ROOT): Promise<string> {
+    return (await call(api, 'post', '/v1/groups', { name, description: `${noteOf(root)} timeline, created ${new Date().toISOString()}` })).uuid;
 }
 
 export async function createNotificationProfile(
-    api: APIRequestContext, name: string, userUuid: string, options: { frequency?: string; repetitions?: number } = {},
+    api: APIRequestContext, name: string, userUuid: string, options: { frequency?: string; repetitions?: number; root?: string } = {},
 ): Promise<string> {
     const profile = (await call(api, 'post', '/v1/notificationProfiles', {
-        name, description: 'atf epic 369', recipientType: 'user', recipientUuids: [userUuid], internalNotification: true,
+        name, description: noteOf(options.root ?? NAME_ROOT), recipientType: 'user', recipientUuids: [userUuid], internalNotification: true,
         ...(options.frequency ? { frequency: options.frequency } : {}),
         ...(options.repetitions ? { repetitions: options.repetitions } : {}),
     })) as { uuid: string };
@@ -89,21 +94,22 @@ export async function createNotificationProfile(
 
 /** An event trigger on `event` with one Send Notification action per profile, associated with the group (an association replaces the list). */
 export async function createNotifyingTrigger(
-    api: APIRequestContext, name: string, event: string, profileUuids: string[], groupUuid: string,
+    api: APIRequestContext, name: string, event: string, profileUuids: string[], groupUuid: string, root: string = NAME_ROOT,
 ): Promise<string> {
+    const description = noteOf(root);
     const actions: string[] = [];
     for (const [i, profileUuid] of profileUuids.entries()) {
         const execution = await call(api, 'post', '/v1/workflows/executions', {
-            name: `${name}-ex${i}`, description: 'atf epic 369', type: 'sendNotification', resource: 'certificates',
+            name: `${name}-ex${i}`, description, type: 'sendNotification', resource: 'certificates',
             items: [{ notificationProfileUuid: profileUuid }],
         });
         const action = await call(api, 'post', '/v1/workflows/actions', {
-            name: `${name}-ac${i}`, description: 'atf epic 369', resource: 'certificates', executionsUuids: [execution.uuid],
+            name: `${name}-ac${i}`, description, resource: 'certificates', executionsUuids: [execution.uuid],
         });
         actions.push(action.uuid);
     }
     const trigger = await call(api, 'post', '/v1/workflows/triggers', {
-        name, description: 'atf epic 369', type: 'event', resource: 'certificates', ignoreTrigger: false, event, rulesUuids: [], actionsUuids: actions,
+        name, description, type: 'event', resource: 'certificates', ignoreTrigger: false, event, rulesUuids: [], actionsUuids: actions,
     });
     await associateTriggers(api, event, groupUuid, [trigger.uuid]);
     return trigger.uuid;
@@ -163,7 +169,7 @@ export async function archiveCertificate(api: APIRequestContext, certUuid: strin
     await call(api, 'patch', `/v1/certificates/${certUuid}/archive`);
 }
 
-export async function getCertificate(api: APIRequestContext, uuid: string): Promise<{ uuid: string; commonName: string; complianceStatus: string; validationStatus: string; archived?: boolean; state: string }> {
+export async function getCertificate(api: APIRequestContext, uuid: string): Promise<{ uuid: string; commonName: string; complianceStatus: string; validationStatus: string; archived?: boolean; state: string; subjectDn: string; serialNumber: string; issuerDn: string; notAfter: string }> {
     return call(api, 'get', `/v1/certificates/${uuid}`);
 }
 
@@ -383,6 +389,8 @@ export async function cleanupTimeline(api: APIRequestContext, prefix: string): P
                 failures.push(`certificate ${suffix}: kept, so that a later sweep finds its ${keysFound ? 'notifications' : 'key'} through it`);
                 continue;
             }
+            // a certificate the seed marked as trusted CA is refused by the delete until its trust is removed
+            await call(api, 'patch', `/v1/certificates/${certUuid}`, { trustedCa: false }, [404, 422]).catch(() => undefined);
             if (!(await attempt(`certificate ${suffix}`, () => call(api, 'delete', `/v1/certificates/${certUuid}`, undefined, [404])))) continue;
         }
         for (const key of keys) await attempt(`key delete of certificate ${suffix}`, () => removeOwnKey(api, key, createdAfter));
@@ -398,14 +406,14 @@ export async function cleanupTimeline(api: APIRequestContext, prefix: string): P
 }
 
 /**
- * Removes every atf-e369 timeline older than 6 hours, whoever seeded it (its group names carry the prefix, the descriptions the time).
+ * Removes every timeline of the name root older than 6 hours, whoever seeded it (its group names carry the prefix, the descriptions the time).
  * What cannot be removed goes to the cleanup ledger, which fails the run; the kept groups let the next sweep try again.
  */
-export async function cleanupStaleTimelines(api: APIRequestContext, ownPrefix: string): Promise<void> {
+export async function cleanupStaleTimelines(api: APIRequestContext, ownPrefix: string, root: string = NAME_ROOT): Promise<void> {
     const groups = (await call(api, 'get', '/v1/groups')) as Named[];
     const stale = new Set<string>();
     for (const g of groups) {
-        const m = /^(atf-e369-.+-)g\d+$/.exec(g.name);
+        const m = new RegExp(`^(${escapeRegExp(root)}.+-)g\\d+$`).exec(g.name);
         const created = createdAtOf(g);
         if (m && m[1] !== ownPrefix && created !== undefined && Date.now() - created > STALE_AFTER_MS) stale.add(m[1]);
     }
@@ -420,4 +428,20 @@ export async function complianceProfileOf(api: APIRequestContext, prefix: string
     const profile = profiles.find((p) => p.name === `${prefix}compliance`);
     if (!profile) throw new Error(`${ENVIRONMENT} compliance profile of the timeline ${prefix} is not found`);
     return profile.uuid;
+}
+
+/** An authenticated API context for `body`, disposed afterwards; its token outlives the test's timeout. */
+export async function withApi<T>(request: APIRequestContext, env: TestEnv, body: (api: APIRequestContext) => Promise<T>): Promise<T> {
+    const api = await getAuthenticatedApiContext(request, env, { minLifetimeMs: minLifetimeForTest(test.info().timeout) });
+    try {
+        return await body(api);
+    } finally {
+        await api.dispose();
+    }
+}
+
+/** A seed starts clean: removes what an earlier seed with this prefix left, and fails as an environment problem when something stays. */
+export async function removeEarlierSeed(api: APIRequestContext, prefix: string): Promise<void> {
+    const leftovers = await cleanupTimeline(api, prefix);
+    if (leftovers.length) throw new Error(`${ENVIRONMENT} objects of an earlier seed with this prefix could not be removed:\n${leftovers.join('\n')}`);
 }
