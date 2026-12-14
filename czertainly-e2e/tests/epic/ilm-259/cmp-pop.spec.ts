@@ -1,8 +1,5 @@
 /**
  * cmp-pop — Epic ilm#259: CMP still refuses an initial request whose proof of possession does not verify.
- * WHY: the enrollment flows moved to the certificate type handlers; the proof-of-possession check of CMP must stay with the protocol.
- * HOW: `openssl cmp` writes an ir (shared secret) to a file; the proof signature is broken and the protection recomputed, then the message is
- *      posted to the CMP endpoint of an own RA profile. The same message with an intact proof is the positive control.
  */
 import * as fs from 'fs';
 import { expect, test } from '../../../fixtures/areas/protocolTarget';

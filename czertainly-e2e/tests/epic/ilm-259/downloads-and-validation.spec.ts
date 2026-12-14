@@ -1,12 +1,11 @@
 /**
  * downloads-and-validation — Epic ilm#259: certificate and chain downloads, validation and compliance of X.509 certificates on the common model.
- * WHY: these features moved to the certificate type handler; the files, the chain and the results must be as before.
- * HOW: upload a leaf with its intermediate and download every format; issue a certificate and read its validation and compliance.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { apiJson, getCertificate } from '../../../utils/regression/apiReads';
 import { expectRefused } from '../../../utils/regression/errorContract';
 import { certificate } from '../../../utils/regression/inventory/importFixtures';
+import { certificatePems } from '../../../utils/regression/protocols/protocolResponseReaders';
 import { sendRaw } from '../../../utils/regression/lifecycle/rawAnswers';
 import { ownCommonName } from '../../../utils/regression/ledger/runState';
 import { parseCertificate, sha256Fingerprint } from '../../../utils/regression/pkiBuilders';
@@ -30,7 +29,7 @@ function fingerprintsIn(download: Download): string[] {
         const message = text.includes('BEGIN PKCS7') ? forge.pkcs7.messageFromPem(text) : forge.pkcs7.messageFromAsn1(forge.asn1.fromDer(bytes.toString('binary')));
         return (message as unknown as { certificates: forge.pki.Certificate[] }).certificates.map((c) => sha256Fingerprint(c));
     }
-    if (text.includes('BEGIN CERTIFICATE')) return text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g)!.map((pem) => sha256Fingerprint(parseCertificate(pem)));
+    if (text.includes('BEGIN CERTIFICATE')) return certificatePems(text).map((pem) => sha256Fingerprint(parseCertificate(pem)));
     return [sha256Fingerprint(parseCertificate(bytes.toString('base64')))];
 }
 

@@ -1,7 +1,5 @@
 /**
  * detail-and-types — Epic ilm#259: the certificate detail keeps its X.509 fields and gains the common ones; the supported operations and types.
- * WHY: the refactoring to certificate types moved the X.509 code behind a handler; no field may move, no operation may be lost, and both adapters must answer the types call.
- * HOW: issue through an own RA profile of each adapter (EJBCA-NG v2, MS-ADCS-NG v3) with an external CSR and read the API.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { apiJson, getCertificate } from '../../../utils/regression/apiReads';
@@ -74,10 +72,10 @@ test.describe('Certificate detail and supported types', () => {
         test(`S7: issue without certificateType and format on ${adapter === 'ejbca' ? 'EJBCA-NG (v2)' : 'MS-ADCS-NG (v3)'} gives an X.509 certificate with a PKCS#10 request`, { tag: REGRESSION }, async ({ api, made }) => {
             const ra = await made.raProfile(adapter);
             const issued = await made.issue(ra, { suffix: `s7-${adapter}`, sans: { ip: [] }, body: { format: undefined, certificateType: undefined } });
-            const detail = await apiJson<Record<string, any>>(api, 'GET', `/api/v1/certificates/${issued.uuid}`);
+            const detail = await getCertificate(api, issued.uuid);
             expect(detail.state).toBe('issued');
             expect(detail.certificateType).toBe('X.509');
-            expect(detail.certificateRequest?.certificateRequestFormat).toBe('pkcs10');
+            expect((detail.certificateRequest as { certificateRequestFormat?: string } | undefined)?.certificateRequestFormat).toBe('pkcs10');
         });
     }
 });

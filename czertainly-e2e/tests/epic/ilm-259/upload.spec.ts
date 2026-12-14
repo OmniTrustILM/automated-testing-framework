@@ -1,7 +1,5 @@
 /**
  * upload — Epic ilm#259: the plain upload of X.509 certificates after the move to certificate types.
- * WHY: upload now goes through the type handler; type, fingerprint, issuer link and the refusals must stay as they were.
- * HOW: upload certificates and files built in the test through `POST /v1/certificates/upload` and read the inventory.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { expectRefused } from '../../../utils/regression/errorContract';

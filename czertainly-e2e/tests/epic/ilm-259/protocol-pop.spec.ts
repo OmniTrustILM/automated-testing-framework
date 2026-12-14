@@ -1,7 +1,5 @@
 /**
  * protocol-pop — Epic ilm#259: SCEP still refuses a request whose proof of possession does not verify.
- * WHY: the enrollment flows moved to the certificate type handlers; the signature check of SCEP must stay with the protocol.
- * HOW: sscep enrolls a PKCS#10 whose signature has one byte changed, against a SCEP profile on an own RA profile.
  */
 import * as forge from 'node-forge';
 import { expect, test } from '../../../fixtures/areas/protocolTarget';

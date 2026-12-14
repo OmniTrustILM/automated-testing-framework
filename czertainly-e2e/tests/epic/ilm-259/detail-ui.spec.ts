@@ -1,7 +1,5 @@
 /**
  * detail-ui — Epic ilm#259: the detail page of an issued X.509 certificate offers its actions.
- * WHY: the page decides its buttons from the certificate's supported operations; X.509 declares the full set, so nothing may disappear.
- * HOW: issue a certificate on EJBCA-NG, open its detail page and check the buttons.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';

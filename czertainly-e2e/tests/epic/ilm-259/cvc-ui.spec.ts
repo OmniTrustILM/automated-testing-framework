@@ -1,7 +1,5 @@
 /**
  * cvc-ui — Epic ilm#259: the detail page of an uploaded CVC certificate.
- * WHY: the page shows what the certificate's type supports; a CVC certificate has no SAN, no ASN.1 structure and none of the X.509-only actions.
- * HOW: upload the CVCA of the product's test material through the API, open its detail page and check the rows, the widget and the actions.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';

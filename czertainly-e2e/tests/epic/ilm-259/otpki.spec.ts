@@ -1,7 +1,5 @@
 /**
  * otpki — Epic ilm#259: issue through an RA profile of the OTPKI authority (v3 adapter with certificate registration).
- * WHY: OTPKI is the one connector that registers a certificate before it is issued; the type model must keep that path working.
- * HOW: the key is RSA 3072, because the OTPKI certificate profile accepts only 3072 and 4096; the authority and RA profile are named by REG_OTPKI_AUTHORITY and REG_OTPKI_RA_PROFILE.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { apiJson, getCertificate } from '../../../utils/regression/apiReads';

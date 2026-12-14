@@ -1,7 +1,5 @@
 /**
  * request-formats — Epic ilm#259: issue with an explicit certificate type and each request format; content that does not match the stated format is refused.
- * WHY: the X.509 handler reads PKCS#10 and CRMF; the format says how to read the request, so a mismatch must be a clean 400, never a 5xx.
- * HOW: post the v2 issue on an own EJBCA-NG RA profile with a PKCS#10 and a CRMF request built in the test.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { expectRefused } from '../../../utils/regression/errorContract';

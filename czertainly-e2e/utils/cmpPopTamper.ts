@@ -1,9 +1,5 @@
 /**
  * cmpPopTamper — Epic ilm#259: an `openssl cmp` request with a proof of possession that does not verify, still validly protected.
- * WHY: `openssl cmp` always signs a correct proof of possession; the protection (shared secret) covers the whole request, so changing the
- *      proof invalidates the protection and the server would answer badMessageCheck instead of badPOP.
- * HOW: `openssl cmp` writes its request to a file (the server is unreachable, nothing is sent); here the last byte of the proof signature is
- *      flipped and the password based MAC is computed again with the profile's secret; the answer's PKIStatusInfo is read for ip and error bodies.
  */
 import * as crypto from 'crypto';
 import * as forge from 'node-forge';

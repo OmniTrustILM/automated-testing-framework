@@ -1,7 +1,5 @@
 /**
  * token-keys — Epic ilm#259: issue, renew and rekey with a request that ILM builds from a key on a token.
- * WHY: without an external CSR the platform builds the request itself and signs it with the token's key; the certificate type must not change that.
- * HOW: two keys on a software token profile of this test; issue with the first key, renew without a key, rekey with the second; read the key each certificate is linked to.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { getCertificate } from '../../../utils/regression/apiReads';

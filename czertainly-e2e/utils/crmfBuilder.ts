@@ -1,7 +1,5 @@
 /**
  * crmfBuilder — a CRMF certificate request (RFC 4211 CertReqMessages with one CertReqMsg) built with node-forge.
- * WHY: the v2 issue accepts the request format `crmf`; the suite had only PKCS#10 builders.
- * HOW: the CertTemplate carries the subject, the public key and a SAN extension; no proof of possession (POPO is optional in RFC 4211).
  */
 import * as forge from 'node-forge';
 
@@ -12,8 +10,6 @@ const sequence = (...items: forge.asn1.Asn1[]): forge.asn1.Asn1 => asn1.create(a
 
 export interface GeneratedCrmf {
     derBase64: string;
-    publicKeyPem: string;
-    commonName: string;
 }
 
 /** A CertReqMessages with the subject `CN=<commonName>`, the key's public half and the DNS names as SAN. */
@@ -38,7 +34,5 @@ export function crmfWithSan(keys: forge.pki.rsa.KeyPair, commonName: string, dns
     const messages = sequence(sequence(certRequest));
     return {
         derBase64: forge.util.encode64(asn1.toDer(messages).getBytes()),
-        publicKeyPem: forge.pki.publicKeyToPem(keys.publicKey),
-        commonName,
     };
 }

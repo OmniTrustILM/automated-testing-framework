@@ -1,7 +1,5 @@
 /**
  * discovery — Epic ilm#259: network discovery imports X.509 certificates with their chain.
- * WHY: discovery now stores what it finds through the certificate type handler; the type, the chain link and the run's end must be as before.
- * HOW: create a discovery in the form against a TLS target of the run that serves a leaf and its intermediate, then read the discovery and the inventory.
  */
 import { expect, test } from '../../../fixtures/areas/tlsTarget';
 import { DiscoveryPage } from '../../../pages/DiscoveryPage';

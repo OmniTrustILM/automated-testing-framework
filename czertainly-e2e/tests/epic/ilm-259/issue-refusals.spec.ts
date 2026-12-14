@@ -1,7 +1,5 @@
 /**
  * issue-refusals — Epic ilm#259: a certificate type the authority does not issue, and a malformed type value, are refused before any authority is called.
- * WHY: the type decides which handler and which request format apply; a refusal must be a clear 4xx and must leave no certificate behind, never a 5xx.
- * HOW: post the v2 issue with a valid PKCS#10 and a changed certificateType, on an own RA profile of each adapter, and look for certificates of the CSR's name.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { expectRefused } from '../../../utils/regression/errorContract';

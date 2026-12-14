@@ -1,15 +1,17 @@
 /**
  * InventoryViewTabs — the saved views strip above a list (Standard, own views) and its summary bar.
- * WHY: a view keeps columns, filters and sort of a list; the Type scenarios of ilm#259 check that a saved view comes back as saved.
- * HOW: views are found by their tab name; the bar's "unsaved" text and Save button by their test ids. Creating a view takes the list's state at that moment.
  */
 import { expect, Locator, Page } from '@playwright/test';
+import { escapeRegExp } from '../utils/regression/text';
+import { fillText } from './ui/form';
 
 export class InventoryViewTabs {
     readonly page: Page;
+    // View tabs and creating a view
     readonly newViewButton: Locator;
     readonly nameInput: Locator;
     readonly createButton: Locator;
+    // Summary bar
     readonly unsavedNote: Locator;
     readonly saveButton: Locator;
 
@@ -22,14 +24,16 @@ export class InventoryViewTabs {
         this.saveButton = page.getByTestId('view-tabs-summary-save');
     }
 
+    /** The tab of a view, also while it shows " (unsaved changes)". */
     tab(name: string): Locator {
-        return this.page.getByRole('tab', { name: new RegExp(`^${name}`) });
+        return this.page.getByRole('tab', { name: new RegExp(`^${escapeRegExp(name)}( \\(unsaved changes\\))?$`) });
     }
+
+    // Actions
 
     async createView(name: string): Promise<void> {
         await this.newViewButton.click();
-        await this.nameInput.click();
-        await this.nameInput.fill(name);
+        await fillText(this.nameInput, name);
         await this.createButton.click();
         await expect(this.tab(name), 'the new view is open').toHaveAttribute('aria-selected', 'true');
     }

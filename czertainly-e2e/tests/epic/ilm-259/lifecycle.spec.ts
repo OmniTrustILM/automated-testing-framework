@@ -1,7 +1,5 @@
 /**
  * lifecycle — Epic ilm#259: renew, rekey and revoke work as before on both adapters, with and without the new `format` field.
- * WHY: the operations were moved behind the certificate type handler; a request that does not mention the type or the format must behave as it did.
- * HOW: issue certificates on an own RA profile of each adapter and run each operation through the v2 API.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { getCertificate } from '../../../utils/regression/apiReads';

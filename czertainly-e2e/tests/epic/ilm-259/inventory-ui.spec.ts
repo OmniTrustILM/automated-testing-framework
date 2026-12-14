@@ -1,7 +1,5 @@
 /**
  * inventory-ui — Epic ilm#259: the Type column and the Type filter of the certificate inventory.
- * WHY: the inventory shows what type each certificate has and filters by it; X.509 certificates must show "X.509" and pass the X.509 filter.
- * HOW: upload two X.509 certificates of this test, isolate them by common name, add the Type filter and read the Type cells.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';

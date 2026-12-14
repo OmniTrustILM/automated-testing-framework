@@ -1,10 +1,7 @@
 /**
  * cvc — Epic ilm#259: a second certificate type. An uploaded CVC certificate shows how ILM treats a type that is not X.509.
- * WHY: no authority issues CVC, so the upload is the only way in; its operations, refusals and inspection must follow the type.
- * HOW: upload the CVCA of the product's test material through the API; each test removes its certificate at the end.
  * The uploaded certificate has no run-prefixed name, so its reads go through the administrator's context, not the run guard.
  */
-import { request as playwrightRequest } from '@playwright/test';
 import { expect } from '../../../fixtures/regressionFixtures';
 import { getCertificate } from '../../../utils/regression/apiReads';
 import { expectRefused } from '../../../utils/regression/errorContract';
@@ -12,7 +9,7 @@ import { ownCommonName } from '../../../utils/regression/ledger/runState';
 import { importBody, inspectionBody, ROUTES } from '../../../utils/regression/inventory/importFixtures';
 import { send as sendGuarded } from '../../../utils/regression/inventory/searchApi';
 import { CVCA_DER } from '../../../utils/cvcFixtures';
-import { Cleanup, adminApi, send } from '../../../utils/epicOwnership';
+import { Cleanup, send } from '../../../utils/epicOwnership';
 import { createKeystoreEntity, createKeystoreLocation, L1_PATH, pushCertificate } from '../../../utils/keystoreEntity';
 import { loadEnv } from '../../../utils/env';
 import { Made, test } from '../../../utils/epic259Utils';
@@ -47,8 +44,7 @@ test.describe('CVC certificates', () => {
     test('S41: a push of a CVC certificate to a location is refused with 422', { tag: REGRESSION }, async ({ made }) => {
         const uuid = await uploadedCvc(made);
         const env = loadEnv();
-        const grant = await playwrightRequest.newContext({ ignoreHTTPSErrors: true });
-        const admin = adminApi(grant, env);
+        const admin = made.admin;
         const cleanup = new Cleanup();
         try {
             const entity = await createKeystoreEntity(admin, cleanup, env, ownCommonName('s41-entity').split('.')[0]);
@@ -57,7 +53,6 @@ test.describe('CVC certificates', () => {
             expectRefused({ status: push.status, text: push.text, contentType: 'application/json' }, { status: 422, text: 'The operation Push to location is not supported for certificates of type CVC' });
         } finally {
             await cleanup.run(admin);
-            await grant.dispose();
         }
     });
 

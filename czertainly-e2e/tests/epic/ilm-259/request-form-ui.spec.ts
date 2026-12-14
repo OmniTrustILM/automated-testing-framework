@@ -1,7 +1,5 @@
 /**
  * request-form-ui — Epic ilm#259: the Add Certificate form offers the certificate type, and only X.509, read-only.
- * WHY: the form reads the supported types of the RA profile; with one type it preselects it and has no format choice, and the request stays PKCS#10.
- * HOW: open the form on an own EJBCA-NG RA profile, check the Certificate Type field, issue with an external CSR and read the result through the API.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';

@@ -1,7 +1,5 @@
 /**
  * names-and-requests — Epic ilm#259: `displayName` in every certificate response, and renew with a request on another key.
- * WHY: the common model names a certificate by its display name; an X.509 certificate without a common name must show "<empty>", and a renew with a foreign key must stay refused.
- * HOW: upload certificates with and without a CN, read each response that carries the name; renew an issued certificate with a CSR of another key.
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { apiJson, getCertificate, searchCertificates, fingerprintFilter } from '../../../utils/regression/apiReads';
