@@ -53,6 +53,6 @@ test.describe('Certificate detail page', () => {
         }
         const sans = Object.entries(api.subjectAlternativeNames as Record<string, string[]>).filter(([, values]) => values.length > 0);
         expect(sans.length, 'the certificate has subject alternative names to compare').toBeGreaterThan(0);
-        for (const [type, values] of sans) await expect(detail.sanRow(type), `SAN ${type} in its widget`).toContainText(`${values.join(', ')}x`);
+        for (const [type, values] of sans) await expect(detail.sanRow(type), `SAN ${type} in its widget`).toContainText(values.join(', '));
     });
 });
