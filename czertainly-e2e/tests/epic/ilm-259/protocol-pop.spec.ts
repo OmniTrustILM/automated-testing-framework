@@ -28,11 +28,22 @@ test.describe('Proof of possession in SCEP', () => {
         const caFile = got.files.find((f) => certificatesOfFile(f).some((c) => c.fingerprint === run.ca.certificate.fingerprint));
         expect(caFile, 'sscep wrote the protocol CA').toBeTruthy();
 
+        const enroll = (name: string, csrPem: string, privateKeyPem: string) => {
+            writeWorkFile(cwd, `${name}.key`, privateKeyPem);
+            writeWorkFile(cwd, `${name}.csr`, csrPem);
+            return sscepEnroll({ url: run.url, caCertFile: caFile!, keyFile: `${name}.key`, csrFile: `${name}.csr`, certOutFile: `${name}.crt`, cipher: 'aes', digest: 'sha256', cwd, timeoutMs: EXTERNAL_TOOL_MS, verbose: true });
+        };
+
+        const controlCn = ownName('scep-pop-ok');
+        const control = csrWithChallengePassword(controlCn, run.password);
+        const controlResult = enroll('control', control.pem, control.privateKeyPem);
+        await own.recordNamed(controlCn, 'SCEP request with an intact proof of possession (positive control)');
+        expect(controlResult.pkiStatus, `the intact request is accepted: ${describeSscep(controlResult)}`).toBe('SUCCESS');
+        expect(controlResult.certificatePem, 'the control request returned a certificate').toBeTruthy();
+
         const cn = ownName('scep-pop');
         const csr = csrWithChallengePassword(cn, run.password);
-        writeWorkFile(cwd, 'client.key', csr.privateKeyPem);
-        writeWorkFile(cwd, 'client.csr', withBrokenSignature(csr.pem));
-        const result = sscepEnroll({ url: run.url, caCertFile: caFile!, keyFile: 'client.key', csrFile: 'client.csr', certOutFile: 'client.crt', cipher: 'aes', digest: 'sha256', cwd, timeoutMs: EXTERNAL_TOOL_MS, verbose: true });
+        const result = enroll('client', withBrokenSignature(csr.pem), csr.privateKeyPem);
         await own.recordNamed(cn, 'SCEP request with a broken proof of possession (must not be issued)');
 
         expect(result.pkiStatus, describeSscep(result)).toBe('FAILURE');

@@ -43,6 +43,7 @@ test.describe('Proof of possession in CMP', () => {
         expect(issuedBefore, 'the control request was issued').toBe(1);
 
         const refused = await post(reprotectedRequest(brokenDer, run.secret, true));
+        await own.issuedNamed(cn, createdAfter, 'CMP ir with a broken proof of possession (must not be issued)');
         const answer = cmpAnswerStatus(refused.body);
         expect(answer.status?.statusLabel, `body ${answer.body}`).toBe('rejection');
         expect(answer.status?.failInfo, 'failInfo').toContain('badPOP');
