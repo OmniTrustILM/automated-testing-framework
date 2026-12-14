@@ -16,6 +16,17 @@
   },
   "packageRules": [
     {
+      "description": "A major update needs work beyond a merge: its PR opens only once it is ticked in the Dependency Dashboard.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Any Playwright update, minor ones included, needs the same mcr.microsoft.com/playwright image in the Testkube workflows: own PR, opened only once ticked in the Dependency Dashboard.",
+      "matchPackageNames": ["@playwright/test"],
+      "groupName": "Playwright",
+      "dependencyDashboardApproval": true
+    },
+    {
       "description": "The microk8s pipeline is not in use: no updates for its workflows and actions.",
       "matchFileNames": [
         ".github/workflows/run-test-folder-action.yml",
