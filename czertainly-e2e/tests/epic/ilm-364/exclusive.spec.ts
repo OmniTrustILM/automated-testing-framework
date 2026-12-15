@@ -62,12 +62,6 @@ function setupRaProfile(): RaProfileRef {
     return { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid };
 }
 
-/** Red once the bug's symptom is gone (drop the call then); while it is seen, the next check fails as expected and ends the test. */
-function knownBug(symptomSeen: boolean, bug: string): void {
-    expect(symptomSeen, `the symptom is gone, remove this knownBug call: ${bug}`).toBe(true);
-    test.fail(true, bug);
-}
-
 /** A browser signed in as the account (the login form, as the smoke user does); the suite's trace setting records a failed test. */
 async function signedIn(browser: Browser, account: Account | 'admin'): Promise<{ page: Page; close: () => Promise<void> }> {
     const context = await browser.newContext({ baseURL: env.baseUrl, ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } });
@@ -658,6 +652,8 @@ test.describe('platform setting (UI)', () => {
 });
 
 // Last in the serial file: a red here (a bug fixed, or S28's precondition) skips every test after it.
+// S9, S13 and S28 now guard the fixes of core#2878, fe-administrator#2461 and core#2814; the group keeps its name so their titles
+// and history stay the same.
 test.describe('known bugs', () => {
     test('S9: a discarded upload is refused with a pointer to the event history', { tag: REGRESSION }, async () => {
         await setAutomaticOwnership(admin, true);
@@ -667,16 +663,13 @@ test.describe('known bugs', () => {
 
         const answer = await upload(U, cert.pem);
 
-        // never masked by the known bug: the upload is refused and nothing is stored (watched for a few seconds)
+        // the upload is refused and nothing is stored (watched for a few seconds)
         expect(answer.status, `the discarded upload is refused: ${answer.text}`).toBeGreaterThanOrEqual(400);
         const stored = await pollUntil(() => inventoryRow(admin, cert.fingerprint, { includeArchived: true }), (row) => row !== undefined,
             { timeoutMs: 5_000, intervalMs: 1_000, tolerateErrors: 0, onTimeout: 'return' });
         expect(stored, 'no certificate with that fingerprint exists').toBeUndefined();
-        // before the known bug: a 500 of another failure carries another message, so it cannot pass as core#2878
         expect(answer.text, 'the message points to the event history').toContain(DISCARDED);
-
-        knownBug(answer.status >= 500, 'core#2878: an upload discarded by an ignore trigger answers 500 instead of a client error');
-        expect(answer.status, `a client error, not a server error: ${answer.text}`).toBeLessThan(500);
+        expect(answer.status, `a client error, not a server error (core#2878): ${answer.text}`).toBeLessThan(500);
     });
 
     test('S13: a user who may only upload opens the certificate they imported; others stay hidden', { tag: REGRESSION }, async ({ browser }) => {
@@ -693,10 +686,7 @@ test.describe('known bugs', () => {
             const { attributeListing } = await certificates.openImportFromList();
             await certificates.pasteCertificatePem(ofR.pem);
             const blocked = await certificates.importBlockedByAttributeAccess(attributeListing);
-            knownBug(
-                blocked, 'fe-administrator#2461: Import stays disabled when the custom-attribute listing answers 403 to a user without attribute access',
-            );
-            expect(blocked, 'Import is enabled for a user without attribute access').toBe(false);
+            expect(blocked, 'Import is enabled for a user without attribute access (fe-administrator#2461)').toBe(false);
             cleanup.expectStored(ofR.fingerprint, true);
             await certificates.importPastedCertificate();
             await certificates.importOpenCertificateLinks.click();
@@ -727,10 +717,6 @@ test.describe('known bugs', () => {
 
         const seen = await pollUntil(() => uploadNotifications(U, cert.cn), (found) => found.length > 0,
             { timeoutMs: 90_000, intervalMs: 2_000, tolerateErrors: 0, onTimeout: 'return' });
-        knownBug(
-            seen.length === 0,
-            'core#2814: the built-in upload notification goes to the certificate\'s authentication user, not to its owner',
-        );
-        expect(seen, `U, the owner, has the built-in notification for ${cert.cn}`).not.toHaveLength(0);
+        expect(seen, `U, the owner, has the built-in notification for ${cert.cn} (core#2814)`).not.toHaveLength(0);
     });
 });

@@ -974,9 +974,6 @@ test.describe('menu and list pages of restricted users', () => {
         expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
         await page.waitForLoadState('networkidle');
         const alerts = await table.alerts.allTextContents();
-        // bug draft: The Secrets page shows 403 error alerts to a user who owns a secret
-        expect(alerts.length > 0 && alerts.every((a) => /403|forbidden|access denied/i.test(a)), `the known symptom is gone, remove test.fail: alerts were ${JSON.stringify(alerts)}`).toBe(true);
-        test.fail(true, 'The Secrets page shows 403 error alerts to a user who owns a secret');
         expect(alerts, 'the Secrets page shows no error alert').toEqual([]);
     });
 

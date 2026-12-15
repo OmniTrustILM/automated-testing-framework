@@ -7,10 +7,10 @@ import { ALL_CONDITIONS, CONDITION_KINDS, CONDITION_SETS, sameSet } from '../sea
 import type { CatalogueField, CatalogueGroup } from '../searchApi';
 
 /**
- * The kinds of condition set a catalogue field can publish (string, number, date, time, list, collection, nativeArray, jsonArray, boolean,
- * expectedBoolean, presence, freeText), from core's `SearchFieldTypeEnum` and `SearchHelper`.
+ * The kinds of condition set a catalogue field can publish (string, number, date, time, list, collection, nativeArray, jsonArray, bitMask,
+ * boolean, expectedBoolean, presence, freeText), from core's `SearchFieldTypeEnum` and `SearchHelper`.
  */
-export type ConditionKind = 'string' | 'number' | 'date' | 'time' | 'list' | 'collection' | 'nativeArray' | 'jsonArray' | 'boolean' | 'expectedBoolean' | 'presence' | 'freeText';
+export type ConditionKind = 'string' | 'number' | 'date' | 'time' | 'list' | 'collection' | 'nativeArray' | 'jsonArray' | 'bitMask' | 'boolean' | 'expectedBoolean' | 'presence' | 'freeText';
 
 export const KIND_CONDITIONS: Readonly<Record<ConditionKind, readonly string[]>> = {
     string: CONDITION_SETS.string,
@@ -21,6 +21,7 @@ export const KIND_CONDITIONS: Readonly<Record<ConditionKind, readonly string[]>>
     collection: CONDITION_KINDS.collection,
     nativeArray: CONDITION_KINDS.nativeArray,
     jsonArray: CONDITION_SETS.list,
+    bitMask: CONDITION_KINDS.bitMask,
     boolean: CONDITION_SETS.boolean,
     expectedBoolean: CONDITION_KINDS.expectedBoolean,
     presence: CONDITION_KINDS.presence,
@@ -32,7 +33,7 @@ const KINDS_OF_TYPE: Readonly<Record<string, readonly ConditionKind[]>> = {
     number: ['number', 'presence'],
     date: ['date', 'time', 'presence'],
     datetime: ['date', 'presence'],
-    list: ['list', 'collection', 'nativeArray', 'presence'],
+    list: ['list', 'collection', 'nativeArray', 'bitMask', 'presence'],
     boolean: ['boolean', 'expectedBoolean', 'presence'],
 };
 
@@ -127,7 +128,7 @@ const FIELD_RULES: readonly FieldRule[] = [
         : `${c.at}: conditions [${f.conditions.join(', ')}] are none of the absolute sets of type ${f.type} ` +
           `(${(KINDS_OF_TYPE[f.type] ?? []).map((k) => `${k}: ${KIND_CONDITIONS[k].length}`).join(', ')})`),
     (f, c) => (c.kind === 'time' && (c.isProperty || String(f.attributeContentType).toLowerCase() !== 'time') ? `${c.at}: the 8-condition date set belongs to a TIME attribute only` : undefined),
-    (f, c) => (c.kind && ['collection', 'jsonArray', 'expectedBoolean', 'freeText'].includes(c.kind) && !c.isProperty ? `${c.at}: kind ${c.kind} exists on property fields only` : undefined),
+    (f, c) => (c.kind && ['collection', 'jsonArray', 'bitMask', 'expectedBoolean', 'freeText'].includes(c.kind) && !c.isProperty ? `${c.at}: kind ${c.kind} exists on property fields only` : undefined),
     (f, c) => (c.kind === 'nativeArray' && f.multiValue !== true ? `${c.at}: a native-array field is multiValue` : undefined),
     (f, c) => (c.isProperty && typeof f.multiValue === 'boolean' && f.multiValue !== (f.type === 'list')
         ? `${c.at}: multiValue ${f.multiValue} for type ${f.type} (SearchHelper prepareSearch: only LIST types are multi-valued)` : undefined),
