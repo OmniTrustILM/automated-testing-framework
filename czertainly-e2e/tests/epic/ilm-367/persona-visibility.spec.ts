@@ -973,7 +973,8 @@ test.describe('menu and list pages of restricted users', () => {
         await expect(table.rows, 'the list holds S-own only').toHaveCount(1);
         expect(hasNoValueList(fields.find((f) => f.fieldLabel === 'Owner')), 'the Owner filter has no value list').toBe(true);
         await page.waitForLoadState('networkidle');
-        expect(await table.alerts.allTextContents(), 'the Secrets page shows no error alert').toEqual([]);
+        const alerts = await table.alerts.allTextContents();
+        expect(alerts, 'the Secrets page shows no error alert').toEqual([]);
     });
 
     test('S2: the filter panel of Secrets filters by a typed Owner value', { tag: REGRESSION }, async ({ page }) => {

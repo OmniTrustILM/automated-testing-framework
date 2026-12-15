@@ -62,12 +62,6 @@ function setupRaProfile(): RaProfileRef {
     return { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid };
 }
 
-/** Red once the bug's symptom is gone (drop the call then); while it is seen, the next check fails as expected and ends the test. */
-function knownBug(symptomSeen: boolean, bug: string): void {
-    expect(symptomSeen, `the symptom is gone, remove this knownBug call: ${bug}`).toBe(true);
-    test.fail(true, bug);
-}
-
 /** A browser signed in as the account (the login form, as the smoke user does); the suite's trace setting records a failed test. */
 async function signedIn(browser: Browser, account: Account | 'admin'): Promise<{ page: Page; close: () => Promise<void> }> {
     const context = await browser.newContext({ baseURL: env.baseUrl, ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } });
@@ -658,7 +652,8 @@ test.describe('platform setting (UI)', () => {
 });
 
 // Last in the serial file: a red here (a bug fixed, or S28's precondition) skips every test after it.
-// S9 and S28 now guard the fixes of core#2878 and core#2814; the group keeps its name so their titles and history stay the same.
+// S9, S13 and S28 now guard the fixes of core#2878, fe-administrator#2461 and core#2814; the group keeps its name so their titles
+// and history stay the same.
 test.describe('known bugs', () => {
     test('S9: a discarded upload is refused with a pointer to the event history', { tag: REGRESSION }, async () => {
         await setAutomaticOwnership(admin, true);
@@ -691,10 +686,7 @@ test.describe('known bugs', () => {
             const { attributeListing } = await certificates.openImportFromList();
             await certificates.pasteCertificatePem(ofR.pem);
             const blocked = await certificates.importBlockedByAttributeAccess(attributeListing);
-            knownBug(
-                blocked, 'fe-administrator#2461: Import stays disabled when the custom-attribute listing answers 403 to a user without attribute access',
-            );
-            expect(blocked, 'Import is enabled for a user without attribute access').toBe(false);
+            expect(blocked, 'Import is enabled for a user without attribute access (fe-administrator#2461)').toBe(false);
             cleanup.expectStored(ofR.fingerprint, true);
             await certificates.importPastedCertificate();
             await certificates.importOpenCertificateLinks.click();
