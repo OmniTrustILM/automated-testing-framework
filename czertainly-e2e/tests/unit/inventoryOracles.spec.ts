@@ -57,6 +57,7 @@ test('classifyConditions: the type decides which of the equal-looking sets a fie
     expect(k('datetime', 'date')).toBe('date');
     expect(k('date', 'time')).toBe('time');
     expect(k('boolean', 'expectedBoolean')).toBe('expectedBoolean');
+    expect(k('list', 'bitMask')).toBe('bitMask');
     expect(k('string', 'freeText')).toBe('freeText');
     for (const type of ['string', 'number', 'list', 'date', 'datetime', 'boolean']) expect(classifyConditions(type, ['EMPTY', 'NOT_EMPTY'])).toBe('presence');
     expect(classifyConditions('number', ['EQUALS', 'NOT_EQUALS', 'GREATER'])).toBeUndefined();
@@ -65,7 +66,7 @@ test('classifyConditions: the type decides which of the equal-looking sets a fie
     expect(classifyConditions('list', KIND_CONDITIONS.date)).toBeUndefined();
     expect(classifyConditions('nope', ['EQUALS'])).toBeUndefined();
     expect(Object.fromEntries(Object.entries(KIND_CONDITIONS).map(([n, c]) => [n, c.length]))).toEqual({
-        string: 10, number: 8, date: 10, time: 8, list: 4, collection: 8, nativeArray: 6, jsonArray: 4, boolean: 4, expectedBoolean: 2, presence: 2, freeText: 1,
+        string: 10, number: 8, date: 10, time: 8, list: 4, collection: 8, nativeArray: 6, jsonArray: 4, bitMask: 2, boolean: 4, expectedBoolean: 2, presence: 2, freeText: 1,
     });
 });
 
@@ -92,6 +93,26 @@ test('catalogueProblems: the catalogues the field tables describe are sound (key
     const report = catalogueProblems(catalogueOf(KEYS), expectationsOf(KEYS));
     expect(report.fields.find((f) => f.id === 'CKI_LENGTH')).toMatchObject({ type: 'number', kind: 'number' });
     expect(report.fields.find((f) => f.id === 'CK_GROUP')).toMatchObject({ kind: 'collection' });
+});
+
+test('catalogueProblems: a bit-mask LIST field (CVC_ACCESS_RIGHT) publishes EQUALS and NOT_EQUALS, on the property source only, never sortable', () => {
+    const accessRight = { fieldLabel: 'CVC Access Right', type: 'list', conditions: ['EQUALS', 'NOT_EQUALS'], multiValue: true, displayable: false, sortable: false };
+    const commonName = { fieldIdentifier: 'COMMON_NAME', fieldLabel: 'Common Name', type: 'string', conditions: [...KIND_CONDITIONS.string], multiValue: false };
+    const onProperty = (field: Record<string, unknown>) => [{ filterFieldSource: 'property', searchFieldData: [commonName, { fieldIdentifier: 'CVC_ACCESS_RIGHT', ...field }] }];
+    const configurable = { configurable: true };
+
+    const sound = catalogueProblems(onProperty(accessRight), configurable);
+    expect(sound.problems).toEqual([]);
+    expect(sound.fields.find((f) => f.id === 'CVC_ACCESS_RIGHT')).toMatchObject({ type: 'list', kind: 'bitMask' });
+
+    const sortable = catalogueProblems(onProperty({ ...accessRight, displayable: true, sortable: true }), configurable).problems;
+    expect(sortable.join('\n')).toMatch(/property:CVC_ACCESS_RIGHT: sortable, but a bitMask field has nothing to order by/);
+
+    const onCustom = [
+        { filterFieldSource: 'property', searchFieldData: [commonName] },
+        { filterFieldSource: 'custom', searchFieldData: [{ fieldIdentifier: 'right|STRING', attributeContentType: 'string', ...accessRight }] },
+    ];
+    expect(catalogueProblems(onCustom, configurable).problems.join('\n')).toMatch(/custom:right\|STRING: kind bitMask exists on property fields only/);
 });
 
 test('catalogueProblems: CKI_LENGTH must be a number with the 8 number conditions; any other set is named', () => {

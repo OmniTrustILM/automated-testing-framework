@@ -158,7 +158,8 @@ const COUNT_SET = ['COUNT_EQUAL', 'COUNT_NOT_EQUAL', 'COUNT_GREATER_THAN', 'COUN
 
 /**
  * The condition sets of a catalogue field by type. A BOOLEAN field has four conditions (EQUALS, NOT_EQUALS, EMPTY, NOT_EMPTY);
- * only an expected-value field (PRIVATE_KEY, `CBOM_HAS_CONTRIBUTED_ASSETS`) has two. Special kinds are named in `conditionKinds`.
+ * only an expected-value field (PRIVATE_KEY, `CBOM_HAS_CONTRIBUTED_ASSETS`) has two. A bit-mask LIST field (`CVC_ACCESS_RIGHT`, core
+ * `SearchHelper.availableConditions`) also has only EQUALS and NOT_EQUALS. Special kinds are named in `conditionKinds`.
  */
 export const CONDITION_SETS: Readonly<Record<string, readonly string[]>> = {
     string: ['CONTAINS', 'NOT_CONTAINS', 'EQUALS', 'NOT_EQUALS', 'EMPTY', 'NOT_EMPTY', 'STARTS_WITH', 'ENDS_WITH', 'MATCHES', 'NOT_MATCHES'],
@@ -173,6 +174,7 @@ export const CONDITION_KINDS: Readonly<Record<string, readonly string[]>> = {
     collection: [...CONDITION_SETS.list, ...COUNT_SET],
     nativeArray: ['CONTAINS', 'NOT_CONTAINS', 'EQUALS', 'NOT_EQUALS', 'EMPTY', 'NOT_EMPTY'],
     expectedBoolean: ['EQUALS', 'NOT_EQUALS'],
+    bitMask: ['EQUALS', 'NOT_EQUALS'],
     presence: ['EMPTY', 'NOT_EMPTY'],
     time: NUMBER_SET,
 };

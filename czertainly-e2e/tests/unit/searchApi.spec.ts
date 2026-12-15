@@ -14,6 +14,7 @@ test('the absolute condition sets: string 10, number 8, date / datetime 10, list
     expect(CONDITION_SETS.boolean).toHaveLength(4);
     expect(CONDITION_KINDS.collection).toHaveLength(8);
     expect(CONDITION_KINDS.expectedBoolean).toEqual(['EQUALS', 'NOT_EQUALS']);
+    expect(CONDITION_KINDS.bitMask).toEqual(['EQUALS', 'NOT_EQUALS']);
     for (const set of [...Object.values(CONDITION_SETS), ...Object.values(CONDITION_KINDS)]) {
         for (const c of set) expect(ALL_CONDITIONS).toContain(c);
         expect(new Set(set).size).toBe(set.length);

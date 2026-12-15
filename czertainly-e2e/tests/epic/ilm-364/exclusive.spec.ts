@@ -658,6 +658,7 @@ test.describe('platform setting (UI)', () => {
 });
 
 // Last in the serial file: a red here (a bug fixed, or S28's precondition) skips every test after it.
+// S9 and S28 now guard the fixes of core#2878 and core#2814; the group keeps its name so their titles and history stay the same.
 test.describe('known bugs', () => {
     test('S9: a discarded upload is refused with a pointer to the event history', { tag: REGRESSION }, async () => {
         await setAutomaticOwnership(admin, true);
@@ -667,16 +668,13 @@ test.describe('known bugs', () => {
 
         const answer = await upload(U, cert.pem);
 
-        // never masked by the known bug: the upload is refused and nothing is stored (watched for a few seconds)
+        // the upload is refused and nothing is stored (watched for a few seconds)
         expect(answer.status, `the discarded upload is refused: ${answer.text}`).toBeGreaterThanOrEqual(400);
         const stored = await pollUntil(() => inventoryRow(admin, cert.fingerprint, { includeArchived: true }), (row) => row !== undefined,
             { timeoutMs: 5_000, intervalMs: 1_000, tolerateErrors: 0, onTimeout: 'return' });
         expect(stored, 'no certificate with that fingerprint exists').toBeUndefined();
-        // before the known bug: a 500 of another failure carries another message, so it cannot pass as core#2878
         expect(answer.text, 'the message points to the event history').toContain(DISCARDED);
-
-        knownBug(answer.status >= 500, 'core#2878: an upload discarded by an ignore trigger answers 500 instead of a client error');
-        expect(answer.status, `a client error, not a server error: ${answer.text}`).toBeLessThan(500);
+        expect(answer.status, `a client error, not a server error (core#2878): ${answer.text}`).toBeLessThan(500);
     });
 
     test('S13: a user who may only upload opens the certificate they imported; others stay hidden', { tag: REGRESSION }, async ({ browser }) => {
@@ -727,10 +725,6 @@ test.describe('known bugs', () => {
 
         const seen = await pollUntil(() => uploadNotifications(U, cert.cn), (found) => found.length > 0,
             { timeoutMs: 90_000, intervalMs: 2_000, tolerateErrors: 0, onTimeout: 'return' });
-        knownBug(
-            seen.length === 0,
-            'core#2814: the built-in upload notification goes to the certificate\'s authentication user, not to its owner',
-        );
-        expect(seen, `U, the owner, has the built-in notification for ${cert.cn}`).not.toHaveLength(0);
+        expect(seen, `U, the owner, has the built-in notification for ${cert.cn} (core#2814)`).not.toHaveLength(0);
     });
 });

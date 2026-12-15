@@ -11,10 +11,13 @@ import { testMeta, tags } from '../../../utils/regression/tags';
 import { FORM_FLOW_MS } from '../../../utils/regression/timeouts';
 
 test.describe('Association through the RA profile Events tab', { tag: tags.regression }, () => {
-    test('two triggers associated in the UI keep their order, and only the five RA-profile events are offered',
+    test('two triggers associated in the UI keep their order, and only the six RA-profile events are offered',
         testMeta({
             id: 'REG-WFL-04', prio: 'P2', issue: 'ilm#438', needs: 'ca',
-            rule: ['events an RA profile can override; association = replace; request order; ilm#438 step 14 (association part)'],
+            rule: [
+                'events an RA profile can override; association = replace; request order; ilm#438 step 14 (association part)',
+                'Certificate renewal due is overridable on an RA profile since core#2961 (ilm#644)',
+            ],
         }),
         async ({ signedIn: page, api, own, live }) => {
             test.setTimeout(FORM_FLOW_MS);
@@ -34,8 +37,8 @@ test.describe('Association through the RA profile Events tab', { tag: tags.regre
             await test.step('The Event select offers exactly the events an RA profile can override', async () => {
                 await widget.openAssociateDialog();
                 const offered = await widget.offeredEvents();
-                expect([...offered].sort(), 'offered events: status changed, action performed, expiring, not compliant, registered').toEqual(
-                    [EVENT.statusChanged, EVENT.actionPerformed, EVENT.expiring, EVENT.notCompliant, EVENT.registered].sort(),
+                expect([...offered].sort(), 'offered events: status changed, action performed, expiring, renewal due, not compliant, registered').toEqual(
+                    [EVENT.statusChanged, EVENT.actionPerformed, EVENT.expiring, EVENT.renewalDue, EVENT.notCompliant, EVENT.registered].sort(),
                 );
                 for (const not of [EVENT.uploaded, EVENT.discovered, EVENT.discoveryFinished, EVENT.approvalRequested, EVENT.approvalClosed, EVENT.scheduledJobFinished, EVENT.commentCreated, EVENT.commentResolved]) {
                     expect(offered, `${not} is not offered for an RA profile`).not.toContain(not);
