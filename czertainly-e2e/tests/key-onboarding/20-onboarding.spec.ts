@@ -1,13 +1,28 @@
+import type { TestInfo } from '@playwright/test';
 import { KeyDetail, OnboardingResult } from '../../utils/keyOnboarding/adminApi';
 import { requestAttribute } from '../../utils/keyOnboarding/attributes';
 import { expect, keyPairMetaOf, onboardedKey, plantedKeyByStorageName, test } from '../../utils/keyOnboarding/fixtures';
 import { signThroughCore, verifiesWithRecordedPublicKey } from '../../utils/keyOnboarding/signing';
 import { ledgerSpec, recordOwnKeyItems } from '../../utils/keyOnboarding/provisioning';
 import { devTests } from '../../utils/keyOnboarding/tags';
+import type { Provisioning } from '../../utils/keyOnboarding/types';
 import { recordCreated } from '../../utils/regression/ledger/ledger';
 import { runName } from '../../utils/regression/ledger/runState';
 
 const COST_CENTER = { attribute: runName('cost-center'), value: 'Payments' };
+
+/** Teardown removes the keys recorded here, including a duplicate from a second onboarding that Core failed to refuse. */
+function recordOnboardedKeys(results: OnboardingResult[], provisioned: Provisioning, testInfo: TestInfo): { uuid: string; name: string }[] {
+  const onboarded = results.filter((result) => result.outcome === 'onboarded').map(onboardedKey);
+  for (const key of onboarded) {
+    recordCreated('keys', key, {
+      spec: ledgerSpec(testInfo),
+      note: 'onboarded token key',
+      parents: { token: provisioned.token.uuid, tokenProfile: provisioned.tokenProfile.uuid },
+    });
+  }
+  return onboarded;
+}
 
 test.describe.serial('Onboarding key pairs from a token', devTests(), () => {
   let results: OnboardingResult[];
@@ -32,14 +47,7 @@ test.describe.serial('Onboarding key pairs from a token', devTests(), () => {
         [requestAttribute(costCenter, [{ data: COST_CENTER.value }])],
       )
     ).results;
-    const onboarded = results.filter((result) => result.outcome === 'onboarded').map(onboardedKey);
-    for (const key of onboarded) {
-      recordCreated('keys', key, {
-        spec: ledgerSpec(testInfo),
-        note: 'onboarded token key',
-        parents: { token: provisioned.token.uuid, tokenProfile: provisioned.tokenProfile.uuid },
-      });
-    }
+    const onboarded = recordOnboardedKeys(results, provisioned, testInfo);
     for (const key of onboarded) {
       // The signing rows name the private item: the guard lets them through only for an item with its own line.
       recordOwnKeyItems(await admin.get<KeyDetail>(`/v1/keys/${key.uuid}`), ledgerSpec(testInfo), 'item of an onboarded token key');
@@ -81,7 +89,7 @@ test.describe.serial('Onboarding key pairs from a token', devTests(), () => {
     });
   }
 
-  test('lists the onboarded pairs as held by their keys and refuses to onboard one again', devTests(), async ({ admin, provisioned }) => {
+  test('lists the onboarded pairs as held by their keys and refuses to onboard one again', devTests(), async ({ admin, provisioned }, testInfo) => {
     const keys = await admin.allTokenKeys(provisioned.token.uuid, provisioned.tokenProfile.uuid);
     const rsa = plantedKeyByStorageName(keys, provisioned.planted.rsa);
 
@@ -89,16 +97,49 @@ test.describe.serial('Onboarding key pairs from a token', devTests(), () => {
       await admin.onboardTokenKeys(provisioned.token.uuid, provisioned.tokenProfile.uuid, [
         { keyPairMeta: keyPairMetaOf(keys, provisioned.planted.rsa) },
       ])
-    ).results[0];
+    ).results;
+    recordOnboardedKeys(again, provisioned, testInfo);
 
     expect(rsa).toMatchObject({ status: 'inInventory', inventoryKeyUuid: onboardedKey(results[0]).uuid });
     expect(plantedKeyByStorageName(keys, provisioned.planted.ec)).toMatchObject({ status: 'inInventory', inventoryKeyName: chosenEcName });
-    expect(again).toMatchObject({
-      outcome: 'blocked',
+    expect(again).toMatchObject([
+      {
+        outcome: 'blocked',
+        status: 'inInventory',
+        keyUuid: onboardedKey(results[0]).uuid,
+        reason: expect.stringContaining(provisioned.planted.rsa),
+      },
+    ]);
+  });
+
+  test('lists the onboarded private key as held by its key', devTests(), async ({ admin, provisioned }) => {
+    const keys = await admin.allTokenKeys(provisioned.token.uuid, provisioned.tokenProfile.uuid);
+
+    expect(plantedKeyByStorageName(keys, provisioned.planted.orphan)).toMatchObject({
       status: 'inInventory',
-      keyUuid: onboardedKey(results[0]).uuid,
-      reason: expect.stringContaining(provisioned.planted.rsa),
+      privateOnly: true,
+      inventoryKeyUuid: onboardedKey(results[2]).uuid,
     });
+  });
+
+  test('refuses to onboard the private key again', devTests(), async ({ admin, provisioned }, testInfo) => {
+    const keys = await admin.allTokenKeys(provisioned.token.uuid, provisioned.tokenProfile.uuid);
+
+    const again = (
+      await admin.onboardTokenKeys(provisioned.token.uuid, provisioned.tokenProfile.uuid, [
+        { keyPairMeta: keyPairMetaOf(keys, provisioned.planted.orphan) },
+      ])
+    ).results;
+    recordOnboardedKeys(again, provisioned, testInfo);
+
+    expect(again).toMatchObject([
+      {
+        outcome: 'blocked',
+        status: 'inInventory',
+        keyUuid: onboardedKey(results[2]).uuid,
+        reason: expect.stringContaining(provisioned.planted.orphan),
+      },
+    ]);
   });
 
   test('refuses the metadata of a listed pair stripped of its content', devTests(), async ({ admin, provisioned }) => {
