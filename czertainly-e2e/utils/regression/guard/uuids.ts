@@ -1,4 +1,4 @@
-import { UUID_TYPED_FIELDS } from './routes';
+import { UUID_TYPED_FIELDS } from './coreRoutes.generated';
 
 export const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 export const IS_UUID = new RegExp(`^${UUID}$`);

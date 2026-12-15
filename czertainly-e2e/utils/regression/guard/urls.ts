@@ -1,5 +1,6 @@
 import { IS_UUID, isCanonicalUuid, isUuidLike, UUID } from './uuids';
-import { API_WORDS, decodedApiPath, sideEffectGet } from './routes';
+import { API_WORDS } from './coreRoutes.generated';
+import { decodedApiPath, sideEffectGet } from './routes';
 import { OwnObjectViolation } from '../ledger/ownership';
 export const NO_BASE = 'http://base-url-unset.invalid/';
 /** Printable ASCII only: control characters, space, DEL and non-ASCII are stripped or re-encoded by the parser. */
@@ -120,7 +121,7 @@ export function nameSegmentProblem(apiPath: string): string | undefined {
     const named = apiPath.split('/').slice(2).filter((s) => s && !IS_UUID.test(s) && !API_WORDS.has(s));
     return named.length
         ? 'a path segment that is neither a uuid nor a word of the ILM API (an object named by its name — an RA profile, a user name, ' +
-            'an OID, a connector kind — cannot be proven own; guard/routes.ts API_WORDS)'
+            'an OID, a connector kind — cannot be proven own; guard/coreRoutes.generated.ts API_WORDS)'
         : undefined;
 }
 

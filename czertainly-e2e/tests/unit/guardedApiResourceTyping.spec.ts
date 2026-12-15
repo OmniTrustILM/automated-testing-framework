@@ -4,8 +4,9 @@
 import { APIRequestContext, expect, test } from '@playwright/test';
 import {
     BODY_FIELD_TYPES, BULK_ROUTES, bulkRoute, LIST_BODY_TYPES, listBodyRoute, RESOURCE_TYPES, resourceTypeAt, SIBLING_TYPED_FIELDS, SIDE_EFFECT_GETS,
-    sideEffectGet, TARGET_TYPES, UNMAPPED_UUID_FIELDS, UUID_TYPED_FIELDS,
+    sideEffectGet, TARGET_TYPES, UNMAPPED_UUID_FIELDS,
 } from '../../utils/regression/guard/routes';
+import { UUID_TYPED_FIELDS } from '../../utils/regression/guard/coreRoutes.generated';
 import { assertSameOrigin, readPathProblem, resolveSentUrl } from '../../utils/regression/guard/urls';
 import { guardApiWithSeams } from '../../utils/regression/guard/createGuard';
 import { isUuidField, UUID_FIELD_NAME } from '../../utils/regression/guard/uuids';

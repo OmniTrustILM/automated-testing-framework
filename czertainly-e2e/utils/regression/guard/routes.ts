@@ -1,9 +1,7 @@
 /**
- * routes — route tables of the ILM core REST API that the guard needs, derived from the `interfaces` repository.
- * Re-derive them when INTERFACES_REVISION moves; the probe tables are only valid at that revision.
+ * routes — the guard's judgements about Core routes, read from Core's implementation. The routes, words and uuid fields of Core's
+ * published documents are in coreRoutes.generated.ts, and guardRouteTables.spec.ts checks the routes of these tables against them.
  */
-
-export const INTERFACES_REVISION = '2b7962c7 (2026-10-09)';
 
 export type BulkMethod = 'DELETE' | 'PATCH' | 'PUT' | 'POST';
 
@@ -67,39 +65,6 @@ export function bulkRoute(method: string, apiPath: string): BulkRoute | undefine
     return BULK_ROUTES.find((r) => r.method === method && r.path === apiPath);
 }
 
-/** Every literal segment of the core routes plus the path-enum codes. */
-export const API_WORDS: ReadonlySet<string> = new Set([
-    'acct', 'acme', 'acmeAccounts', 'acmeAuthorizations', 'acmeChallenges', 'acmeOrders', 'acmeProfiles', 'actions',
-    'activate', 'admins', 'apiKey', 'approvalProfiles', 'approvals', 'approve', 'approveRecipient', 'archive',
-    'assets', 'associate', 'associations', 'async', 'attributes', 'auditLogs', 'auth', 'authentication',
-    'authenticationProviders', 'authorities', 'authorityProvider', 'authz', 'availableOperations', 'basic',
-    'basicCredentials', 'branding', 'caCertificates', 'callback', 'cancel', 'cas', 'cboms', 'cert', 'certificate',
-    'certificateprofiles', 'certificateRequests', 'certificates', 'chain', 'chall', 'cipher', 'cmp', 'cmpProfiles',
-    'cmpTransactions', 'comments', 'compliance', 'complianceGroups', 'complianceProfiles', 'complianceProvider',
-    'complianceRules', 'compromise', 'conditions', 'confirm', 'connect', 'connector', 'connectors', 'content',
-    'contentSigningFormattingAttributes', 'create', 'credentialProvider', 'credentials', 'cryptoAssets',
-    'cryptographyProvider', 'csr', 'custom', 'customAttributes', 'dashboard', 'deactivate', 'decrypt', 'delete',
-    'destroy', 'directory', 'disable', 'disassociate', 'discoveries', 'discoveryProvider', 'eabKeys', 'enable',
-    'encrypt', 'endentity', 'endentityprofiles', 'endEntityProfiles', 'entities', 'entityProvider', 'enums', 'events',
-    'executions', 'export', 'filters', 'finalize', 'force', 'forceDelete', 'formattingAttributes', 'globalMetadata',
-    'groups', 'health', 'history', 'identify', 'import', 'info', 'inspections', 'instructions', 'issue', 'items',
-    'jobs', 'jwt', 'key-change', 'keyItems', 'keyPair', 'keys', 'keystore', 'keyUsages', 'legacyAuthorityProvider',
-    'list', 'listViews', 'liveness', 'local', 'location', 'locations', 'logging', 'login', 'mapping', 'messages',
-    'metadata', 'new-account', 'new-nonce', 'new-order', 'notificationInstances', 'notificationProfiles',
-    'notificationProvider', 'notifications', 'oauth2', 'oauth2Providers', 'objects', 'oids', 'onboard', 'operations', 'order',
-    'orders', 'pairs', 'permissions', 'pkiclient.exe', 'platform', 'platformEnums', 'pqcExplanation', 'profile',
-    'promote', 'protocols', 'providers', 'proxies', 'purge', 'push', 'random', 'raprofile', 'raProfile', 'raProfiles',
-    'readiness', 'reconnect', 'register', 'reject', 'rejectRecipient', 'rekey', 'relations', 'removeFromInventory', 'renew', 'replies',
-    'requestAttributes', 'resetPassword', 'resolve', 'resourceEvents', 'resources', 'resume', 'retry', 'revoke',
-    'revoke-cert', 'roles', 'rules', 'scep', 'scepProfiles', 'schedule', 'scheduler', 'search', 'searchFilters',
-    'secret', 'secrets', 'settings', 'sign', 'signature', 'signatureAttributes', 'signatureFormattingConnectors',
-    'signingCertificates', 'signingProfiles', 'signingRecords', 'statistics', 'stop', 'supportedProtocols', 'sync',
-    'syncSkips', 'syncVaultProfiles', 'system', 'timeQualityConfigurations', 'tokenKeys', 'tokenProfiles', 'tokens', 'triggers',
-    'trustedCertificates', 'tsp', 'tspProfileBasicCredentials', 'tspProfiles', 'types', 'unarchive', 'unresolve',
-    'upload', 'usages', 'user', 'users', 'validate', 'validation', 'vaultProfiles', 'vaults', 'verify', 'versions',
-    'workflows',
-]);
-
 const IS_UUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /**
@@ -155,15 +120,6 @@ export function resourceTypeAt(segs: readonly string[], i: number): string | und
     if (prev === undefined || IS_UUID.test(prev)) return undefined;
     return own(TARGET_TYPES, prev2 !== undefined ? `${prev2}/${prev}` : undefined) ?? own(TARGET_TYPES, prev);
 }
-
-/** Request DTO field names typed UUID / List<UUID> / Set<UUID>; the guard also counts unpadded 22-character base64 uuids under these keys. */
-export const UUID_TYPED_FIELDS: ReadonlySet<string> = new Set([
-    'attributeDefinitionUuids', 'eabSecretUuids',
-    'altKeyUuid', 'altTokenProfileUuid', 'connectorUuid', 'defaultSigningProfileUuid', 'groupUuid', 'groupUuids', 'groups',
-    'interfaceUuid', 'internalRules', 'keyUuid', 'mappedUserUuid', 'notificationInstanceUuid', 'objectUuid', 'ownerUuid',
-    'parentUuid', 'raProfileUuid', 'recipientUuids', 'roleUuid', 'ruleUuid', 'sourceCertificateUuid', 'sourceVaultProfileUuid',
-    'tokenProfileUuid', 'triggerUuids', 'triggers', 'userUuid', 'uuid', 'uuids', 'vaultProfileUuid',
-]);
 
 /**
  * The resource a uuid-bearing request field names, where it is the same in every DTO. A canonical uuid in such a field
@@ -223,7 +179,7 @@ export const UNMAPPED_UUID_FIELDS: Readonly<Record<string, string>> = {
     mappingAttributeUuid: 'AttributeMappingDto: an attribute definition of any kind',
     recipientUuids: 'NotificationProfileUpdateRequestDto: users, groups or roles (by recipient type)',
     uuid: 'ComplianceRuleRequestDto (a rule), ConnectRequestDto (a connector), NameAndUuidDto, ObjectPermissionsRequestDto: differs per DTO; ' +
-        'in `PUT /v1/roles/{own}/permissions` an `objects[].uuid` entry names the object a permission of the OWN role covers — the ' +
+        'in `POST /v1/roles/{own}/permissions` an `objects[].uuid` entry names the object a permission of the OWN role covers — the ' +
         'object itself is not mutated (accepted)',
     uuids: 'the bulk DTOs: keys, key items, token profiles or certificates (the bulk route types them: BULK_ROUTES)',
 };

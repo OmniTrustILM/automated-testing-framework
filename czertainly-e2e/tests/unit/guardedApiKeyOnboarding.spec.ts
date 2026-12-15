@@ -4,7 +4,8 @@
 import { APIRequestContext, expect, test } from '@playwright/test';
 import { guardApiWithSeams } from '../../utils/regression/guard/createGuard';
 import { registerCallbackTarget } from '../../utils/regression/guard/callbackTargets';
-import { API_WORDS, bulkRoute, LIST_ELEMENT, routePathWaivers } from '../../utils/regression/guard/routes';
+import { API_WORDS } from '../../utils/regression/guard/coreRoutes.generated';
+import { bulkRoute, LIST_ELEMENT, routePathWaivers } from '../../utils/regression/guard/routes';
 import { LedgerLine } from '../../utils/regression/ledger/ledger';
 import { OwnObjectViolation, RefusalKind } from '../../utils/regression/ledger/ownership';
 import { LoopbackServer } from './helpers/loopbackServer';
