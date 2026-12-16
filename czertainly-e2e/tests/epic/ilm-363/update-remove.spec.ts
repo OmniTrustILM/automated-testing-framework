@@ -95,8 +95,11 @@ test.describe('Certificate edits keep trust', () => {
         const uuid = await kit.upload(pki(kit.name('ca'), { ca: true }));
         const rows = await trust(kit.admin, [uuid]);
         const group = await createGroup(kit.admin, kit.cleanup, `${kit.prefix}-g`);
+        // set, then clear: automatic upload ownership may already have made the administrator the owner, and Core skips an
+        // unchanged owner, so one of the two is a real owner change whatever the upload left
         const edits: Array<[string, unknown]> = [
             ['owner', { ownerUuid: await userUuid(kit.admin, kit.env.username) }],
+            ['owner cleared', { ownerUuid: '' }],
             ['groups', { groupUuids: [group.uuid] }],
         ];
         for (const [label, body] of edits) {
