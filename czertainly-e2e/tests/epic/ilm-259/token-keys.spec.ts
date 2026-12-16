@@ -82,7 +82,7 @@ test.describe('Requests built from a token key', () => {
             };
             const [issuedKey, renewedKey, rekeyedKey] = [await publicKeyOf(issuedUuid), await publicKeyOf(renewedUuid), await publicKeyOf(rekeyedUuid)];
             expect(renewedKey, 'the renewed certificate carries the public key of the first key').toBe(issuedKey);
-            expect(rekeyedKey, 'the rekeyed certificate carries another public key than the first').toBe(issuedKey);
+            expect(rekeyedKey, 'the rekeyed certificate carries another public key than the first').not.toBe(issuedKey);
         } finally {
             await deleteCertificates(admin, issued);
             await cleanup.run(admin);
