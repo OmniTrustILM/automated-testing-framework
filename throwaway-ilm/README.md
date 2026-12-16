@@ -12,7 +12,7 @@ The nightly job that will use it: [#172](https://github.com/OmniTrustILM/automat
 - the ILM Platform on the `develop-latest` images, resolved to digests at start (`resolve-digests.py`), so every pod
   of one run uses the same build;
 - the connectors the timestamping tests need: common credential provider, software cryptography provider, EJBCA NG
-  connector, timestamp formatting connector (private image);
+  connector (pinned to `1.13.1`, the last release with the v1 interface), timestamp formatting connector (private image);
 - an own NTP server (`ntp/`) and an own EJBCA CE (`ejbca.yaml`, set up by `ejbca-setup.sh`);
 - a Traefik edge with client certificates at `https://ilm.kind.local:30443`, published on `127.0.0.1` only
   (`edge/`);
