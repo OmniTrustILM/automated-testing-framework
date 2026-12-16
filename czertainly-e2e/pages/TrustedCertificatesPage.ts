@@ -18,7 +18,6 @@ export class TrustedCertificatesPage {
     readonly addDialog: Locator;
     readonly updateDialog: Locator;
     readonly removeDialog: Locator;
-    readonly results: Locator;
     readonly pagerSummary: Locator;
 
     constructor(readonly page: Page) {
@@ -29,7 +28,6 @@ export class TrustedCertificatesPage {
         this.addDialog = page.getByTestId('trusted-certificates-add-dialog');
         this.updateDialog = page.getByTestId('trusted-certificates-update-dialog');
         this.removeDialog = page.getByTestId('trusted-certificates-remove-dialog');
-        this.results = this.main.getByTestId('trusted-certificates-results');
         this.pagerSummary = this.main.getByText(/^Showing \d+ to \d+ items of \d+$/);
     }
 
@@ -37,10 +35,6 @@ export class TrustedCertificatesPage {
     async open(query = ''): Promise<void> {
         await this.page.goto(`/administrator/#/trustedcertificates${query}`);
         await expect(this.main.getByText('Trusted Certificates', { exact: true }).first(), 'the section opens').toBeVisible();
-    }
-
-    row(rowUuid: string): Locator {
-        return this.main.locator(`tr[data-id="${rowUuid}"]`);
     }
 
     rowCheckbox(rowUuid: string): Locator {

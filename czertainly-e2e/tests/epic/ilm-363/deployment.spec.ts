@@ -6,7 +6,7 @@
  * HOW: the platform read and the list are read; requests are sent with certificates generated for the test. The probes against the bundle's own
  * certificate send only requests the platform must refuse (Epic workflow only, not the nightly): if one were accepted, the deployment would miss
  * that certificate's row or inventory entry until Core next starts and syncs the bundle again.
- * Every test skips on a deployment whose platform trust is managed (SaaS) or that has no deployment bundle, as the test says.
+ * The self-hosted tests skip where platform trust is managed (SaaS), and the bundle tests also skip without a bundle; the reconcile-job check runs everywhere.
  */
 import { randomUUID } from 'node:crypto';
 import { expectRefused } from '../../../utils/regression/errorContract';
@@ -60,8 +60,13 @@ test.describe('Self-hosted platform trust', () => {
             expect(sortedPurposes(detail.trust?.purposes), `${label}: the inventory certificate carries the same trust`).toEqual(sortedPurposes(row.purposes));
             expect(detail.trust?.trustedCertificateUuid, `${label}: the inventory certificate names the row`).toBe(row.uuid);
             if (sortedPurposes(row.purposes).join() === 'platform') {
-                // G5: a CA trusted for the platform only is not trusted for validation, so it never reaches the expiring status that notifies
-                expect(['valid', 'expiring'], `G5 ${label}: not valid for validation (status ${detail.validationStatus})`).not.toContain(String(detail.validationStatus));
+                // G5: a CA trusted for the platform only is not trusted for validation, so it never reaches the expiring status that notifies.
+                // The test only reads: a certificate the status job has not validated yet has no status to judge.
+                if (detail.validationStatus === 'not_checked') {
+                    test.info().annotations.push({ type: 'not checked', description: `G5 ${label}: not validated yet, so its validation status says nothing` });
+                } else {
+                    expect(detail.validationStatus, `G5 ${label}: invalid for validation`).toBe('invalid');
+                }
             }
         }
     });
@@ -112,7 +117,6 @@ test.describe('Self-hosted platform trust', () => {
 test.describe('The deployment bundle\'s certificate refuses every change (probes)', () => {
     test('#9 #24: the bundle\'s certificate cannot lose its platform purpose or its trust, or be deleted from the inventory, while the test\'s certificates in the same requests go through', { tag: EPIC_ONLY }, async ({ kit }) => {
         const rows = await requireBundle(kit);
-        // the probe never changes the bundle row: it is read before and after and every request on it must be refused
         const bundle = rows.find((r) => sortedPurposes(r.purposes).join() === 'platform') ?? rows[0];
         const before = sortedPurposes(bundle.purposes);
         const bundleCert = String(bundle.certificateUuid);
@@ -121,7 +125,9 @@ test.describe('The deployment bundle\'s certificate refuses every change (probes
         const ownRows = await trust(kit.admin, [own]);
         const doomed = await kit.upload(pki(kit.name('doomed')));
         await kit.willDelete(doomed);
-        notificationCleanup(kit.admin, kit.cleanup, 'bulk-delete refusals', () => [bundleCert, doomed]);
+        // other runs probe the same certificate: only the notifications this run causes are matched and removed
+        const earlier = new Set((await refusalNotifications(kit.admin, [bundleCert])).map((n) => String(n.uuid)));
+        notificationCleanup(kit.admin, kit.cleanup, 'bulk-delete refusals', () => [bundleCert, doomed], earlier);
 
         const removal = await remove(kit.admin, [bundle.uuid, ownRows[own]]);
         expectRefusedItem(removal, bundle.uuid, REFUSAL.deployment, 'Remove of the bundle row');
@@ -135,7 +141,7 @@ test.describe('The deployment bundle\'s certificate refuses every change (probes
 
         await bulkDelete(kit.admin, [bundleCert, doomed]);
         await expectGone(kit.admin, doomed, 'the test\'s certificate in the same bulk delete');
-        await expect.poll(async () => (await refusalNotifications(kit.admin, [bundleCert])).map((n) => n.detail), {
+        await expect.poll(async () => (await refusalNotifications(kit.admin, [bundleCert])).filter((n) => !earlier.has(String(n.uuid))).map((n) => n.detail), {
             message: 'the requester is told the bundle certificate was skipped', timeout: 60_000, intervals: [3_000],
         }).toContain(deleteRefusal(commonName || '<empty>', bundleCert, true));
 

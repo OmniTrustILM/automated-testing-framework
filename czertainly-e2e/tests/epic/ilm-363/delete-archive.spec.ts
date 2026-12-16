@@ -8,13 +8,11 @@ import { expectRefused } from '../../../utils/regression/errorContract';
 import { send, sendOk } from '../../../utils/epicOwnership';
 import { createSigningProfile } from '../../../utils/epicVisibility';
 import {
-    REGRESSION, archive, bulkArchive, bulkDelete, deleteRefusal, expect, expectFailedDeleteInHistory, expectGone, expectSucceeded, expectValidationStatus,
+    REFUSAL, REGRESSION, archive, bulkArchive, bulkDelete, deleteRefusal, expect, expectFailedDeleteInHistory, expectGone, expectSucceeded, expectValidationStatus,
     hierarchy, notificationCleanup, ownRows, pki, property, refusalNotifications, remove, sortedPurposes, test, trust, trustOf, validationSettings,
 } from '../../../utils/epic363Utils';
 
 test.describe.configure({ timeout: 300_000 });
-
-const TRUSTED_REASON = 'Certificate is trusted. Remove trust first.';
 
 test.describe('Delete', () => {
     test('#9: a single delete of a trusted certificate is refused with 422 and its reason, is recorded as a failed delete, and succeeds once trust is removed', { tag: REGRESSION }, async ({ kit }) => {
@@ -24,7 +22,7 @@ test.describe('Delete', () => {
 
         expectRefused(await send(kit.admin, 'DELETE', `/api/v1/certificates/${uuid}`), { status: 422, text: deleteRefusal(cn, uuid), what: 'the single delete' });
         expect((await trustOf(kit.admin, uuid))?.trustedCertificateUuid, 'the certificate keeps its trust').toBe(rows[uuid]);
-        await expectFailedDeleteInHistory(kit.admin, uuid, TRUSTED_REASON, 'the trusted CA');
+        await expectFailedDeleteInHistory(kit.admin, uuid, REFUSAL.trustedDelete, 'the trusted CA');
 
         expectSucceeded(await remove(kit.admin, [rows[uuid]]), rows[uuid], 'Remove');
         await kit.willDelete(uuid);
@@ -47,7 +45,7 @@ test.describe('Delete', () => {
         await expect.poll(async () => (await refusalNotifications(kit.admin, [trusted])).map((n) => ({ message: n.message, detail: n.detail })), {
             message: 'the requester is notified of the skipped certificate', timeout: 60_000, intervals: [3_000],
         }).toContainEqual({ message: `Unable to delete certificate ${trusted}`, detail: deleteRefusal(cn, trusted) });
-        await expectFailedDeleteInHistory(kit.admin, trusted, TRUSTED_REASON, 'the skipped certificate');
+        await expectFailedDeleteInHistory(kit.admin, trusted, REFUSAL.trustedDelete, 'the skipped certificate');
     });
 
     test('#9: a bulk delete skips a certificate that a Signing Profile uses and names the profile in the notification', { tag: REGRESSION }, async ({ kit }) => {
@@ -94,6 +92,8 @@ test.describe('Archive', () => {
         if ((await validationSettings(kit.admin)).enabled !== false) {
             await sendOk(kit.admin, 'GET', `/api/v1/certificates/${leafUuid}/validate`);
             await expectValidationStatus(kit.admin, leafUuid, 'valid', 'the leaf under the archived trusted root');
+        } else {
+            test.info().annotations.push({ type: 'not checked', description: 'certificate validation is off in Platform Settings: the leaf under the archived root was not validated' });
         }
 
         const removed = await remove(kit.admin, [rows[single], rows[bulk]]);

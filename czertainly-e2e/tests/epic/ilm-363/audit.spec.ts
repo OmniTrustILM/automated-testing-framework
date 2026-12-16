@@ -4,7 +4,7 @@
  * HOW: the administrator adds, updates and removes trust on CAs generated for the test and sets the old trustedCa field on another; the audit log of
  * the trusted-certificate resource is read for entries naming those certificates or their trust rows.
  */
-import { send, userUuid } from '../../../utils/epicOwnership';
+import { send, userUuid, type Json } from '../../../utils/epicOwnership';
 import { REGRESSION, expect, pki, remove, test, trust, trustAuditEntries, update } from '../../../utils/epic363Utils';
 
 test.describe.configure({ timeout: 180_000 });
@@ -28,7 +28,7 @@ test.describe('Audit log', () => {
             ['the trustedCa field', [viaField], 'update'],
         ];
         for (const [label, uuids, operation] of expectations) {
-            let entries: Array<Record<string, any>> = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+            let entries: Json[] = [];
             await expect.poll(async () => {
                 entries = (await trustAuditEntries(kit.admin, uuids)).filter((e) => e.operation === operation);
                 return entries.length;

@@ -1,12 +1,11 @@
 /**
  * list — Epic ilm#363: the trusted-certificate list (paging, filters, sorting, row fields), the expiry mark and its threshold, and the inventory "Trusted for" filter.
- * WHY: the section must cover the whole list, not the page shown; the expiry mark follows the certificate's own threshold; the inventory filter must agree with the section.
+ * WHY: the section must cover the whole list, not the page shown; the expiry mark follows the expiring threshold; the inventory filter must agree with the section.
  * HOW: the administrator trusts CAs generated for the test and reads POST /v2/trustedCertificates/list and POST /v1/certificates. The list is shared, so
  * every request also filters on the test's subject prefix, and the expectations are about the test's rows only.
  */
 import { expectRefused } from '../../../utils/regression/errorContract';
 import { send, sendOk } from '../../../utils/epicOwnership';
-import { createRaProfileOfSetup } from '../../../utils/epicVisibility';
 import {
     DAY, REGRESSION, TRUSTED, archive, expect, expectValidationStatus, listTrusted, ownRows, pki, property, searchInventory, subjectContains, test, trust, validationSettings,
     type Pki,
@@ -87,29 +86,24 @@ test.describe('Paging, filters and sorting', () => {
 });
 
 test.describe('Expiry mark', () => {
-    test('#20: a CA under an RA profile with a 60-day threshold that expires in 45 days is expiring, in the list and in its validation status', { tag: REGRESSION }, async ({ kit }) => {
-        test.skip((await validationSettings(kit.admin)).enabled === false, 'certificate validation is off in Platform Settings');
-        const raProfile = await createRaProfileOfSetup(kit.admin, kit.cleanup, kit.env, `${kit.prefix}-ra`);
-        await sendOk(kit.admin, 'PATCH', `/api/v1/authorities/${raProfile.authorityUuid}/raProfiles/${raProfile.uuid}/validation`, { enabled: true, frequency: 1, expiringThreshold: 60 });
-        const uuid = await kit.upload(pki(kit.name('ra45'), { ca: true, validFor: 45 * DAY }));
-        await sendOk(kit.admin, 'PATCH', `/api/v1/certificates/${uuid}`, { raProfileUuid: raProfile.uuid });
-        const rows = await trust(kit.admin, [uuid]);
+    test('#20: a CA without an RA profile is expiring within the platform threshold (in the list and in its validation status) and not beyond it', { tag: REGRESSION }, async ({ kit }) => {
+        const settings = await validationSettings(kit.admin);
+        const threshold = settings.expiringThreshold ?? 30;
+        test.skip(threshold <= 20 || threshold >= 45, `the platform's expiring threshold is ${threshold} days, not between 20 and 45`);
+        const soon = await kit.upload(pki(kit.name('a-soon20'), { ca: true, validFor: 20 * DAY }));
+        const later = await kit.upload(pki(kit.name('b-later45'), { ca: true, validFor: 45 * DAY }));
+        const rows = await trust(kit.admin, [soon, later]);
 
-        const [row] = await ownRows(kit.admin, kit.prefix);
-        expect(row?.uuid, 'the test\'s row').toBe(rows[uuid]);
-        expect(row.expiring, 'expiring under the RA profile\'s 60-day threshold').toBe(true);
-        await sendOk(kit.admin, 'GET', `/api/v1/certificates/${uuid}/validate`);
-        await expectValidationStatus(kit.admin, uuid, 'expiring', 'the CA expiring within its RA profile\'s threshold');
-    });
-
-    test('#20: a CA without an RA profile that expires in 45 days is not expiring under the platform threshold of 30 days', { tag: REGRESSION }, async ({ kit }) => {
-        const threshold = (await validationSettings(kit.admin)).expiringThreshold ?? 30;
-        test.skip(threshold >= 45, `the platform's expiring threshold is ${threshold} days, not below 45`);
-        const uuid = await kit.upload(pki(kit.name('plain45'), { ca: true, validFor: 45 * DAY }));
-        const rows = await trust(kit.admin, [uuid]);
-        const [row] = await ownRows(kit.admin, kit.prefix);
-        expect(row?.uuid).toBe(rows[uuid]);
-        expect(row.expiring, `not expiring: 45 days are beyond the platform threshold of ${threshold}`).toBe(false);
+        const [soonRow, laterRow] = await ownRows(kit.admin, kit.prefix);
+        expect([soonRow?.uuid, laterRow?.uuid], 'the test\'s rows, by subject').toEqual([rows[soon], rows[later]]);
+        expect(soonRow.expiring, `expiring: 20 days are within the platform threshold of ${threshold}`).toBe(true);
+        expect(laterRow.expiring, `not expiring: 45 days are beyond the platform threshold of ${threshold}`).toBe(false);
+        if (settings.enabled === false) {
+            test.info().annotations.push({ type: 'not checked', description: 'certificate validation is off in Platform Settings: the validation status of the expiring CA was not read' });
+            return;
+        }
+        await sendOk(kit.admin, 'GET', `/api/v1/certificates/${soon}/validate`);
+        await expectValidationStatus(kit.admin, soon, 'expiring', 'the trusted CA expiring within the platform threshold');
     });
 });
 

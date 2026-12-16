@@ -66,8 +66,9 @@ test.describe('Trust changes need the trusted-certificate permission (API)', () 
         expect(await trustOf(kit.admin, uuid), 'not trusted').toBeUndefined();
         expect((await send(persona.api, 'POST', `${TRUSTED}/list`, { itemsPerPage: 1, pageNumber: 1, filters: [] })).status, 'the list may be read').toBe(200);
 
-        await expect.poll(async () => (await trustAuditEntries(kit.admin, [persona.userUuid])).filter((e) => e.operation === 'create' && e.operationResult === 'failure').length, {
-            message: 'the refused Add is in the audit log as a failure of the persona', timeout: 60_000, intervals: [3_000],
+        const ownRefusal = (e: Record<string, unknown>) => (e.actor as { uuid?: string } | undefined)?.uuid === persona.userUuid && e.operation === 'create' && e.operationResult === 'failure';
+        await expect.poll(async () => (await trustAuditEntries(kit.admin, [uuid])).filter(ownRefusal).length, {
+            message: 'this Add of the test\'s certificate is in the audit log as a failure of the persona', timeout: 60_000, intervals: [3_000],
         }).toBeGreaterThan(0);
     });
 

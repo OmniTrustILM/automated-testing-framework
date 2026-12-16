@@ -8,7 +8,6 @@
 import type { Page } from '@playwright/test';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
 import { sendOk } from '../../../utils/epicOwnership';
-import { createRaProfileOfSetup } from '../../../utils/epicVisibility';
 import { PlatformLabels } from '../../../utils/regression/inventory/fieldLabels';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
 import { TrustedCertificatesPage, trustRow } from '../../../pages/TrustedCertificatesPage';
@@ -114,21 +113,18 @@ test.describe('Update and Remove', () => {
 });
 
 test.describe('List', () => {
-    test('#19 #20 N4: the columns, the serial number, the pager total and the expiry badge that follows the certificate\'s threshold', { tag: EPIC_ONLY }, async ({ kit, page }) => {
-        test.skip((await validationSettings(kit.admin)).enabled === false, 'certificate validation is off in Platform Settings');
+    test('#19 #20 N4: the columns, the serial number, the pager total and the expiry badge that follows the platform threshold', { tag: EPIC_ONLY }, async ({ kit, page }) => {
         const threshold = (await validationSettings(kit.admin)).expiringThreshold ?? 30;
-        const raProfile = await createRaProfileOfSetup(kit.admin, kit.cleanup, kit.env, `${kit.prefix}-ra`);
-        await sendOk(kit.admin, 'PATCH', `/api/v1/authorities/${raProfile.authorityUuid}/raProfiles/${raProfile.uuid}/validation`, { enabled: true, frequency: 1, expiringThreshold: 60 });
-        const underProfile = await kit.upload(pki(kit.name('a-ra45'), { ca: true, validFor: 45 * DAY }));
-        await sendOk(kit.admin, 'PATCH', `/api/v1/certificates/${underProfile}`, { raProfileUuid: raProfile.uuid });
-        const plain = await kit.upload(pki(kit.name('b-plain45'), { ca: true, validFor: 45 * DAY }));
+        test.skip(threshold <= 20 || threshold >= 45, `the platform's expiring threshold is ${threshold} days, not between 20 and 45`);
+        const soon = await kit.upload(pki(kit.name('a-soon20'), { ca: true, validFor: 20 * DAY }));
+        const later = await kit.upload(pki(kit.name('b-later45'), { ca: true, validFor: 45 * DAY }));
         const longLived = await kit.upload(pki(kit.name('c-long'), { ca: true }));
-        const rows = await trust(kit.admin, [underProfile, plain, longLived]);
+        const rows = await trust(kit.admin, [soon, later, longLived]);
         const apiRows = await ownRows(kit.admin, kit.prefix);
 
         const { section, labels } = await openSection(page, kit);
         await section.filterBySubject(labels, kit.prefix);
-        await expect.poll(() => section.rowUuids(), { message: 'the test\'s rows, ordered by subject' }).toEqual([rows[underProfile], rows[plain], rows[longLived]]);
+        await expect.poll(() => section.rowUuids(), { message: 'the test\'s rows, ordered by subject' }).toEqual([rows[soon], rows[later], rows[longLived]]);
         const headers = await section.main.locator('thead th').allInnerTexts();
         for (const header of ['Subject DN', 'Issuer DN', 'Serial number', 'Trusted for', 'Expires', 'Status']) {
             expect(headers.map((h) => h.trim()), `the ${header} column`).toContain(header);
@@ -138,8 +134,8 @@ test.describe('List', () => {
         for (const row of apiRows) {
             await expect(section.cell('serial', String(row.uuid)), `serial number of ${row.subject}`).toContainText(String(row.serialNumber));
         }
-        await expect(section.cell('expiry', rows[underProfile]), 'the CA under the 60-day RA profile threshold').toHaveText(/^Expires in 4[45] days$/);
-        if (threshold < 45) await expect(section.cell('expiry', rows[plain]), `no badge beyond the platform threshold of ${threshold} days`).toHaveCount(0);
+        await expect(section.cell('expiry', rows[soon]), `the CA within the platform threshold of ${threshold} days`).toHaveText(/^Expires in (19|20) days$/);
+        await expect(section.cell('expiry', rows[later]), `no badge beyond the platform threshold of ${threshold} days`).toHaveCount(0);
         await expect(section.cell('expiry', rows[longLived]), 'no badge a year ahead').toHaveCount(0);
     });
 

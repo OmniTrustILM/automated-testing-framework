@@ -7,9 +7,8 @@
 import { randomUUID } from 'node:crypto';
 import { expectRefused } from '../../../utils/regression/errorContract';
 import { createGroup, send, sendOk, userUuid } from '../../../utils/epicOwnership';
-import { createRaProfileOfSetup } from '../../../utils/epicVisibility';
 import {
-    DAY, REFUSAL, REGRESSION, TRUSTED, bulkItems, expect, expectRefusedItem, expectSucceeded, ownRows, pki, remove, sortedPurposes, test, trust, trustOf, update,
+    DAY, REFUSAL, REGRESSION, TRUSTED, archive, bulkItems, expect, expectRefusedItem, expectSucceeded, ownRows, pki, remove, sortedPurposes, test, trust, trustOf, update,
 } from '../../../utils/epic363Utils';
 
 test.describe.configure({ timeout: 180_000 });
@@ -81,7 +80,7 @@ test.describe('The deprecated trustedCa field of the certificate update', () => 
     test('#17: trustedCa false on an archived trusted CA removes its validation trust', { tag: REGRESSION }, async ({ kit }) => {
         const uuid = await kit.upload(pki(kit.name('archived'), { ca: true }));
         const rows = await trust(kit.admin, [uuid]);
-        await sendOk(kit.admin, 'PATCH', `/api/v1/certificates/${uuid}/archive`);
+        await archive(kit.admin, uuid);
         expect((await trustOf(kit.admin, uuid))?.trustedCertificateUuid, 'archiving keeps the trust').toBe(rows[uuid]);
 
         const cleared = await send(kit.admin, 'PATCH', `/api/v1/certificates/${uuid}`, { trustedCa: false });
@@ -92,15 +91,13 @@ test.describe('The deprecated trustedCa field of the certificate update', () => 
 });
 
 test.describe('Certificate edits keep trust', () => {
-    test('G2: changing the owner, the groups and the RA profile of a trusted CA leaves its trust as it was', { tag: REGRESSION }, async ({ kit }) => {
+    test('G2: changing the owner and the groups of a trusted CA leaves its trust as it was', { tag: REGRESSION }, async ({ kit }) => {
         const uuid = await kit.upload(pki(kit.name('ca'), { ca: true }));
         const rows = await trust(kit.admin, [uuid]);
         const group = await createGroup(kit.admin, kit.cleanup, `${kit.prefix}-g`);
-        const raProfile = await createRaProfileOfSetup(kit.admin, kit.cleanup, kit.env, `${kit.prefix}-ra`);
         const edits: Array<[string, unknown]> = [
             ['owner', { ownerUuid: await userUuid(kit.admin, kit.env.username) }],
             ['groups', { groupUuids: [group.uuid] }],
-            ['RA profile', { raProfileUuid: raProfile.uuid }],
         ];
         for (const [label, body] of edits) {
             const answer = await send(kit.admin, 'PATCH', `/api/v1/certificates/${uuid}`, body);

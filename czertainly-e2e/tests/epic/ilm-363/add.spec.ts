@@ -14,7 +14,7 @@ import { requiredCustomAttributes } from '../../../utils/regression/customAttrib
 import { CVCA_DER } from '../../../utils/cvcFixtures';
 import { send, sendOk } from '../../../utils/epicOwnership';
 import {
-    DAY, MINUTE, REFUSAL, REGRESSION, add, addByFile, addByUuids, base64, bulkItems, expect, expectRefusedItem, expectSucceeded, inventoryByFingerprint,
+    DAY, MINUTE, REFUSAL, REGRESSION, add, archive, addByFile, addByUuids, base64, bulkItems, expect, expectRefusedItem, expectSucceeded, inventoryByFingerprint,
     pki, sortedPurposes, test, trust, trustOf,
 } from '../../../utils/epic363Utils';
 
@@ -75,7 +75,7 @@ test.describe('Add from the inventory', () => {
         const in65 = pki(kit.name('c65'), { ca: true, notAfter: new Date(now + 65 * MINUTE) });
         const archived = pki(kit.name('archived'), { ca: true });
         const uuids = { expired: await kit.upload(expired), in55: await kit.upload(in55), in65: await kit.upload(in65), archived: await kit.upload(archived) };
-        await sendOk(kit.admin, 'PATCH', `/api/v1/certificates/${uuids.archived}/archive`);
+        await archive(kit.admin, uuids.archived);
 
         const answer = await addByUuids(kit.admin, Object.values(uuids));
         expectRefusedItem(answer, uuids.expired, REFUSAL.expired, 'the expired CA');
@@ -133,7 +133,7 @@ test.describe('Add by file', () => {
 
         const archived = pki(kit.name('archivedfile'), { ca: true });
         const archivedUuid = await kit.upload(archived);
-        await sendOk(kit.admin, 'PATCH', `/api/v1/certificates/${archivedUuid}/archive`);
+        await archive(kit.admin, archivedUuid);
         expectRefusedItem(await addByFile(kit.admin, archived.pem), archived.fingerprint, REFUSAL.archived, 'the file of an archived inventory CA');
         const rows = await inventoryByFingerprint(kit.admin, archived.fingerprint);
         expect(rows.map((r) => r.uuid), 'the inventory still holds the one archived certificate').toEqual([archivedUuid]);
@@ -161,6 +161,8 @@ test.describe('Certificates that are not X.509', () => {
         });
         expect(uploaded.status, `the CVC upload: ${uploaded.text.slice(0, 300)}`).toBe(201);
         const uuid = String((uploaded.json as { uuid: string }).uuid);
+        // registered first, so it runs after the certificate step below: the key Core linked to the CVC goes too
+        await kit.willDelete(uuid);
         kit.cleanup.add('certificate', `CVC ${uuid}`, () => sendOk(kit.admin, 'DELETE', `/api/v1/certificates/${uuid}`));
         kit.trustWatch.certificate(uuid);
 
