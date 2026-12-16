@@ -144,7 +144,7 @@ function renderFacts(facts) {
 function readFacts(text) {
     const facts = {};
     let current;
-    for (const line of text.replace(/\n$/, '').split('\n')) {
+    for (const line of text.replace(/\r?\n$/, '').split(/\r?\n/)) {
         const start = /^export const (\w+): ReadonlySet<string> = new Set\(\[$/.exec(line);
         if (start) facts[(current = start[1])] = new Set();
         else if (current && line === ']);') current = undefined;
