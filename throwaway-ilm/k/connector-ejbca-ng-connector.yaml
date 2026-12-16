@@ -6,7 +6,7 @@ metadata:
 spec:
   image:
     repository: hub.omnitrustregistry.com/ilm/ejbca-ng-connector
-    tag: develop-latest
+    tag: 1.13.1
   service:
     port: 8080
   probes: # as on the shared environment: this connector serves the v1 health paths
