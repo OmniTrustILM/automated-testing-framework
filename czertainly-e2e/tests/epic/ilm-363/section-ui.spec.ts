@@ -63,7 +63,7 @@ test.describe('Add', () => {
         await section.open();
         await section.filterBySubject(labels, kit.prefix);
         const [rootRow] = await ownRows(kit.admin, kit.prefix, [property('TRUSTED_CERTIFICATE_FINGERPRINT', 'EQUALS', root.fingerprint)]);
-        await section.cell('subject', String(rootRow.uuid)).getByRole('link').click();
+        await section.cell('subject', String(rootRow.uuid)).click();
         await expect(page, 'the row opens the inventory certificate').toHaveURL(new RegExp(`#/certificates/detail/${uuids.root}`));
     });
 

@@ -5,7 +5,7 @@
  * the trusted-certificate resource is read for entries naming those certificates or their trust rows.
  */
 import { send, userUuid, type Json } from '../../../utils/epicOwnership';
-import { REGRESSION, expect, pki, remove, test, trust, trustAuditEntries, update } from '../../../utils/epic363Utils';
+import { REGRESSION, expect, expectSucceeded, pki, remove, test, trust, trustAuditEntries, update } from '../../../utils/epic363Utils';
 
 test.describe.configure({ timeout: 180_000 });
 
@@ -15,8 +15,8 @@ test.describe('Audit log', () => {
         const added = await kit.upload(pki(kit.name('added'), { ca: true }));
         const viaField = await kit.upload(pki(kit.name('field'), { ca: true }));
         const rows = await trust(kit.admin, [added]);
-        expect((await update(kit.admin, [rows[added]], ['validation'])).status, 'Update').toBe(200);
-        expect((await remove(kit.admin, [rows[added]])).status, 'Remove').toBe(200);
+        expectSucceeded(await update(kit.admin, [rows[added]], ['validation']), rows[added], 'Update');
+        expectSucceeded(await remove(kit.admin, [rows[added]]), rows[added], 'Remove');
         expect((await send(kit.admin, 'PATCH', `/api/v1/certificates/${viaField}`, { trustedCa: true })).status, 'the trustedCa field').toBe(204);
         const finished = Date.now();
 
