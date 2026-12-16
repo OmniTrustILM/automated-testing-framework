@@ -92,9 +92,10 @@ the guard (`utils/regression/guard/createGuard.ts`, rules in `utils/regression/g
    this run created, refuses a run-prefixed uuid without a ledger line and refuses a pre-existing role, all behind a
    spy that forwards reads only, so a guard regression cannot change a real object.
 8. **Route facts.** The guard's knowledge of Core's routes, words and uuid fields is generated from Core's published
-   OpenAPI documents (`npm run routes:generate`), and a scheduled workflow reports when the generated facts no longer
-   match them. The guard's judgements about Core's behaviour stay hand-written in `guard/routes.ts`, and a unit test
-   checks the routes of its route tables.
+   OpenAPI documents (`npm run routes:generate`). A scheduled workflow reports in Teams when the generated facts no
+   longer match them, and the QA team then regenerates the facts and re-judges any table entry the unit test flags.
+   The guard's judgements about Core's behaviour stay hand-written in `guard/routes.ts`, and a unit test checks the
+   routes of its route tables.
 
 ### Teardown
 

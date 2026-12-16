@@ -31,4 +31,16 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Compare with the published documents
+        id: compare
         run: npm run routes:check
+
+      - name: Report the failure in Teams
+        if: failure() && steps.compare.conclusion == 'failure'
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.QA_AUTOMATION_TEAMS_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          jq -n --arg text "The Core route drift check failed: $RUN_URL" \
+            '{type: "message", attachments: [{contentType: "application/vnd.microsoft.card.adaptive",
+              content: {type: "AdaptiveCard", version: "1.4", body: [{type: "TextBlock", text: $text, wrap: true}]}}]}' \
+          | curl --fail --silent --show-error -H 'Content-Type: application/json' -d @- "$TEAMS_WEBHOOK_URL"
