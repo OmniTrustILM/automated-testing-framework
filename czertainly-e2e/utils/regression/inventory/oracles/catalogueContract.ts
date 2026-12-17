@@ -8,9 +8,9 @@ import type { CatalogueField, CatalogueGroup } from '../searchApi';
 
 /**
  * The kinds of condition set a catalogue field can publish (string, number, date, time, list, collection, nativeArray, jsonArray, bitMask,
- * boolean, expectedBoolean, presence, freeText), from core's `SearchFieldTypeEnum` and `SearchHelper`.
+ * boolean, expectedBoolean, presence, freeText, equalsOnly), from core's `SearchFieldTypeEnum` and `SearchHelper`.
  */
-export type ConditionKind = 'string' | 'number' | 'date' | 'time' | 'list' | 'collection' | 'nativeArray' | 'jsonArray' | 'bitMask' | 'boolean' | 'expectedBoolean' | 'presence' | 'freeText';
+export type ConditionKind = 'string' | 'number' | 'date' | 'time' | 'list' | 'collection' | 'nativeArray' | 'jsonArray' | 'bitMask' | 'boolean' | 'expectedBoolean' | 'presence' | 'freeText' | 'equalsOnly';
 
 export const KIND_CONDITIONS: Readonly<Record<ConditionKind, readonly string[]>> = {
     string: CONDITION_SETS.string,
@@ -26,11 +26,19 @@ export const KIND_CONDITIONS: Readonly<Record<ConditionKind, readonly string[]>>
     expectedBoolean: CONDITION_KINDS.expectedBoolean,
     presence: CONDITION_KINDS.presence,
     freeText: ['CONTAINS'],
+    equalsOnly: ['EQUALS'],
 };
 
+/**
+ * The only fields that may publish EQUALS alone: the Crypto Assets observation filters. The API documents it (interfaces
+ * CryptographicAssetController: "The CBOM_ASSET_APPLICATION, CBOM_ASSET_PRODUCER_HOST, CBOM_ASSET_SERVICE and CBOM_ASSET_PORT filters
+ * accept EQUALS"; core SearchHelper.availableConditions, FilterField.isObservationSearch; core#3090).
+ */
+export const EQUALS_ONLY_FIELDS: ReadonlySet<string> = new Set(['CBOM_ASSET_APPLICATION', 'CBOM_ASSET_PRODUCER_HOST', 'CBOM_ASSET_SERVICE', 'CBOM_ASSET_PORT']);
+
 const KINDS_OF_TYPE: Readonly<Record<string, readonly ConditionKind[]>> = {
-    string: ['string', 'jsonArray', 'presence', 'freeText'],
-    number: ['number', 'presence'],
+    string: ['string', 'jsonArray', 'presence', 'freeText', 'equalsOnly'],
+    number: ['number', 'presence', 'equalsOnly'],
     date: ['date', 'time', 'presence'],
     datetime: ['date', 'presence'],
     list: ['list', 'collection', 'nativeArray', 'bitMask', 'presence'],
@@ -128,7 +136,9 @@ const FIELD_RULES: readonly FieldRule[] = [
         : `${c.at}: conditions [${f.conditions.join(', ')}] are none of the absolute sets of type ${f.type} ` +
           `(${(KINDS_OF_TYPE[f.type] ?? []).map((k) => `${k}: ${KIND_CONDITIONS[k].length}`).join(', ')})`),
     (f, c) => (c.kind === 'time' && (c.isProperty || String(f.attributeContentType).toLowerCase() !== 'time') ? `${c.at}: the 8-condition date set belongs to a TIME attribute only` : undefined),
-    (f, c) => (c.kind && ['collection', 'jsonArray', 'bitMask', 'expectedBoolean', 'freeText'].includes(c.kind) && !c.isProperty ? `${c.at}: kind ${c.kind} exists on property fields only` : undefined),
+    (f, c) => (c.kind && ['collection', 'jsonArray', 'bitMask', 'expectedBoolean', 'freeText', 'equalsOnly'].includes(c.kind) && !c.isProperty ? `${c.at}: kind ${c.kind} exists on property fields only` : undefined),
+    (f, c) => (c.kind === 'equalsOnly' && c.isProperty && !EQUALS_ONLY_FIELDS.has(c.id)
+        ? `${c.at}: EQUALS alone is documented for the Crypto Assets observation filters only (interfaces CryptographicAssetController)` : undefined),
     (f, c) => (c.kind === 'nativeArray' && f.multiValue !== true ? `${c.at}: a native-array field is multiValue` : undefined),
     (f, c) => (c.isProperty && typeof f.multiValue === 'boolean' && f.multiValue !== (f.type === 'list')
         ? `${c.at}: multiValue ${f.multiValue} for type ${f.type} (SearchHelper prepareSearch: only LIST types are multi-valued)` : undefined),

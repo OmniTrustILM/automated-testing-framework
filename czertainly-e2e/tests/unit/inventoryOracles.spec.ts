@@ -59,6 +59,9 @@ test('classifyConditions: the type decides which of the equal-looking sets a fie
     expect(k('boolean', 'expectedBoolean')).toBe('expectedBoolean');
     expect(k('list', 'bitMask')).toBe('bitMask');
     expect(k('string', 'freeText')).toBe('freeText');
+    expect(k('string', 'equalsOnly')).toBe('equalsOnly');
+    expect(k('number', 'equalsOnly')).toBe('equalsOnly');
+    expect(classifyConditions('list', ['EQUALS']), 'EQUALS alone is a string or number field only').toBeUndefined();
     for (const type of ['string', 'number', 'list', 'date', 'datetime', 'boolean']) expect(classifyConditions(type, ['EMPTY', 'NOT_EMPTY'])).toBe('presence');
     expect(classifyConditions('number', ['EQUALS', 'NOT_EQUALS', 'GREATER'])).toBeUndefined();
     expect(classifyConditions('string', [...KIND_CONDITIONS.string, 'IN_PAST'])).toBeUndefined();
@@ -66,7 +69,7 @@ test('classifyConditions: the type decides which of the equal-looking sets a fie
     expect(classifyConditions('list', KIND_CONDITIONS.date)).toBeUndefined();
     expect(classifyConditions('nope', ['EQUALS'])).toBeUndefined();
     expect(Object.fromEntries(Object.entries(KIND_CONDITIONS).map(([n, c]) => [n, c.length]))).toEqual({
-        string: 10, number: 8, date: 10, time: 8, list: 4, collection: 8, nativeArray: 6, jsonArray: 4, bitMask: 2, boolean: 4, expectedBoolean: 2, presence: 2, freeText: 1,
+        string: 10, number: 8, date: 10, time: 8, list: 4, collection: 8, nativeArray: 6, jsonArray: 4, bitMask: 2, boolean: 4, expectedBoolean: 2, presence: 2, freeText: 1, equalsOnly: 1,
     });
 });
 
@@ -123,7 +126,7 @@ test('catalogueProblems: CKI_LENGTH must be a number with the 8 number condition
     const sevenConditions = catalogueOf(KEYS, (f) => {
         if (f.fieldIdentifier === 'CKI_LENGTH') f.conditions = KIND_CONDITIONS.number.slice(0, 7);
     });
-    expect(problems(sevenConditions, KEYS).join('\n')).toMatch(/property:CKI_LENGTH: conditions \[.*\] are none of the absolute sets of type number \(number: 8, presence: 2\)/);
+    expect(problems(sevenConditions, KEYS).join('\n')).toMatch(/property:CKI_LENGTH: conditions \[.*\] are none of the absolute sets of type number \(number: 8, presence: 2, equalsOnly: 1\)/);
     const stringSetOnNumber = catalogueOf(KEYS, (f) => {
         if (f.fieldIdentifier === 'CKI_LENGTH') f.conditions = [...KIND_CONDITIONS.string];
     });
@@ -511,4 +514,12 @@ test('activityFilters and activityMatches: resource, operation, module, own obje
     expect(activityMatches([entry({ resource: { type: 'roles', objects: [] } })], q, t0)).toEqual([]);
     expect(activityMatches([entry({ resource: { type: 'groups', objects: [{ name: 'other', uuid: '22222222-2222-4222-8222-222222222222' }] } })], q, t0), 'another object').toEqual([]);
     expect(activityMatches([entry()], { resource: 'groups', operation: 'create' }, t0), 'no module / object constraint').toHaveLength(1);
+});
+
+test('EQUALS alone passes for the four documented Crypto Assets observation filters only', () => {
+    const field = (id: string, type: string) => ({ fieldIdentifier: id, fieldLabel: id, type, conditions: ['EQUALS'], multiValue: false, sortable: false, displayable: false });
+    const body = [{ filterFieldSource: 'property', searchFieldData: [field('CBOM_ASSET_APPLICATION', 'string'), field('CBOM_ASSET_PORT', 'number'), field('CKI_NAME', 'string')] }];
+    expect(catalogueProblems(body, { configurable: true }).problems).toEqual([
+        'property:CKI_NAME: EQUALS alone is documented for the Crypto Assets observation filters only (interfaces CryptographicAssetController)',
+    ]);
 });
