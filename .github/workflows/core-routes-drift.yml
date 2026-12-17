@@ -1,0 +1,46 @@
+# Compares the guard's generated route facts with Core's published OpenAPI documents.
+name: Core route drift
+
+on:
+  schedule:
+    - cron: '0 5 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Generated route facts match the published documents
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: czertainly-e2e
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: czertainly-e2e/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Compare with the published documents
+        id: compare
+        run: npm run routes:check
+
+      - name: Report the failure in Teams
+        if: failure() && steps.compare.conclusion == 'failure'
+        env:
+          TEAMS_WEBHOOK_URL: ${{ secrets.QA_AUTOMATION_TEAMS_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          jq -n --arg text "The Core route drift check failed: $RUN_URL" \
+            '{type: "message", attachments: [{contentType: "application/vnd.microsoft.card.adaptive",
+              content: {type: "AdaptiveCard", version: "1.4", body: [{type: "TextBlock", text: $text, wrap: true}]}}]}' \
+          | curl --fail --silent --show-error -H 'Content-Type: application/json' -d @- "$TEAMS_WEBHOOK_URL"
