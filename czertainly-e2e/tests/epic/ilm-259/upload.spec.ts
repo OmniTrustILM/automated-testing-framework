@@ -66,7 +66,7 @@ test.describe('Upload of X.509 certificates', () => {
         expect(run(['-q', '-s', join(dir, 'ca'), '-I', 'epic259', '-n', 'qa', join(dir, 'user.pub')]).status, 'signing').toBe(0);
         const file = readFileSync(join(dir, 'user-cert.pub'));
         const answer = await made.upload(file, 'openssh-user-certificate');
-        expectRefused(answer, { status: 400, text: REFUSAL.uploadInvalid });
+        expectRefused(answer, { status: 422, text: REFUSAL.uploadInvalid });
         expect(answer.text, 'the refusal names no created certificate').not.toMatch(/"uuid"/);
         const blob = Buffer.from(file.toString('utf8').split(/\s+/)[1] ?? '', 'base64');
         for (const stored of [file, blob]) {
