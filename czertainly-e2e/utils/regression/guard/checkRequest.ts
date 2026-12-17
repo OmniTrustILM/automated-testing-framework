@@ -172,7 +172,8 @@ async function checkOwnership(m: Mutation, { body, kind, findings, otherIdentity
     const { view, json } = body;
     // Malformed-uuid probes name nothing, so rule 6a and the path-target rule are skipped; the body rules still apply.
     const malformed = malformedUuidProbe(method, apiPath);
-    const named = malformed ? undefined : nameSegmentProblem(apiPath);
+    // A callback path is a POST_CALLBACK literal (its kind segment is fixed there); its one variable, the parent, is checked below.
+    const named = malformed || kind === 'callback' ? undefined : nameSegmentProblem(apiPath);
     if (named) refuse(named);
     const callbackParent = kind === 'callback' ? callbackParentOf(apiPath) : undefined;
     if (kind === 'callback') checkCallbackParent(m, callbackParent);

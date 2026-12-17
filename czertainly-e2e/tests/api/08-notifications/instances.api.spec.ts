@@ -5,7 +5,7 @@
 import { expect, test } from '../../../fixtures/regressionFixtures';
 import { createOwnInstance, getInstance, putOwnInstance } from '../../../utils/regression/events/notificationInstances';
 import { EMAIL_TEMPLATE, emailAttributes, reservedSender, reservedWebhookUrl, WEBHOOK_JSON_TEMPLATE, WEBHOOK_XML_TEMPLATE, webhookAttributes, WebhookContentType } from '../../../utils/regression/events/notificationAttributes';
-import { findNotificationConnector, getMappingAttributes, instanceDefinitions, NotificationConnector, NotificationKind } from '../../../utils/regression/events/notificationConnector';
+import { findNotificationConnector, getMappingAttributes, instanceDefinitions, NotificationConnector, NotificationKind, webhookDefinitions } from '../../../utils/regression/events/notificationConnector';
 import { testMeta, tags, type Needs } from '../../../utils/regression/tags';
 
 type Api = Parameters<typeof findNotificationConnector>[0];
@@ -45,7 +45,7 @@ test.describe('Notification instances: create, read back, edit', { tag: tags.api
         test(`a WEBHOOK instance of content type ${contentType} is created and read back`, rowMeta(row, `WEBHOOK ${contentType}`, ['webhook-provider']), async ({ api, own }) => {
             const connector = await connectorOf(api, 'WEBHOOK');
             const url = reservedWebhookUrl();
-            const instance = await createOwnInstance(api, own.spec, `wf19-hook-${row}`, { connector, attributes: webhookAttributes(await instanceDefinitions(api, connector), { url, contentType, ...(template ? { template } : {}) }) });
+            const instance = await createOwnInstance(api, own.spec, `wf19-hook-${row}`, { connector, attributes: webhookAttributes(await webhookDefinitions(api, connector, contentType), { url, contentType, ...(template ? { template } : {}) }) });
             const detail = (await getInstance(api, instance.uuid)).json;
             expect(detail).toMatchObject({ uuid: instance.uuid, name: instance.name, kind: 'WEBHOOK', connectorUuid: connector.uuid });
             expect(attrContent(detail, 'data_webhookUrl')?.data).toBe(url);

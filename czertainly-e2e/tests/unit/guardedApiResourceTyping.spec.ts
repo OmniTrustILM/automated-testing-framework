@@ -846,16 +846,22 @@ const EXPECTED_READS: Array<[string, string[]]> = [
     ['/v1/signingProfiles/{id}/signingRecords', [`/v1/signingProfiles/${FOREIGN}/signingRecords`]],
 ];
 
-// literal table: POST_CALLBACK — three routes, each a kind of its own (not a read: no raw context may send them, the
+// literal table: POST_CALLBACK — four routes, each a kind of its own (not a read: no raw context may send them, the
 // body is scanned)
-test('safety list: POST_CALLBACK is exactly the three form callbacks, each of kind callback and refused to a raw context', () => {
-    expect([...POST_CALLBACK]).toEqual(['/v1/raProfiles/{id}/callback', '/v1/keys/{id}/callback', '/v2/connectors/{id}/callback']);
-    for (const [path, parent] of [[`/v1/raProfiles/${FOREIGN}/callback`, 'authority'], [`/v1/keys/${FOREIGN}/callback`, 'tokenProfile'], [`/v2/connectors/${FOREIGN}/callback`, 'connector']] as const) {
+test('safety list: POST_CALLBACK is exactly the four form callbacks, each of kind callback and refused to a raw context', () => {
+    expect([...POST_CALLBACK]).toEqual(['/v1/raProfiles/{id}/callback', '/v1/keys/{id}/callback', '/v2/connectors/{id}/callback', '/v1/connectors/{id}/notificationProvider/WEBHOOK/callback']);
+    for (const [path, parent] of [
+        [`/v1/raProfiles/${FOREIGN}/callback`, 'authority'], [`/v1/keys/${FOREIGN}/callback`, 'tokenProfile'], [`/v2/connectors/${FOREIGN}/callback`, 'connector'],
+        [`/v1/connectors/${FOREIGN}/notificationProvider/WEBHOOK/callback`, 'connector'],
+    ] as const) {
         expect(postRouteKind(path), path).toBe('callback');
         expect(callbackParentOf(path), path).toEqual({ kind: parent, uuid: FOREIGN });
         expect(isRawPostRouteAllowed(path), `${path}: a raw context may not send it`).toBe(false);
     }
-    for (const other of [`/v1/tokens/${FOREIGN}/callback`, `/v1/connectors/${FOREIGN}/authorityProvider/ejbca/callback`, '/v1/raProfiles/not-a-uuid/callback']) {
+    for (const other of [
+        `/v1/tokens/${FOREIGN}/callback`, `/v1/connectors/${FOREIGN}/authorityProvider/ejbca/callback`, '/v1/raProfiles/not-a-uuid/callback',
+        `/v1/connectors/${FOREIGN}/notificationProvider/EMAIL/callback`, `/v1/connectors/${FOREIGN}/notificationProvider/webhook/callback`,
+    ]) {
         expect(postRouteKind(other), other).toBeUndefined();
         expect(callbackParentOf(other), other).toBeUndefined();
     }

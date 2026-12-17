@@ -9,7 +9,7 @@ import { BLIND_REVOKE_SKIP } from '../../../utils/regression/events/workflowFixt
 import { createOwnInstance } from '../../../utils/regression/events/notificationInstances';
 import { createOwnProfile } from '../../../utils/regression/events/notificationProfiles';
 import { emailAttributes, reservedSender, webhookAttributes } from '../../../utils/regression/events/notificationAttributes';
-import { findNotificationConnector, instanceDefinitions } from '../../../utils/regression/events/notificationConnector';
+import { findNotificationConnector, instanceDefinitions, webhookDefinitions } from '../../../utils/regression/events/notificationConnector';
 import { describeLocalOnly } from '../../../utils/regression/tier/localProof';
 import { assertHeldFor, readObjectHistory } from '../../../utils/regression/events/eventHistory';
 import { testMeta, tags } from '../../../utils/regression/tags';
@@ -37,10 +37,9 @@ test.describe('Template broken at send', { tag: tags.regression }, () => {
                 const rig = await buildRig(api, own.spec, 'wf29');
 
                 const mailDefs = await instanceDefinitions(api, email);
-                const hookDefs = await instanceDefinitions(api, webhook);
                 const mail = await createOwnInstance(api, own.spec, 'wf29-mail', { connector: email, attributes: emailAttributes(mailDefs, { sender: reservedSender(), subject: `${marker}-mail`, template: '<html><body><p>${notificationData.missing}</p></body></html>' }) });
-                const json = await createOwnInstance(api, own.spec, 'wf29-json', { connector: webhook, attributes: webhookAttributes(hookDefs, { url: receiver.url(`${marker}-json`), contentType: 'JSON', template: '{"missing": "${notificationData.missing}"}' }) });
-                const xml = await createOwnInstance(api, own.spec, 'wf29-xml', { connector: webhook, attributes: webhookAttributes(hookDefs, { url: receiver.url(`${marker}-xml`), contentType: 'XML', template: '<m>${notificationData.missing}</m>' }) });
+                const json = await createOwnInstance(api, own.spec, 'wf29-json', { connector: webhook, attributes: webhookAttributes(await webhookDefinitions(api, webhook, 'JSON'), { url: receiver.url(`${marker}-json`), contentType: 'JSON', template: '{"missing": "${notificationData.missing}"}' }) });
+                const xml = await createOwnInstance(api, own.spec, 'wf29-xml', { connector: webhook, attributes: webhookAttributes(await webhookDefinitions(api, webhook, 'XML'), { url: receiver.url(`${marker}-xml`), contentType: 'XML', template: '<m>${notificationData.missing}</m>' }) });
                 const profiles = [
                     await createOwnProfile(api, own.spec, 'wf29-p-mail', { recipientType: 'owner', instance: mail }),
                     await createOwnProfile(api, own.spec, 'wf29-p-json', { recipientType: 'default', instance: json }),
