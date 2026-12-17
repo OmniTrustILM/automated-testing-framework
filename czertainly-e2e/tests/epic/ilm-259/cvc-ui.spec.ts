@@ -43,7 +43,7 @@ test.describe('CVC certificate detail page', () => {
             ] as const) {
                 await expect(button, `${name} is not offered`).toHaveCount(0);
             }
-            await expect(detail.downloadButton, 'Download is offered and enabled').toBeDisabled();
+            await expect(detail.downloadButton, 'Download is offered and enabled').toBeEnabled();
             // Disabled by design for a certificate without an RA profile, as an uploaded CVC is: the scenario asks that it is offered.
             await expect(detail.checkComplianceButton, 'Check compliance is offered').toHaveCount(1);
         } finally {
