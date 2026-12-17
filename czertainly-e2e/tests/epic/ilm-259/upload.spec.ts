@@ -3,10 +3,11 @@
  */
 import { expect } from '../../../fixtures/regressionFixtures';
 import { expectRefused } from '../../../utils/regression/errorContract';
-import { getCertificate } from '../../../utils/regression/apiReads';
+import { fingerprintFilter, getCertificate, searchCertificates } from '../../../utils/regression/apiReads';
 import { certificate, csrPem, garbageBytes, pkcs12, REFUSAL } from '../../../utils/regression/inventory/importFixtures';
 import { ownCommonName } from '../../../utils/regression/ledger/runState';
 import { certificatesNamed, test } from '../../../utils/epic259Utils';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,7 +57,7 @@ test.describe('Upload of X.509 certificates', () => {
         });
     }
 
-    test('S20: an OpenSSH user certificate is refused as an unsupported format', { tag: ['@epic-259'] }, async ({ made }) => {
+    test('S20: an OpenSSH user certificate is refused as an unsupported format', { tag: ['@epic-259'] }, async ({ api, made }) => {
         const dir = mkdtempSync(join(tmpdir(), 'ssh259-'));
         const run = (args: string[]) => spawnSync('ssh-keygen', args, { encoding: 'utf8' });
         test.skip(run(['-?']).error !== undefined, 'ssh-keygen is not on the runner');
@@ -67,5 +68,10 @@ test.describe('Upload of X.509 certificates', () => {
         const answer = await made.upload(file, 'openssh-user-certificate');
         expectRefused(answer, { status: 422, text: REFUSAL.uploadInvalid });
         expect(answer.text, 'the refusal names no created certificate').not.toMatch(/"uuid"/);
+        const blob = Buffer.from(file.toString('utf8').split(/\s+/)[1] ?? '', 'base64');
+        for (const stored of [file, blob]) {
+            const fingerprint = createHash('sha256').update(stored).digest('hex');
+            expect(await searchCertificates(api, fingerprintFilter(fingerprint)), `no certificate is stored under the SHA-256 ${fingerprint}`).toEqual([]);
+        }
     });
 });

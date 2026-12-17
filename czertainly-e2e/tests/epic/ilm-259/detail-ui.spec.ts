@@ -22,7 +22,11 @@ test.describe('Certificate detail page', () => {
             await expect(button, `${name} is offered and enabled`).toBeEnabled();
         }
         await detail.openTab('Validation');
-        await expect(detail.validationStatusHeading, 'Validate is offered: the Validation Status widget is shown').toBeVisible();
+        await expect(detail.validationStatusHeading, 'the Validation Status widget is shown').toBeVisible();
+        await expect(detail.validationRefreshButton, 'Validate is offered: the widget refresh is enabled').toBeEnabled();
+        const validation = page.waitForResponse(response => /\/v1\/certificates\/[^/]+\/validate$/.test(response.url()));
+        await detail.validationRefreshButton.click();
+        expect((await validation).status(), 'refreshing runs the validation').toBe(200);
         await detail.openTab('Locations');
         // The page leaves the button out when the type lacks the operation; whether it is enabled depends on the account's grants on locations, not on the type.
         await expect(detail.addLocationButton, 'Push to location is offered').toBeVisible();

@@ -46,6 +46,7 @@ export class CertificateDetailPage {
     readonly downloadButton: Locator;
     readonly errorAlert: Locator;
     readonly validationStatusHeading: Locator;
+    readonly validationRefreshButton: Locator;
     readonly subjectAlternativeNamesWidget: Locator;
 
     // Locations tab: the widget with Push (plus) and Remove (trash), and the dialog of Push and Remove
@@ -82,6 +83,7 @@ export class CertificateDetailPage {
         this.downloadButton = page.getByRole('button', { name: 'Download' }).first();
         this.errorAlert = page.getByRole('alert');
         this.validationStatusHeading = this.main.getByRole('heading', { name: 'Validation Status' });
+        this.validationRefreshButton = widgetTitled(this.main, 'Validation Status').getByTestId('refresh-icon');
         this.subjectAlternativeNamesWidget = widgetTitled(this.main, 'Subject Alternative Names');
 
         this.registrationWidget = widgetTitled(this.main, 'Registration');
