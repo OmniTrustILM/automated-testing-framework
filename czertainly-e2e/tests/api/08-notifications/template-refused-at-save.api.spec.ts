@@ -59,17 +59,17 @@ test.describe('Notification templates are refused at save', { tag: tags.api }, (
         });
     }
 
-    // Parked, not a known bug yet: the `parked` annotation names the open question; when it is answered, the row becomes a plain
-    // 422 row or test.fail() with the bug.
-    test.fixme('an empty e-mail template is refused at save',
-        testMeta({ id: 'API-WFL-21', prio: 'P1', issue: 'ilm#434', needs: ['email-provider'], rule: [
+    test('an empty e-mail template is refused at save',
+        testMeta({ id: 'API-WFL-21', prio: 'P1', issue: 'ilm#434', bug: 'email-notification-provider#85', needs: ['email-provider'], rule: [
             'row d: 422 for a content template whose code is an empty string: the connector declares the template required (the form will not save it empty) and PR email-notification-provider#80 refuses a template that is absent or has no code',
-        ], parked: 'open question to the developers: the API accepts code "" with 201 (only null is refused), while the form requires the field; is that a bug?' }),
+        ] }),
         async ({ api, own }) => {
             const connector = await connectorOf(api, 'EMAIL');
             const name = ownName('wf21-d');
             const sent = await probeInstance(api, own.spec, await emailWith(api, connector, name, ''));
             const left = await recordNamed(api, 'instances', name, own.spec);
+            expect(sent.status, `never a server error: ${sent.text.slice(0, 300)}`).toBeLessThan(500);
+            test.fail(true, 'email-notification-provider#85: an e-mail instance with an empty content template is saved');
             expectRefusedAtSave(sent);
             expect(mentions(sent, /The content template is missing/), `the message names the cause: ${JSON.stringify(sent.json)}`).toBe(true);
             expect(left, 'a list by name shows no instance the refused request left').toEqual([]);
