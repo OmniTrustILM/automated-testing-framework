@@ -83,6 +83,15 @@ test.describe('Requests built from a token key', () => {
             const [issuedKey, renewedKey, rekeyedKey] = [await publicKeyOf(issuedUuid), await publicKeyOf(renewedUuid), await publicKeyOf(rekeyedUuid)];
             expect(renewedKey, 'the renewed certificate carries the public key of the first key').toBe(issuedKey);
             expect(rekeyedKey, 'the rekeyed certificate carries another public key than the first').not.toBe(issuedKey);
+
+            const spki = (pem: string): string => pem.replace(/-----[A-Z ]+-----|\s/g, '');
+            const storedPublicKey = async (keyUuid: string): Promise<string> => {
+                const key = (await sendOk(admin, 'GET', `/api/v1/keys/${keyUuid}`)).json as Json;
+                const publicItem = (key.items as Json[]).find((item) => String(item.type).toLowerCase().includes('public'));
+                return String(publicItem!.keyData).replace(/\s/g, '');
+            };
+            expect(spki(rekeyedKey), 'the rekeyed certificate carries the public key of the second key').toBe(await storedPublicKey(second.uuid));
+            expect(spki(issuedKey), 'the issued certificate carries the public key of the first key').toBe(await storedPublicKey(first.uuid));
         } finally {
             await deleteCertificates(admin, issued);
             await cleanup.run(admin);

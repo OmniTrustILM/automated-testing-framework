@@ -43,8 +43,8 @@ test.describe('CVC certificate detail page', () => {
             ] as const) {
                 await expect(button, `${name} is not offered`).toHaveCount(0);
             }
-            await expect(detail.downloadButton, 'Download is offered').toBeVisible();
-            await expect(detail.checkComplianceButton, 'Check compliance is offered').toHaveCount(1);
+            await expect(detail.downloadButton, 'Download is offered and enabled').toBeEnabled();
+            await expect(detail.checkComplianceButton, 'Check compliance is offered and enabled').toBeEnabled();
         } finally {
             await detail.header.closeMenu();
         }
