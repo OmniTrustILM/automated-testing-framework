@@ -24,10 +24,12 @@ test.describe('Set field effects', { tag: tags.regression }, () => {
         /** The expectation on the certificate detail. */
         check: (detail: Json, o: { g0: { uuid: string }; gx: { uuid: string }; user: { uuid: string }; raB?: { uuid: string }; attr: { attributeName: string } }) => void;
         needsRaB?: boolean;
+        /** A known bug that breaks the row's last step: the row is expected to fail until it is fixed. */
+        bug?: { ref: string; what: string };
     }
     const rows: Row[] = [
         { key: 'group', what: 'replaces the certificate\'s groups with the new one', withG0: true, item: (o) => setGroupsAction([o.gx.uuid]), check: (d, o) => expect(groupUuidsOf(d), 'Groups REPLACES the set: {Gx}, not {G0, Gx}').toEqual([o.gx.uuid]) },
-        { key: 'clear', what: 'with an empty Groups list removes every group', withG0: true, item: () => setGroupsAction([]), check: (d) => expect(groupUuidsOf(d), 'an empty list removes every group').toEqual([]) },
+        { key: 'clear', what: 'with an empty Groups list removes every group', withG0: true, item: () => setGroupsAction([]), check: (d) => expect(groupUuidsOf(d), 'an empty list removes every group').toEqual([]), bug: { ref: 'core#3093', what: 'an empty Groups list does nothing when an earlier trigger of the same event set the groups' } },
         { key: 'owner', what: 'sets the certificate\'s owner', withG0: false, item: (o) => setOwnerAction(o.user.uuid), check: (d, o) => expect(d.ownerUuid ?? d.owner?.uuid, 'the owner is the own user').toBe(o.user.uuid) },
         { key: 'ra', what: 'switches the certificate to the other RA profile', withG0: false, needsRaB: true, item: (o) => setRaProfileAction(o.raB!.uuid), check: (d, o) => expect(d.raProfile?.uuid, 'the RA profile was switched to B').toBe(o.raB!.uuid) },
         { key: 'custom', what: 'sets the certificate\'s custom attribute value', withG0: false, item: (o) => setCustomAttributeAction(o.attr.attributeName, 'STRING', 'v'), check: (d, o) => expect(customAttributeValue(d, o.attr.attributeName)).toBe('v') },
@@ -36,7 +38,7 @@ test.describe('Set field effects', { tag: tags.regression }, () => {
     for (const row of rows) {
         test(`a fired Set field action ${row.what}`,
             testMeta({
-                id: 'REG-WFL-09', row: row.what, prio: 'P2', issue: 'ilm#438', needs: 'ca',
+                id: 'REG-WFL-09', row: row.what, prio: 'P2', issue: 'ilm#438', needs: 'ca', bug: row.bug?.ref,
                 rule: ['Set field on a certificate: RA profile, Groups REPLACES the set, null / empty removes all, Owner; ilm#115 UC1; custom attribute content via the execution item', `table row ${row.key}`],
             }),
             async ({ api, own, needs }) => {
@@ -68,6 +70,7 @@ test.describe('Set field effects', { tag: tags.regression }, () => {
                     return cert;
                 });
 
+                if (row.bug) test.fail(true, `${row.bug.ref}: ${row.bug.what}`);
                 await test.step('The certificate shows exactly the value the trigger set', async () => {
                     // The effect is committed with the trigger transaction: read it (polled once the last trigger row exists).
                     await expect(async () => row.check(await getCertificateDetail(api, cert.uuid), objects), `the ${row.key} effect on the certificate`).toPass({ timeout: TRIGGER_EFFECT_WAIT_MS });
