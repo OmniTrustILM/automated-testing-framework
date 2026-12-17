@@ -161,17 +161,20 @@ test.describe('credential validation', { tag: tags.api }, () => {
             expect(probe.status, `a missing connectorUuid must not be a 5xx: ${probe.text.slice(0, 300)}`).toBeLessThan(500);
         });
 
-    test('an empty-string password is accepted today (201)',
-        testMeta({ id: 'API-GEN-18', row: 'empty-password', prio: 'P3', issue: ISSUE, pin: 'empty-password-accepted', rule: ['empty-string password through the API (201, observed, no written rule)', 'open question: is an empty-string password valid for a Basic credential through the API?', 'flips when the product owner decides'] }),
+    // Parked, not a known bug yet: the `parked` annotation names the open question; when it is answered, the row becomes a plain
+    // 422 row or test.fail() with the bug.
+    test.fixme('an empty-string password is refused with 422 and no credential is left behind',
+        testMeta({ id: 'API-GEN-18', row: 'empty-password', prio: 'P1', issue: ISSUE, rule: [
+            'the credential connector declares the Basic password required, and the form will not save it empty',
+            'a password without content is refused with 422 (row basic-password-not-set); ilm#428: a required attribute left empty answers 422',
+            '422 for password "", and no credential with the name afterwards',
+        ], parked: 'open question to the developers: the API accepts password "" with 201 (AttributeDefinitionUtils refuses only null content), while the form requires the field; is that a bug?' }),
         async ({ api, own }) => {
             const c = await credentialConnectorOrSkip(api);
-            const values: BasicValues = { username: ownName('cu'), password: '' };
             const name = ownName('cred-emptypw');
-            const probe = await probeCredential(api, own.spec, await basicBody(api, c, name, {}, values), 'empty password accepted');
-            const createdId = createdUuid(probe);
-            expect(probe.status, probe.text.slice(0, 300)).toBe(201);
-            expect(createdId, 'the 201 answer carries the uuid').toBeTruthy();
-            const row = await findRowByUuid(api, '/api/v1/credentials', createdId!);
-            expect([row?.name, row?.kind]).toEqual([name, 'Basic']);
+            const probe = await probeCredential(api, own.spec, await basicBody(api, c, name, {}, { username: ownName('cu'), password: '' }), 'empty password probe');
+            const rows = await adoptByName(api, '/api/v1/credentials', 'credentials', name, own.spec, 'credential left by an empty-password create');
+            expect(refused422(probe).join(' | '), 'the message names the password').toContain(labelOf(c.passwordDef));
+            expect(rows, 'a refused create leaves no credential with that name').toHaveLength(0);
         });
 });
