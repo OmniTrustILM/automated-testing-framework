@@ -44,10 +44,13 @@ export const POST_PROTOCOL: readonly string[] = ['/v[12]/protocols(/{seg})+'];
 
 
 /**
- * Attribute callbacks of the timestamping setup forms. Not plain reads: each writes an audit row; the body is judged like a create's
- * (core expands credentials named in it) and the path id must be a preflight-discovered target or an own token profile.
+ * Attribute callbacks of the timestamping setup forms and of the webhook notification form (its content-type template). Not plain
+ * reads: each writes an audit row; the body is judged like a create's (core expands credentials named in it) and the path id must be
+ * a preflight-discovered target or an own token profile. Every entry is a literal whose only variable is that id.
  */
-export const POST_CALLBACK: readonly string[] = ['/v1/raProfiles/{id}/callback', '/v1/keys/{id}/callback', '/v2/connectors/{id}/callback'];
+export const POST_CALLBACK: readonly string[] = [
+    '/v1/raProfiles/{id}/callback', '/v1/keys/{id}/callback', '/v2/connectors/{id}/callback', '/v1/connectors/{id}/notificationProvider/WEBHOOK/callback',
+];
 
 /** What the id in a callback's path must be. */
 export type CallbackParent = 'authority' | 'connector' | 'tokenProfile';
@@ -56,6 +59,7 @@ const CALLBACK_PARENTS: ReadonlyArray<[RegExp, CallbackParent]> = [
     [new RegExp(`^/v1/raProfiles/(${UUID})/callback$`), 'authority'],
     [new RegExp(`^/v1/keys/(${UUID})/callback$`), 'tokenProfile'],
     [new RegExp(`^/v2/connectors/(${UUID})/callback$`), 'connector'],
+    [new RegExp(`^/v1/connectors/(${UUID})/notificationProvider/WEBHOOK/callback$`), 'connector'],
 ];
 
 /** The parent a callback path names (kind and lower-cased uuid), or undefined for any other path. */
