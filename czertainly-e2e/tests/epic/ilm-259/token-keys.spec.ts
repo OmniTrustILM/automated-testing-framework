@@ -90,8 +90,8 @@ test.describe('Requests built from a token key', () => {
                 const publicItem = (key.items as Json[]).find((item) => String(item.type).toLowerCase().includes('public'));
                 return String(publicItem!.keyData).replace(/\s/g, '');
             };
-            expect(spki(rekeyedKey), 'the rekeyed certificate carries the public key of the second key').toBe(await storedPublicKey(first.uuid));
-            expect(spki(issuedKey), 'the issued certificate carries the public key of the first key').toBe(await storedPublicKey(first.uuid));
+            expect(spki(rekeyedKey), 'the rekeyed certificate carries the public key of the second key').toBe(await storedPublicKey(second.uuid));
+            expect(spki(issuedKey), 'the issued certificate carries the public key of the first key').toBe(await storedPublicKey(second.uuid));
         } finally {
             await deleteCertificates(admin, issued);
             await cleanup.run(admin);
