@@ -107,18 +107,24 @@ test.describe('Notification templates are refused at save', { tag: tags.api }, (
     });
 
     // Save only parses: these templates parse, so they are accepted and refused at send (PR email-notification-provider#80, PR webhook-notification-provider#48).
-    const accepted: Array<[string, string, string, string, string]> = [
-        ['c (e-mail) and h (webhook)', 'c', 'the ?new built-in', '<html><body><p>${"java.lang.String"?new()}</p></body></html>', '{"event": "${"java.lang.String"?new()}"}'],
-        ['i', 'i', 'a missing variable', '<html><body><p>${notificationData.missing}</p></body></html>', '{"missing": "${notificationData.missing}"}'],
-    ];
-    for (const [row, suffix, what, mailTemplate, hookTemplate] of accepted) {
-        test(`a template that parses but uses ${what} is ACCEPTED at save (it fails at send)`, rowMeta(row, `201 for ${what}, e-mail and webhook JSON`, ['email-provider', 'webhook-provider']), async ({ api, own }) => {
-            const email = await connectorOf(api, 'EMAIL');
-            const webhook = await connectorOf(api, 'WEBHOOK');
-            const mailInstance = await createOwnInstance(api, own.spec, `wf21-${suffix}-mail`, { connector: email, attributes: emailAttributes(await instanceDefinitions(api, email), { sender: reservedSender(), subject: 'QA API-WFL-21', template: mailTemplate }) });
-            const hookInstance = await createOwnInstance(api, own.spec, `wf21-${suffix}-hook`, { connector: webhook, attributes: webhookAttributes(await webhookDefinitions(api, webhook, 'JSON'), { url: reservedWebhookUrl(), contentType: 'JSON', template: hookTemplate }) });
-            for (const i of [mailInstance, hookInstance]) expect((await getInstance(api, i.uuid)).status, 'the instance exists').toBe(200);
-            // Nothing here sends a notification: the failure at send is covered by the UI regression (local-stack notification rows).
-        });
-    }
+    test('an e-mail template using the ?new built-in is ACCEPTED at save (it fails at send)', rowMeta('c', '201 for the ?new built-in (e-mail)', ['email-provider']), async ({ api, own }) => {
+        const email = await connectorOf(api, 'EMAIL');
+        const instance = await createOwnInstance(api, own.spec, 'wf21-c', { connector: email, attributes: emailAttributes(await instanceDefinitions(api, email), { sender: reservedSender(), subject: 'QA API-WFL-21', template: '<html><body><p>${"java.lang.String"?new()}</p></body></html>' }) });
+        expect((await getInstance(api, instance.uuid)).status, 'the instance exists').toBe(200);
+    });
+
+    test('a webhook JSON template using the ?new built-in is ACCEPTED at save (it fails at send)', rowMeta('h', '201 for the ?new built-in (webhook JSON)', ['webhook-provider']), async ({ api, own }) => {
+        const webhook = await connectorOf(api, 'WEBHOOK');
+        const instance = await createOwnInstance(api, own.spec, 'wf21-h', { connector: webhook, attributes: webhookAttributes(await webhookDefinitions(api, webhook, 'JSON'), { url: reservedWebhookUrl(), contentType: 'JSON', template: '{"event": "${"java.lang.String"?new()}"}' }) });
+        expect((await getInstance(api, instance.uuid)).status, 'the instance exists').toBe(200);
+    });
+
+    test('a template that parses but names a missing variable is ACCEPTED (it fails at send)', rowMeta('i', '201 for ${notificationData.missing}', ['email-provider', 'webhook-provider']), async ({ api, own }) => {
+        const email = await connectorOf(api, 'EMAIL');
+        const webhook = await connectorOf(api, 'WEBHOOK');
+        const mailInstance = await createOwnInstance(api, own.spec, 'wf21-i-mail', { connector: email, attributes: emailAttributes(await instanceDefinitions(api, email), { sender: reservedSender(), subject: 'QA API-WFL-21', template: '<html><body><p>${notificationData.missing}</p></body></html>' }) });
+        const hookInstance = await createOwnInstance(api, own.spec, 'wf21-i-hook', { connector: webhook, attributes: webhookAttributes(await webhookDefinitions(api, webhook, 'JSON'), { url: reservedWebhookUrl(), contentType: 'JSON', template: '{"missing": "${notificationData.missing}"}' }) });
+        for (const i of [mailInstance, hookInstance]) expect((await getInstance(api, i.uuid)).status, 'the instance exists').toBe(200);
+        // Nothing here sends a notification: the failure at send is covered by the UI regression (local-stack notification rows).
+    });
 });
