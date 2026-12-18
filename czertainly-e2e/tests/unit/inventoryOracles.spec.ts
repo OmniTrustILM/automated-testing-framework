@@ -523,3 +523,11 @@ test('EQUALS alone passes for the four documented Crypto Assets observation filt
         'property:CKI_NAME: EQUALS alone is documented for the Crypto Assets observation filters only (interfaces CryptographicAssetController)',
     ]);
 });
+
+test('EQUALS alone on a custom attribute is refused as a property-only kind', () => {
+    const attribute = { fieldIdentifier: 'department|STRING', fieldLabel: 'Department', type: 'string', conditions: ['EQUALS'], attributeContentType: 'string', multiValue: false, sortable: false, displayable: false };
+    const body = [{ filterFieldSource: 'property', searchFieldData: [] }, { filterFieldSource: 'custom', searchFieldData: [attribute] }];
+    expect(catalogueProblems(body, { configurable: true }).problems).toEqual([
+        'custom:department|STRING: kind equalsOnly exists on property fields only',
+    ]);
+});
