@@ -32,7 +32,9 @@ export const KIND_CONDITIONS: Readonly<Record<ConditionKind, readonly string[]>>
 /**
  * The only fields that may publish EQUALS alone: the Crypto Assets observation filters. The API documents it (interfaces
  * CryptographicAssetController: "The CBOM_ASSET_APPLICATION, CBOM_ASSET_PRODUCER_HOST, CBOM_ASSET_SERVICE and CBOM_ASSET_PORT filters
- * accept EQUALS"; core SearchHelper.availableConditions, FilterField.isObservationSearch; core#3090).
+ * accept EQUALS"; core SearchHelper.availableConditions, FilterField.isObservationSearch; core#3090). Application, producer host
+ * and service come as a multi-value list of suggestions when the readable CBOMs hold 1 to 100 values, else as text (core#3090:
+ * "Matches, suggestions, and previews"; core CryptoAssetObservationSearch.suggestionField); port is always a number.
  */
 export const EQUALS_ONLY_FIELDS: ReadonlySet<string> = new Set(['CBOM_ASSET_APPLICATION', 'CBOM_ASSET_PRODUCER_HOST', 'CBOM_ASSET_SERVICE', 'CBOM_ASSET_PORT']);
 
@@ -41,7 +43,7 @@ const KINDS_OF_TYPE: Readonly<Record<string, readonly ConditionKind[]>> = {
     number: ['number', 'presence', 'equalsOnly'],
     date: ['date', 'time', 'presence'],
     datetime: ['date', 'presence'],
-    list: ['list', 'collection', 'nativeArray', 'bitMask', 'presence'],
+    list: ['list', 'collection', 'nativeArray', 'bitMask', 'presence', 'equalsOnly'],
     boolean: ['boolean', 'expectedBoolean', 'presence'],
 };
 

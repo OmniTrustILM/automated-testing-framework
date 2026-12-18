@@ -61,7 +61,8 @@ test('classifyConditions: the type decides which of the equal-looking sets a fie
     expect(k('string', 'freeText')).toBe('freeText');
     expect(k('string', 'equalsOnly')).toBe('equalsOnly');
     expect(k('number', 'equalsOnly')).toBe('equalsOnly');
-    expect(classifyConditions('list', ['EQUALS']), 'EQUALS alone is a string or number field only').toBeUndefined();
+    expect(k('list', 'equalsOnly')).toBe('equalsOnly');
+    expect(classifyConditions('boolean', ['EQUALS']), 'EQUALS alone is a string, number or list field only').toBeUndefined();
     for (const type of ['string', 'number', 'list', 'date', 'datetime', 'boolean']) expect(classifyConditions(type, ['EMPTY', 'NOT_EMPTY'])).toBe('presence');
     expect(classifyConditions('number', ['EQUALS', 'NOT_EQUALS', 'GREATER'])).toBeUndefined();
     expect(classifyConditions('string', [...KIND_CONDITIONS.string, 'IN_PAST'])).toBeUndefined();
@@ -518,8 +519,13 @@ test('activityFilters and activityMatches: resource, operation, module, own obje
 
 test('EQUALS alone passes for the four documented Crypto Assets observation filters only', () => {
     const field = (id: string, type: string) => ({ fieldIdentifier: id, fieldLabel: id, type, conditions: ['EQUALS'], multiValue: false, sortable: false, displayable: false });
+    const suggestions = (id: string) => ({ ...field(id, 'list'), multiValue: true, value: ['a', 'b'] });
     const body = [{ filterFieldSource: 'property', searchFieldData: [field('CBOM_ASSET_APPLICATION', 'string'), field('CBOM_ASSET_PORT', 'number'), field('CKI_NAME', 'string')] }];
     expect(catalogueProblems(body, { configurable: true }).problems).toEqual([
+        'property:CKI_NAME: EQUALS alone is documented for the Crypto Assets observation filters only (interfaces CryptographicAssetController)',
+    ]);
+    const withSuggestions = [{ filterFieldSource: 'property', searchFieldData: [suggestions('CBOM_ASSET_APPLICATION'), suggestions('CBOM_ASSET_PRODUCER_HOST'), suggestions('CBOM_ASSET_SERVICE'), field('CBOM_ASSET_PORT', 'number'), suggestions('CKI_NAME')] }];
+    expect(catalogueProblems(withSuggestions, { configurable: true }).problems, 'application, producer host and service may come as a list of suggestions').toEqual([
         'property:CKI_NAME: EQUALS alone is documented for the Crypto Assets observation filters only (interfaces CryptographicAssetController)',
     ]);
 });
