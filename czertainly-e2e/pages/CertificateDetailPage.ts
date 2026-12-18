@@ -39,6 +39,8 @@ export class CertificateDetailPage {
     readonly unarchiveButton: Locator;
     readonly checkComplianceButton: Locator;
     readonly updateOwnerButton: Locator;
+    readonly updateGroupButton: Locator;
+    readonly updateRaProfileButton: Locator;
     readonly stateBadge: Locator;
 
     // Locations tab: the widget with Push (plus) and Remove (trash), and the dialog of Push and Remove
@@ -69,6 +71,8 @@ export class CertificateDetailPage {
         this.unarchiveButton = this.header.action('unarchive', this.certificateProperties.getByTestId('unarchive-button'));
         this.checkComplianceButton = this.certificateProperties.getByTestId('gavel-button');
         this.updateOwnerButton = this.main.getByRole('button', { name: 'Update Owner' });
+        this.updateGroupButton = this.main.getByRole('button', { name: 'Update Group' });
+        this.updateRaProfileButton = this.main.getByRole('button', { name: 'Update RA Profile' });
         this.stateBadge = this.main.locator('tr[data-id="certState"] [data-testid="certificate-status"]');
 
         this.registrationWidget = widgetTitled(this.main, 'Registration');

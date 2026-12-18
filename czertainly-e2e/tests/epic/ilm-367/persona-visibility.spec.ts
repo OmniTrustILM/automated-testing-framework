@@ -5,7 +5,7 @@
 
 import { expect as baseExpect, APIRequestContext, Locator, Page } from '@playwright/test';
 import { test, env, grant, admin, persona, cleanup } from '../../../fixtures/personaFixtures';
-import { chooseOption } from '../../../pages/ui/select';
+import { chooseOption, chooseOptions } from '../../../pages/ui/select';
 import { addInventoryTextFilter, rowCheckbox, untilListAnswers } from '../../../pages/ui/list';
 import { uniqueName } from '../../../utils/names';
 import { Json, createCustomAttribute, createGroup, createTeamUser, issueThroughRaProfile, send, sendOk, waitUntil } from '../../../utils/epicOwnership';
@@ -830,6 +830,40 @@ test.describe('enabled controls end in no refusal', () => {
         expect(used.filter((u) => u.startsWith('P-update')), 'P-update uses at least one enabled control').not.toEqual([]);
         expect(used.filter((u) => u.startsWith('P-ro')), 'P-ro has no enabled changing control').toEqual([]);
         expect(refusals, 'no write request of an offered action was refused with 403 (background reads are not refusals)').toEqual([]);
+    });
+
+    test('S14: the owner of a certificate can complete Update Owner, Update Group and Update RA Profile', { tag: EPIC_ONLY }, async ({ page }) => {
+        test.setTimeout(300_000);
+        const state = readSmokeState();
+        if (!state) throw new Error('The authority of the global setup is missing (.smoke-state.json)');
+        const certificateUuid = await issueThroughRaProfile(admin, admin, cleanup, { authorityUuid: state.authorityUuid, raProfileUuid: state.raProfileUuid }, `${run}-s14c.example.com`);
+        await sendOk(admin, 'PATCH', `/api/v1/certificates/${certificateUuid}`, { ownerUuid: persona.userUuid, groupUuids: [] });
+        await persona.becomeRoleless();
+        await signInAsPersona(page);
+        const certificatePage = new CertificateDetailPage(page);
+        await certificatePage.goToDetail(certificateUuid);
+        await expect(certificatePage.certificateProperties, 'the certificate page is shown to its owner').toBeVisible();
+
+        const dialog = page.getByRole('dialog');
+        const trigger = dialog.locator('button[aria-haspopup="listbox"]').first();
+        const submit = dialog.getByRole('button', { name: /^(update|submit)$/i }).first();
+        // bug draft: Update Owner, Update Group and Update RA Profile are offered to the owner of a certificate, but their lists stay empty
+        test.fail(true, 'The owner is offered Update Owner, Update Group and Update RA Profile, and their lists are empty');
+        for (const [name, button, multi] of [
+            ['Update Owner', certificatePage.updateOwnerButton, false],
+            ['Update Group', certificatePage.updateGroupButton, true],
+            ['Update RA Profile', certificatePage.updateRaProfileButton, false],
+        ] as const) {
+            await expect(button, `${name} is enabled for the owner`).toBeEnabled();
+            await button.click();
+            await expect(dialog, `${name} opens its dialog`).toBeVisible();
+            if (multi) await chooseOptions(page, trigger, [/./]);
+            else await chooseOption(page, trigger, /./);
+            await expect(submit, `${name}: the dialog can be submitted`).toBeEnabled();
+            await submit.click();
+            await expect(dialog, `${name}: the dialog closes after the submit`).toBeHidden({ timeout: 15_000 });
+            await expect(accessDenied(page), `${name} ends in no Access denied`).toHaveCount(0);
+        }
     });
 });
 
