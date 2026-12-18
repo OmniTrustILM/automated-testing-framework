@@ -52,7 +52,7 @@ const DOCUMENT_BUGS: ReadonlyArray<{
     canShow: (body: unknown) => boolean;
     /**
      * The bug's violations make an item match no branch of its oneOf, so every branch reports errors. `neutralize` undoes one
-     * violation of the bug in a copy of the answer (delete a null, fill a missing label, drop a masked item); the copy is then
+     * violation of the bug in a copy of the answer (delete a null, fill a missing label or a masked value); the copy is then
      * validated again, and only the last result counts.
      */
     neutralize?: (copy: unknown, x: Violation) => void;
@@ -86,10 +86,15 @@ const DOCUMENT_BUGS: ReadonlyArray<{
     {
         bug: 'interfaces#1244',
         reason: 'a masked secret attribute is returned as an empty content item {}',
+        // The mask leaves the item without data ({}); an item with null data already conforms to the document.
         is: (x, body) => /\/content\/\d+$/.test(x.instancePath) && x.message.startsWith("must have required property 'data'") && isMaskedSecretItem(body, x.instancePath),
         // Any secret attribute can show it, so a fix of the document ends in an unexpected pass.
         canShow: (body) => hasSecretAttribute(body),
-        neutralize: (copy, x) => markRemoved(copy, x.instancePath),
+        // A stand-in for the masked value; the item's other members (reference) stay as the answer sent them.
+        neutralize: (copy, x) => {
+            const item = valueAt(copy, x.instancePath);
+            if (item && typeof item === 'object' && !Array.isArray(item)) (item as JsonObject).data = { secret: '', protectionLevel: 'encrypted' };
+        },
     },
     // ConnectorAuthServiceImpl builds the auth attribute definitions without a label, so a connector's authAttributes lack it.
     {
@@ -108,11 +113,11 @@ const DOCUMENT_BUGS: ReadonlyArray<{
 /** The bugs a row carries, one or several. */
 const bugList = (bug: string | readonly string[]): readonly string[] => (typeof bug === 'string' ? [bug] : bug);
 
-/** True when the content item at `pointer` (`…/content/<n>`) has no data and belongs to an attribute of content type secret. */
+/** True when the content item at `pointer` (`…/content/<n>`) belongs to a secret attribute and carries no data (contentWithData). */
 function isMaskedSecretItem(body: unknown, pointer: string): boolean {
     const item = valueAt(body, pointer);
-    const attribute = valueAt(body, pointer.replace(/\/content\/\d+$/, ''));
-    return !!item && typeof item === 'object' && !('data' in item) && !!attribute && typeof attribute === 'object' && String((attribute as JsonObject).contentType).toLowerCase() === 'secret';
+    const attribute = valueAt(body, pointer.replace(/\/content\/\d+$/, '')) as JsonObject | undefined;
+    return !!item && typeof item === 'object' && !!attribute && typeof attribute === 'object' && String(attribute.contentType).toLowerCase() === 'secret' && !contentWithData(attribute).includes(item as JsonObject);
 }
 
 /** True when the answer holds an attribute of content type secret with content items. */
@@ -131,19 +136,6 @@ function hasAuthAttributes(node: unknown): boolean {
     return Object.values(node).some(hasAuthAttributes);
 }
 
-/** Marks an array item for removal; `pruneRemoved` drops the marked items after a pass, so the other paths stay valid meanwhile. */
-const REMOVED = Symbol('removed');
-function markRemoved(root: unknown, pointer: string): void {
-    const { parent, last } = parentOf(root, pointer);
-    if (last !== undefined && Array.isArray(parent) && /^\d+$/.test(last)) parent[Number(last)] = REMOVED;
-}
-function pruneRemoved(node: unknown): void {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-        for (let i = node.length - 1; i >= 0; i--) if (node[i] === REMOVED) node.splice(i, 1);
-    }
-    Object.values(node).forEach(pruneRemoved);
-}
 
 /** An attribute content item of version v3: an object that carries `contentType`. */
 function isV3ContentItem(item: unknown): item is JsonObject {
@@ -181,15 +173,20 @@ function deleteAt(root: unknown, pointer: string): void {
 function knownBug(row: string, bug: string | readonly string[], known: readonly string[], bodies: readonly unknown[]): string {
     const bugs = bugList(bug).map((id) => DOCUMENT_BUGS.find((x) => x.bug === id) ?? (() => { throw new Error(`${row}: ${id} is not in DOCUMENT_BUGS`); })());
     test.skip(!known.length && !bodies.some((body) => bugs.some((b) => b.canShow(body))), `${row}: the tier holds no object that can show ${bugList(bug).join(' or ')}`);
+    // With several bugs, one that could show but no longer does is stale while the others keep the row failing: fail it plainly.
+    if (known.length) {
+        const stale = bugs.filter((b) => !known.some((k) => k.startsWith(`${b.bug} `)) && bodies.some((body) => b.canShow(body)));
+        expect(stale.map((b) => b.bug), `${row}: no answer shows these bugs any more although it could; remove them from the row`).toEqual([]);
+    }
     return `${bugs.map((b) => `${b.bug}: ${b.reason}`).join('; ')}; remove the row's bug once it is fixed`;
 }
 
 /**
  * Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming).
  * Only a row that carries bugs passes `rowBug`: the violations of those bugs, in an answer that can show them, are left out
- * of the text and pushed to `rowBug.known` as `<bug> <label> <path>`. A bug with `neutralize` is undone in a copy of the
- * answer and the copy is validated again, until no new violation of the row's bugs appears (one bug can hide another
- * behind a oneOf). Every other violation, a different filed bug's included, fails the row. Extra members and date-times
+ * of the text and pushed to `rowBug.known` as `<bug> <label> <path>`. A bug with `neutralize` is undone in place in a copy
+ * of the answer (paths stay those of the answer) and the copy is validated again, until no new violation of the row's bugs
+ * appears (one bug can hide another behind a oneOf). Every other violation, a different filed bug's included, fails the row. Extra members and date-times
  * are read from the answer itself.
  */
 function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, rowBug?: { bug: string | readonly string[]; known: string[] }): string {
@@ -208,7 +205,6 @@ function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: 
         if (!undo.length) break;
         if (body === p.json) body = structuredClone(p.json);
         undo.forEach(({ b, x }) => b.neutralize!(body, x));
-        pruneRemoved(body);
         all = v.validate(use, body);
     }
     const violations = all.filter((x) => !ownOf(x));
