@@ -48,8 +48,11 @@ const DOCUMENT_BUGS: ReadonlyArray<{
     reason: string;
     is: (x: Violation) => boolean;
     canShow: (body: unknown) => boolean;
-    /** Removes the bug's shape from a copy before validation and returns its paths: for a bug a oneOf would report in every branch. */
-    repair?: (body: unknown) => string[];
+    /**
+     * The bug's violations make an item match no branch of its oneOf, so every branch reports errors: the answer is validated
+     * again with the paths of the bug's own violations deleted, and only that second result counts.
+     */
+    revalidateWithout?: true;
 }> = [
     // connectorInterface is published as `type: "null"` beside its $ref: an object fails "must be null", a null fails "must be object".
     {
@@ -66,27 +69,22 @@ const DOCUMENT_BUGS: ReadonlyArray<{
         canShow: (body) => !!body && typeof body === 'object' && !(body as JsonObject).tokenInstanceUuid,
     },
     // v3 attribute content is written with "reference": null (@JsonInclude(ALWAYS)); the document types reference as a string.
-    // The content item then matches no branch of its oneOf, so the item is validated without the null reference.
+    // The content item then matches no branch of its oneOf, so the answer is validated again without those null references.
     {
         bug: 'interfaces#1243',
         reason: 'v3 attribute content is returned with "reference": null',
         is: (x) => /\/content\/\d+\/reference$/.test(x.instancePath) && x.message.startsWith('must be string') && x.value === null,
         canShow: (body) => /"reference":null/.test(JSON.stringify(body ?? null)),
-        repair: (body) => dropNullContentReferences(body, ''),
+        revalidateWithout: true,
     },
 ];
 
-/** Deletes `reference: null` from every attribute content item (`…/content/<n>`) in place; returns the paths it deleted. */
-function dropNullContentReferences(node: unknown, path: string): string[] {
-    if (!node || typeof node !== 'object') return [];
-    const dropped: string[] = [];
-    const item = node as JsonObject;
-    if (/\/content\/\d+$/.test(path) && Object.hasOwn(item, 'reference') && item.reference === null) {
-        delete item.reference;
-        dropped.push(`${path}/reference`);
-    }
-    for (const [key, child] of Object.entries(node)) dropped.push(...dropNullContentReferences(child, `${path}/${key}`));
-    return dropped;
+/** Deletes the object member a JSON pointer (`/a/0/b`, as Ajv's instancePath) names, in place. */
+function deleteAt(root: unknown, pointer: string): void {
+    const keys = pointer.split('/').slice(1).map((k) => k.replaceAll('~1', '/').replaceAll('~0', '~'));
+    const last = keys.pop();
+    const parent = keys.reduce<unknown>((node, k) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[k] : undefined), root);
+    if (last !== undefined && parent && typeof parent === 'object' && !Array.isArray(parent)) delete (parent as Record<string, unknown>)[last];
 }
 
 /** The known bug of a row: skips the row when no answer holds an object that can show it; returns the `test.fail()` reason. */
@@ -100,29 +98,31 @@ function knownBug(row: string, bug: string, known: readonly string[], bodies: re
 /**
  * Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming).
  * Only a row that carries a bug passes `rowBug`: the violations of that one bug, in an answer that can show it, are left out
- * of the text and pushed to `rowBug.known` as `<bug> <label> <path>`. A bug with `repair` is removed from a copy of the
- * answer first, and the copy is validated. Every other violation, a different filed bug's included, fails the row.
+ * of the text and pushed to `rowBug.known` as `<bug> <label> <path>`. For a bug with `revalidateWithout`, the paths of its
+ * violations are deleted from a copy of the answer and the copy is validated again. Every other violation, a different
+ * filed bug's included, fails the row. Extra members and date-times are read from the answer itself.
  */
 function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, rowBug?: { bug: string; known: string[] }): string {
     if (p.status !== 200) return `${label}: answered ${p.status} ${p.text.slice(0, 160)}`;
-    const fix = rowBug && DOCUMENT_BUGS.find((b) => b.bug === rowBug.bug && b.repair && b.canShow(p.json));
-    const body: unknown = fix ? structuredClone(p.json) : p.json;
-    for (const path of fix?.repair?.(body) ?? []) {
-        rowBug!.known.push(`${fix!.bug} ${label} ${path}`);
-        testInfo.annotations.push({ type: 'known-bug', description: `${fix!.bug}: ${label} ${path} is null` });
+    // The answer itself must be one that can show the bug: a key with a token that lacks attributes is a new failure.
+    const own = rowBug && DOCUMENT_BUGS.find((b) => b.bug === rowBug.bug && b.canShow(p.json));
+    const isOwn = (x: Violation): boolean => !!own && own.is(x);
+    const all = v.validate(use, p.json);
+    const mine = all.filter(isOwn);
+    let violations = all.filter((x) => !isOwn(x));
+    if (own?.revalidateWithout && mine.length) {
+        const copy = structuredClone(p.json);
+        for (const path of new Set(mine.map((x) => x.instancePath))) deleteAt(copy, path);
+        violations = v.validate(use, copy).filter((x) => !isOwn(x));
     }
-    const all = v.validate(use, body);
-    const violations = all.filter((x) => {
-        // The answer itself must be one that can show the bug: a key with a token that lacks attributes is a new failure.
-        const bug = rowBug && DOCUMENT_BUGS.find((b) => b.bug === rowBug.bug && b.is(x) && b.canShow(p.json));
-        if (!bug) return true;
-        rowBug.known.push(`${bug.bug} ${label} ${x.instancePath}`);
-        testInfo.annotations.push({ type: 'known-bug', description: `${bug.bug}: ${label} ${x.instancePath} ${x.message}` });
-        return false;
-    });
-    const extra = v.extraMembers(use, body);
+    // A oneOf reports the same violation once per branch: each path and message is recorded once.
+    for (const x of new Map(mine.map((m) => [`${m.instancePath} ${m.message}`, m])).values()) {
+        rowBug!.known.push(`${own!.bug} ${label} ${x.instancePath}`);
+        testInfo.annotations.push({ type: 'known-bug', description: `${own!.bug}: ${label} ${x.instancePath} ${x.message}` });
+    }
+    const extra = v.extraMembers(use, p.json);
     if (extra.length) testInfo.annotations.push({ type: 'extra-members', description: `${label}: ${extra.slice(0, 8).join(', ')}${extra.length > 8 ? ` … ${extra.length - 8} more` : ''}` });
-    const zones = dateTimeZoneProblems(body);
+    const zones = dateTimeZoneProblems(p.json);
     return [describeViolations(label, violations), ...zones.map((z) => `${label}: a date-time without a zone designator at ${z}`)].filter(Boolean).join('\n');
 }
 
@@ -199,18 +199,22 @@ test.describe('OpenAPI schema of the certificate detail', { tag: tags.api }, () 
 
                 await test.step('The history and the download conform', async () => {
                     const history = await send(api, 'GET', `/api/v1/certificates/${uuid}/history`);
-                    problems.push(conformity(v, testInfo, 'history', history, response('/v1/certificates/{uuid}/history')));
+                    problems.push(conformity(v, testInfo, 'history', history, response('/v1/certificates/{uuid}/history'), rowBug));
+                    bodies.push(history.json);
 
                     const download = await send(api, 'GET', `/api/v1/certificates/${uuid}/raw`, { params: { encoding: 'pem' } });
-                    problems.push(conformity(v, testInfo, 'download (raw, pem)', download, response('/v1/certificates/{uuid}/{certificateFormat}')));
+                    problems.push(conformity(v, testInfo, 'download (raw, pem)', download, response('/v1/certificates/{uuid}/{certificateFormat}'), rowBug));
+                    bodies.push(download.json);
                     if (download.status === 200 && typeof (download.json as JsonObject)?.content === 'string') expect(isBase64((download.json as JsonObject).content as string), 'the download content is base64').toBe(true);
                 });
 
                 if (ownObject) {
                     const validate = await send(api, 'GET', `/api/v1/certificates/${uuid}/validate`);
-                    problems.push(conformity(v, testInfo, 'validate', validate, response('/v1/certificates/{uuid}/validate')));
+                    problems.push(conformity(v, testInfo, 'validate', validate, response('/v1/certificates/{uuid}/validate'), rowBug));
+                    bodies.push(validate.json);
                     const chain = await send(api, 'GET', `/api/v1/certificates/${uuid}/chain`);
-                    problems.push(conformity(v, testInfo, 'chain', chain, response('/v1/certificates/{uuid}/chain')));
+                    problems.push(conformity(v, testInfo, 'chain', chain, response('/v1/certificates/{uuid}/chain'), rowBug));
+                    bodies.push(chain.json);
                 }
                 expect(problems.filter(Boolean).join('\n'), 'responses that break the published schema').toBe('');
                 if (bug) {
