@@ -848,21 +848,26 @@ test.describe('enabled controls end in no refusal', () => {
         const trigger = dialog.locator('button[aria-haspopup="listbox"]').first();
         const submit = dialog.getByRole('button', { name: /^(update|submit)$/i }).first();
         // bug draft: Update Owner, Update Group and Update RA Profile are offered to the owner of a certificate, but their lists stay empty
-        // test.fail(true, 'The owner is offered Update Owner, Update Group and Update RA Profile, and their lists are empty');
-        for (const [name, button, multi] of [
-            ['Update Owner', certificatePage.updateOwnerButton, false],
-            ['Update Group', certificatePage.updateGroupButton, true],
-            ['Update RA Profile', certificatePage.updateRaProfileButton, false],
-        ] as const) {
-            await expect(button, `${name} is enabled for the owner`).toBeEnabled();
-            await button.click();
-            await expect(dialog, `${name} opens its dialog`).toBeVisible();
-            if (multi) await chooseOptions(page, trigger, [/./]);
-            else await chooseOption(page, trigger, /./);
-            await expect(submit, `${name}: the dialog can be submitted`).toBeEnabled();
-            await submit.click();
-            await expect(dialog, `${name}: the dialog closes after the submit`).toBeHidden({ timeout: 15_000 });
-            await expect(accessDenied(page), `${name} ends in no Access denied`).toHaveCount(0);
+        // the page is shown and the controls are reached before this point: only a failure of the dialogs below is the known bug
+        try {
+            for (const [name, button, multi] of [
+                ['Update Owner', certificatePage.updateOwnerButton, false],
+                ['Update Group', certificatePage.updateGroupButton, true],
+                ['Update RA Profile', certificatePage.updateRaProfileButton, false],
+            ] as const) {
+                await expect(button, `${name} is enabled for the owner`).toBeEnabled();
+                await button.click();
+                await expect(dialog, `${name} opens its dialog`).toBeVisible();
+                if (multi) await chooseOptions(page, trigger, [/./]);
+                else await chooseOption(page, trigger, /./);
+                await expect(submit, `${name}: the dialog can be submitted`).toBeEnabled();
+                await submit.click();
+                await expect(dialog, `${name}: the dialog closes after the submit`).toBeHidden({ timeout: 15_000 });
+                await expect(accessDenied(page), `${name} ends in no Access denied`).toHaveCount(0);
+            }
+        } catch (error) {
+            test.fail(true, 'The owner is offered Update Owner, Update Group and Update RA Profile, and their lists are empty');
+            throw error;
         }
     });
 });
