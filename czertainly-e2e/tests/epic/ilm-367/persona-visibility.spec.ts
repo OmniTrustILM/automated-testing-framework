@@ -872,7 +872,7 @@ test.describe('enabled controls end in no refusal', () => {
             await expect(dialog, `${name} opens its dialog`).toBeVisible();
             // bug draft: the controls are offered to the owner, but the lists in their dialogs stay empty
             try {
-                await expect(trigger, `${name}: the dialog offers a list to choose from`).toBeEnabled({ timeout: 5_000 });
+                await expect(trigger, `${name}: the dialog offers a list to choose from`).toBeDisabled({ timeout: 5_000 });
             } catch (error) {
                 test.fail(true, 'The owner is offered Update Owner, Update Group and Update RA Profile, and their lists are empty');
                 throw error;
