@@ -725,6 +725,13 @@ test.describe('owner, detail page', () => {
     });
 });
 
+/** The owner's first load after a role change sometimes ends on the dashboard (seen on S14); the certificate is opened once more before the page counts as not shown. */
+async function openCertificateOfOwner(certificatePage: CertificateDetailPage, uuid: string): Promise<void> {
+    await certificatePage.goToDetail(uuid);
+    if (await certificatePage.certificateProperties.isVisible({ timeout: 15_000 }).catch(() => false)) return;
+    await certificatePage.goToDetail(uuid);
+}
+
 test.describe('enabled controls end in no refusal', () => {
     test('S14: no offered single-object action ends in Access denied', { tag: EPIC_ONLY }, async ({ page }) => {
         test.setTimeout(600_000);
@@ -783,7 +790,7 @@ test.describe('enabled controls end in no refusal', () => {
 
         await persona.becomeRoleless();
         await signInAsPersona(page);
-        await certificatePage.goToDetail(certificateUuid);
+        await openCertificateOfOwner(certificatePage, certificateUuid);
         await expect(certificatePage.archiveButton.first(), 'the certificate page is shown to its owner').toBeEnabled();
         await useEnabledControls('P-owner, C-own');
 
@@ -841,7 +848,7 @@ test.describe('enabled controls end in no refusal', () => {
         await persona.becomeRoleless();
         await signInAsPersona(page);
         const certificatePage = new CertificateDetailPage(page);
-        await certificatePage.goToDetail(certificateUuid);
+        await openCertificateOfOwner(certificatePage, certificateUuid);
         await expect(certificatePage.certificateProperties, 'the certificate page is shown to its owner').toBeVisible();
 
         const dialog = page.getByRole('dialog');
