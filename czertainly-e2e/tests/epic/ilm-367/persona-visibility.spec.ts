@@ -848,7 +848,7 @@ test.describe('enabled controls end in no refusal', () => {
         const trigger = dialog.locator('button[aria-haspopup="listbox"]').first();
         const submit = dialog.getByRole('button', { name: /^(update|submit)$/i }).first();
         // bug draft: Update Owner, Update Group and Update RA Profile are offered to the owner of a certificate, but their lists stay empty
-        test.fail(true, 'The owner is offered Update Owner, Update Group and Update RA Profile, and their lists are empty');
+        // test.fail(true, 'The owner is offered Update Owner, Update Group and Update RA Profile, and their lists are empty');
         for (const [name, button, multi] of [
             ['Update Owner', certificatePage.updateOwnerButton, false],
             ['Update Group', certificatePage.updateGroupButton, true],
