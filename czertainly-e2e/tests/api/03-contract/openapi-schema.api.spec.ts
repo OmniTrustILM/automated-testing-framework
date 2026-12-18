@@ -43,7 +43,14 @@ const response = (path: string, method: 'get' | 'post' = 'get'): SchemaUse => ({
  * Violations that a filed bug of the document explains. They never fail a row on their own: they are recorded as a `known-bug`
  * annotation and collected, and only the rows that carry the bug (`bug` in their meta) assert them, after `test.fail()`.
  */
-const DOCUMENT_BUGS: ReadonlyArray<{ bug: string; reason: string; is: (x: Violation) => boolean; canShow: (body: unknown) => boolean }> = [
+const DOCUMENT_BUGS: ReadonlyArray<{
+    bug: string;
+    reason: string;
+    is: (x: Violation) => boolean;
+    canShow: (body: unknown) => boolean;
+    /** Removes the bug's shape from a copy before validation and returns its paths: for a bug a oneOf would report in every branch. */
+    repair?: (body: unknown) => string[];
+}> = [
     // connectorInterface is published as `type: "null"` beside its $ref: an object fails "must be null", a null fails "must be object".
     {
         bug: 'interfaces#1221',
@@ -58,7 +65,29 @@ const DOCUMENT_BUGS: ReadonlyArray<{ bug: string; reason: string; is: (x: Violat
         is: (x) => (x.instancePath === '' || x.instancePath === '/') && x.message.startsWith("must have required property 'attributes'"),
         canShow: (body) => !!body && typeof body === 'object' && !(body as JsonObject).tokenInstanceUuid,
     },
+    // v3 attribute content is written with "reference": null (@JsonInclude(ALWAYS)); the document types reference as a string.
+    // The content item then matches no branch of its oneOf, so the item is validated without the null reference.
+    {
+        bug: 'interfaces#1243',
+        reason: 'v3 attribute content is returned with "reference": null',
+        is: (x) => /\/content\/\d+\/reference$/.test(x.instancePath) && x.message.startsWith('must be string') && x.value === null,
+        canShow: (body) => /"reference":null/.test(JSON.stringify(body ?? null)),
+        repair: (body) => dropNullContentReferences(body, ''),
+    },
 ];
+
+/** Deletes `reference: null` from every attribute content item (`…/content/<n>`) in place; returns the paths it deleted. */
+function dropNullContentReferences(node: unknown, path: string): string[] {
+    if (!node || typeof node !== 'object') return [];
+    const dropped: string[] = [];
+    const item = node as JsonObject;
+    if (/\/content\/\d+$/.test(path) && Object.hasOwn(item, 'reference') && item.reference === null) {
+        delete item.reference;
+        dropped.push(`${path}/reference`);
+    }
+    for (const [key, child] of Object.entries(node)) dropped.push(...dropNullContentReferences(child, `${path}/${key}`));
+    return dropped;
+}
 
 /** The known bug of a row: skips the row when no answer holds an object that can show it; returns the `test.fail()` reason. */
 function knownBug(row: string, bug: string, known: readonly string[], bodies: readonly unknown[]): string {
@@ -71,12 +100,18 @@ function knownBug(row: string, bug: string, known: readonly string[], bodies: re
 /**
  * Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming).
  * Only a row that carries a bug passes `rowBug`: the violations of that one bug, in an answer that can show it, are left out
- * of the text and pushed to `rowBug.known` as `<bug> <label> <path>`. Every other violation, a different filed bug's
- * included, fails the row.
+ * of the text and pushed to `rowBug.known` as `<bug> <label> <path>`. A bug with `repair` is removed from a copy of the
+ * answer first, and the copy is validated. Every other violation, a different filed bug's included, fails the row.
  */
 function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, rowBug?: { bug: string; known: string[] }): string {
     if (p.status !== 200) return `${label}: answered ${p.status} ${p.text.slice(0, 160)}`;
-    const all = v.validate(use, p.json);
+    const fix = rowBug && DOCUMENT_BUGS.find((b) => b.bug === rowBug.bug && b.repair && b.canShow(p.json));
+    const body: unknown = fix ? structuredClone(p.json) : p.json;
+    for (const path of fix?.repair?.(body) ?? []) {
+        rowBug!.known.push(`${fix!.bug} ${label} ${path}`);
+        testInfo.annotations.push({ type: 'known-bug', description: `${fix!.bug}: ${label} ${path} is null` });
+    }
+    const all = v.validate(use, body);
     const violations = all.filter((x) => {
         // The answer itself must be one that can show the bug: a key with a token that lacks attributes is a new failure.
         const bug = rowBug && DOCUMENT_BUGS.find((b) => b.bug === rowBug.bug && b.is(x) && b.canShow(p.json));
@@ -85,18 +120,19 @@ function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: 
         testInfo.annotations.push({ type: 'known-bug', description: `${bug.bug}: ${label} ${x.instancePath} ${x.message}` });
         return false;
     });
-    const extra = v.extraMembers(use, p.json);
+    const extra = v.extraMembers(use, body);
     if (extra.length) testInfo.annotations.push({ type: 'extra-members', description: `${label}: ${extra.slice(0, 8).join(', ')}${extra.length > 8 ? ` … ${extra.length - 8} more` : ''}` });
-    const zones = dateTimeZoneProblems(p.json);
+    const zones = dateTimeZoneProblems(body);
     return [describeViolations(label, violations), ...zones.map((z) => `${label}: a date-time without a zone designator at ${z}`)].filter(Boolean).join('\n');
 }
 
 test.describe('OpenAPI schema of the certificate detail', { tag: tags.api }, () => {
     type Variant = 'self-signed' | 'ca-issued' | 'attributes-group-owner' | 'ca' | 'archived' | 'existing-1' | 'existing-2' | 'existing-3';
-    const VARIANTS: Array<{ id: Variant; what: string }> = [
-        { id: 'self-signed', what: 'a self-signed seed (two groups, no owner)' },
+    /** `bug`: a filed bug of the document that the seed's custom attribute values show, asserted after `test.fail()`. */
+    const VARIANTS: Array<{ id: Variant; what: string; bug?: string }> = [
+        { id: 'self-signed', what: 'a self-signed seed (two groups, no owner)', bug: 'interfaces#1243' },
         { id: 'ca-issued', what: 'a CA-issued seed' },
-        { id: 'attributes-group-owner', what: 'a seed with custom attributes, a group and an owner' },
+        { id: 'attributes-group-owner', what: 'a seed with custom attributes, a group and an owner', bug: 'interfaces#1243' },
         { id: 'ca', what: 'the CA seed with the trusted-CA mark' },
         { id: 'archived', what: 'an own archived certificate' },
         { id: 'existing-1', what: 'an existing certificate (read-only)' },
@@ -132,10 +168,10 @@ test.describe('OpenAPI schema of the certificate detail', { tag: tags.api }, () 
         ca: 'the trusted CA seed', archived: 'an own archived certificate', 'existing-1': 'an existing certificate',
         'existing-2': 'a second existing certificate', 'existing-3': 'a third existing certificate',
     };
-    for (const { id, what } of VARIANTS) {
+    for (const { id, what, bug } of VARIANTS) {
         test(`detail, history and download of ${VARIANT_WORDS[id]} conform to the OpenAPI document`,
             testMeta({
-                id: 'API-GEN-23', row: id, prio: 'P1', issue: ISSUES, needs: 'openapi-document',
+                id: 'API-GEN-23', row: id, prio: 'P1', issue: ISSUES, needs: 'openapi-document', ...(bug ? { bug } : {}),
                 rule: ['ilm#428 (the published OpenAPI document is the absolute oracle of the response shape; extra members reported, not failed)', 'archived is a boolean flag, not a state; core CertificateDetailDto / CertificateEventHistoryDto / CertificateDownloadResponseDto', `the certificate detail, history and download JSON of ${what} conform to the OpenAPI document`, ...(id === 'archived' || id.startsWith('existing') ? [] : ['validate and chain too: own object'])],
             }),
             async ({ api, own }, testInfo) => {
@@ -145,10 +181,14 @@ test.describe('OpenAPI schema of the certificate detail', { tag: tags.api }, () 
                 test.skip(!target && id.startsWith('existing-'), 'the tier holds fewer certificates than this row needs');
                 const { uuid, ownObject, commonName } = target!;
                 const problems: string[] = [];
+                const known: string[] = [];
+                const bodies: unknown[] = [];
+                const rowBug = bug ? { bug, known } : undefined;
 
                 await test.step('The detail conforms and is the certificate asked for', async () => {
                     const detail = await send(api, 'GET', `/api/v1/certificates/${uuid}`);
-                    problems.push(conformity(v, testInfo, 'detail', detail, response('/v1/certificates/{uuid}')));
+                    problems.push(conformity(v, testInfo, 'detail', detail, response('/v1/certificates/{uuid}'), rowBug));
+                    bodies.push(detail.json);
                     if (detail.status === 200) {
                         const body = detail.json as JsonObject;
                         if (commonName) expect(body.commonName, 'the detail is the certificate asked for').toBe(commonName);
@@ -173,6 +213,10 @@ test.describe('OpenAPI schema of the certificate detail', { tag: tags.api }, () 
                     problems.push(conformity(v, testInfo, 'chain', chain, response('/v1/certificates/{uuid}/chain')));
                 }
                 expect(problems.filter(Boolean).join('\n'), 'responses that break the published schema').toBe('');
+                if (bug) {
+                    test.fail(true, knownBug(id, bug, known, bodies));
+                    expect(known, `${id} violations of ${bug}`).toEqual([]);
+                }
             });
     }
 });
@@ -197,6 +241,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                 { path: '/v1/raProfiles/{raProfileUuid}', url: (r) => `/api/v1/raProfiles/${r.uuid}` },
                 { path: '/v1/authorities/{authorityUuid}/raProfiles/{raProfileUuid}', url: (r) => (r.authorityInstanceUuid ? `/api/v1/authorities/${r.authorityInstanceUuid}/raProfiles/${r.uuid}` : undefined) },
             ],
+            bug: 'interfaces#1243',
         },
         { name: 'acmeProfile', list: { method: 'GET', url: '/api/v1/acmeProfiles' }, details: [{ path: '/v1/acmeProfiles/{uuid}', url: (r) => `/api/v1/acmeProfiles/${r.uuid}` }] },
         { name: 'credential', list: { method: 'GET', url: '/api/v1/credentials' }, details: [{ path: '/v1/credentials/{uuid}', url: (r) => `/api/v1/credentials/${r.uuid}` }] },
