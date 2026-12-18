@@ -74,10 +74,18 @@ const DOCUMENT_BUGS: ReadonlyArray<{
         bug: 'interfaces#1243',
         reason: 'v3 attribute content is returned with "reference": null',
         is: (x) => /\/content\/\d+\/reference$/.test(x.instancePath) && x.message.startsWith('must be string') && x.value === null,
-        canShow: (body) => /"reference":null/.test(JSON.stringify(body ?? null)),
+        // Any v3 item without a string reference can show it, so a fix that leaves the reference out still ends in an unexpected pass.
+        canShow: (body) => hasUnreferencedV3Content(body),
         revalidateWithout: true,
     },
 ];
+
+/** True when an attribute content item of version v3 (it carries `contentType`) has no string `reference`: null or absent. */
+function hasUnreferencedV3Content(node: unknown, inContent = false): boolean {
+    if (!node || typeof node !== 'object') return false;
+    if (Array.isArray(node)) return node.some((item) => (inContent && item && typeof item === 'object' && !Array.isArray(item) && 'contentType' in item && typeof (item as JsonObject).reference !== 'string') || hasUnreferencedV3Content(item));
+    return Object.entries(node).some(([key, child]) => hasUnreferencedV3Content(child, key === 'content'));
+}
 
 /** Deletes the object member a JSON pointer (`/a/0/b`, as Ajv's instancePath) names, in place. */
 function deleteAt(root: unknown, pointer: string): void {
