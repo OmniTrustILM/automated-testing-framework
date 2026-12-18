@@ -51,6 +51,13 @@ const DOCUMENT_BUGS: ReadonlyArray<{ bug: string; reason: string; is: (x: Violat
         is: (x) => /\/connectorInterface$/.test(x.instancePath) && (x.message.startsWith('must be null') || (x.message.startsWith('must be object') && x.value === null)),
         canShow: (body) => /"connectorInterface":(\{|null)/.test(JSON.stringify(body ?? null)),
     },
+    // KeyDetailDto requires attributes; core leaves it out for a key without a token instance (getKey sets it only with a token).
+    {
+        bug: 'core#3147',
+        reason: 'the detail of a key without a token omits the required attributes',
+        is: (x) => (x.instancePath === '' || x.instancePath === '/') && x.message.startsWith("must have required property 'attributes'"),
+        canShow: (body) => !!body && typeof body === 'object' && !(body as JsonObject).tokenInstanceUuid,
+    },
 ];
 
 /** The known bug of a row: skips the row when no answer holds an object that can show it; returns the `test.fail()` reason. */
@@ -63,16 +70,16 @@ function knownBug(row: string, bug: string, known: readonly string[], bodies: re
 
 /**
  * Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming).
- * Only a row that carries a bug passes `known`: its violations of DOCUMENT_BUGS are left out of the text and pushed to `known`
- * as `<bug> <label> <path>`. Without `known` every violation fails the row.
+ * Only a row that carries a bug passes `rowBug`: the violations of that one bug are left out of the text and pushed to
+ * `rowBug.known` as `<bug> <label> <path>`. Every other violation, a different filed bug's included, fails the row.
  */
-function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, known?: string[]): string {
+function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, rowBug?: { bug: string; known: string[] }): string {
     if (p.status !== 200) return `${label}: answered ${p.status} ${p.text.slice(0, 160)}`;
     const all = v.validate(use, p.json);
     const violations = all.filter((x) => {
-        const bug = DOCUMENT_BUGS.find((b) => b.is(x));
-        if (!bug || !known) return true;
-        known.push(`${bug.bug} ${label} ${x.instancePath}`);
+        const bug = rowBug && DOCUMENT_BUGS.find((b) => b.bug === rowBug.bug && b.is(x));
+        if (!bug) return true;
+        rowBug.known.push(`${bug.bug} ${label} ${x.instancePath}`);
         testInfo.annotations.push({ type: 'known-bug', description: `${bug.bug}: ${label} ${x.instancePath} ${x.message}` });
         return false;
     });
@@ -194,7 +201,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
         { name: 'connector', list: { method: 'GET', url: '/api/v1/connectors' }, details: [{ path: '/v1/connectors/{uuid}', url: (r) => `/api/v1/connectors/${r.uuid}` }] },
         { name: 'group', list: { method: 'GET', url: '/api/v1/groups' }, details: [{ path: '/v1/groups/{uuid}', url: (r) => `/api/v1/groups/${r.uuid}` }] },
         // A list row is a key item; the key detail is addressed by the key the item belongs to (keyWrapperUuid).
-        { name: 'key', list: { method: 'POST', url: '/api/v1/keys', body: SEARCH, member: 'cryptographicKeys' }, details: [{ path: '/v1/keys/{uuid}', url: (r) => (r.keyWrapperUuid ? `/api/v1/keys/${r.keyWrapperUuid}` : undefined) }] },
+        { name: 'key', list: { method: 'POST', url: '/api/v1/keys', body: SEARCH, member: 'cryptographicKeys' }, details: [{ path: '/v1/keys/{uuid}', url: (r) => (r.keyWrapperUuid ? `/api/v1/keys/${r.keyWrapperUuid}` : undefined) }], bug: 'core#3147' },
         { name: 'discovery', list: { method: 'POST', url: '/api/v1/discoveries/list', body: SEARCH, member: 'discoveries' }, details: [{ path: '/v1/discoveries/{uuid}', url: (r) => `/api/v1/discoveries/${r.uuid}` }] },
         { name: 'customAttribute', list: { method: 'GET', url: '/api/v1/attributes/custom' }, details: [{ path: '/v1/attributes/custom/{uuid}', url: (r) => `/api/v1/attributes/custom/${r.uuid}` }] },
         { name: 'oidEntry', list: { method: 'POST', url: '/api/v1/oids/list', body: SEARCH, member: 'oidEntries' }, details: [{ path: '/v1/oids/{oid}', url: (r) => (r.oid ? `/api/v1/oids/${encodeURIComponent(String(r.oid))}` : undefined) }] },
@@ -234,7 +241,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                         const url = d.url(row);
                         if (!url) continue;
                         const p = await send(api, 'GET', url);
-                        problems.push(conformity(v, testInfo, `${r.name} #${i + 1} ${d.path}`, p, response(d.path), r.bug ? known : undefined));
+                        problems.push(conformity(v, testInfo, `${r.name} #${i + 1} ${d.path}`, p, response(d.path), r.bug ? { bug: r.bug, known } : undefined));
                         bodies.push(p.json);
                         read.push(url);
                         if (r.name === 'credential' && p.status === 200) {
@@ -335,7 +342,7 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
                 const p = e.method === 'POST' ? await send(api, 'POST', e.url, { data: SEARCH_BODY }) : e.params ? await send(api, 'GET', e.url, { params: e.params }) : await readAnswer(api, e.url);
                 test.skip(p.status === 404, `${e.url} answers 404 on this build: not served here`);
                 const known: string[] = [];
-                const problem = conformity(v, testInfo, e.name, p, use, e.bug ? known : undefined);
+                const problem = conformity(v, testInfo, e.name, p, use, e.bug ? { bug: e.bug, known } : undefined);
                 const paging = p.status === 200 ? pageProblems(p.json).map((x) => `${e.name}: ${x}`) : [];
                 if (e.method === 'POST' && p.status === 200) expect(readJsonOk<JsonObject>(p, e.name).itemsPerPage, 'the requested page size is echoed').toBe(10);
                 expect([problem, ...paging].filter(Boolean).join('\n'), `${e.name} breaks the published schema or the page invariants`).toBe('');
