@@ -520,7 +520,7 @@ test('activityFilters and activityMatches: resource, operation, module, own obje
 test('EQUALS alone passes for the four documented Crypto Assets observation filters only', () => {
     const field = (id: string, type: string) => ({ fieldIdentifier: id, fieldLabel: id, type, conditions: ['EQUALS'], multiValue: false, sortable: false, displayable: false });
     const suggestions = (id: string) => ({ ...field(id, 'list'), multiValue: true, value: ['a', 'b'] });
-    const body = [{ filterFieldSource: 'property', searchFieldData: [field('CBOM_ASSET_APPLICATION', 'string'), field('CBOM_ASSET_PORT', 'number'), field('CKI_NAME', 'string')] }];
+    const body = [{ filterFieldSource: 'property', searchFieldData: [field('CBOM_ASSET_APPLICATION', 'string'), field('CBOM_ASSET_PRODUCER_HOST', 'string'), field('CBOM_ASSET_SERVICE', 'string'), field('CBOM_ASSET_PORT', 'number'), field('CKI_NAME', 'string')] }];
     expect(catalogueProblems(body, { configurable: true }).problems).toEqual([
         'property:CKI_NAME: EQUALS alone is documented for the Crypto Assets observation filters only (interfaces CryptographicAssetController)',
     ]);
