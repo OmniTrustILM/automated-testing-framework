@@ -41,7 +41,8 @@ const response = (path: string, method: 'get' | 'post' = 'get'): SchemaUse => ({
 
 /**
  * Violations that a filed bug of the document explains. They never fail a row on their own: they are recorded as a `known-bug`
- * annotation and collected, and only the rows that carry the bug (`bug` in their meta) assert them, after `test.fail()`.
+ * annotation and collected, and only the rows that carry the bug (`bug` in their meta, one or several) assert them, after
+ * `test.fail()`.
  */
 const DOCUMENT_BUGS: ReadonlyArray<{
     bug: string;
@@ -50,10 +51,11 @@ const DOCUMENT_BUGS: ReadonlyArray<{
     is: (x: Violation, body: unknown) => boolean;
     canShow: (body: unknown) => boolean;
     /**
-     * The bug's violations make an item match no branch of its oneOf, so every branch reports errors: the answer is validated
-     * again with the paths of the bug's own violations deleted, and only that second result counts.
+     * The bug's violations make an item match no branch of its oneOf, so every branch reports errors. `neutralize` undoes one
+     * violation of the bug in a copy of the answer (delete a null, fill a missing label or a masked value); the copy is then
+     * validated again, and only the last result counts.
      */
-    revalidateWithout?: true;
+    neutralize?: (copy: unknown, x: Violation) => void;
 }> = [
     // connectorInterface is published as `type: "null"` beside its $ref: an object fails "must be null", a null fails "must be object".
     {
@@ -78,9 +80,62 @@ const DOCUMENT_BUGS: ReadonlyArray<{
         is: (x, body) => /\/content\/\d+\/reference$/.test(x.instancePath) && x.message.startsWith('must be string') && x.value === null && isV3ContentItem(valueAt(body, x.instancePath.replace(/\/reference$/, ''))),
         // Any v3 item without a string reference can show it, so a fix that leaves the reference out still ends in an unexpected pass.
         canShow: (body) => hasUnreferencedV3Content(body),
-        revalidateWithout: true,
+        neutralize: (copy, x) => deleteAt(copy, x.instancePath),
+    },
+    // A SECRET attribute is masked to a content item without data ({}); SecretAttributeContentV2 requires data.
+    {
+        bug: 'interfaces#1244',
+        reason: 'a masked secret attribute is returned as an empty content item {}',
+        // The mask leaves the item without data ({}); an item with null data already conforms to the document.
+        is: (x, body) => /\/content\/\d+$/.test(x.instancePath) && x.message.startsWith("must have required property 'data'") && isMaskedSecretItem(body, x.instancePath),
+        // Any secret attribute can show it, so a fix of the document ends in an unexpected pass.
+        canShow: (body) => hasSecretAttribute(body),
+        // A stand-in for the masked value; the item's other members (reference) stay as the answer sent them.
+        neutralize: (copy, x) => {
+            const item = valueAt(copy, x.instancePath);
+            if (item && typeof item === 'object' && !Array.isArray(item)) (item as JsonObject).data = { secret: '', protectionLevel: 'encrypted' };
+        },
+    },
+    // ConnectorAuthServiceImpl builds the auth attribute definitions without a label, so a connector's authAttributes lack it.
+    {
+        bug: 'core#3151',
+        reason: 'connector authentication attributes are returned without the required label',
+        is: (x) => /\/authAttributes\/\d+$/.test(x.instancePath) && x.message.startsWith("must have required property 'label'"),
+        // Any connector with authentication attributes can show it.
+        canShow: (body) => hasAuthAttributes(body),
+        neutralize: (copy, x) => {
+            const attribute = valueAt(copy, x.instancePath);
+            if (attribute && typeof attribute === 'object' && !Array.isArray(attribute)) (attribute as JsonObject).label = String((attribute as JsonObject).name ?? 'label');
+        },
     },
 ];
+
+/** The bugs a row carries, one or several. */
+const bugList = (bug: string | readonly string[]): readonly string[] => (typeof bug === 'string' ? [bug] : bug);
+
+/** True when the content item at `pointer` (`…/content/<n>`) belongs to a secret attribute and carries no data (contentWithData). */
+function isMaskedSecretItem(body: unknown, pointer: string): boolean {
+    const item = valueAt(body, pointer);
+    const attribute = valueAt(body, pointer.replace(/\/content\/\d+$/, '')) as JsonObject | undefined;
+    return !!item && typeof item === 'object' && !!attribute && typeof attribute === 'object' && String(attribute.contentType).toLowerCase() === 'secret' && !contentWithData(attribute).includes(item as JsonObject);
+}
+
+/** True when the answer holds an attribute of content type secret with content items. */
+function hasSecretAttribute(node: unknown): boolean {
+    if (!node || typeof node !== 'object') return false;
+    const o = node as JsonObject;
+    if (!Array.isArray(node) && String(o.contentType).toLowerCase() === 'secret' && Array.isArray(o.content) && o.content.length > 0) return true;
+    return Object.values(node).some(hasSecretAttribute);
+}
+
+/** True when the answer holds a non-empty `authAttributes` array (a connector with authentication). */
+function hasAuthAttributes(node: unknown): boolean {
+    if (!node || typeof node !== 'object') return false;
+    const o = node as JsonObject;
+    if (!Array.isArray(node) && Array.isArray(o.authAttributes) && o.authAttributes.length > 0) return true;
+    return Object.values(node).some(hasAuthAttributes);
+}
+
 
 /** An attribute content item of version v3: an object that carries `contentType`. */
 function isV3ContentItem(item: unknown): item is JsonObject {
@@ -101,46 +156,61 @@ function valueAt(root: unknown, pointer: string): unknown {
     return pointerKeys(pointer).reduce<unknown>((node, k) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[k] : undefined), root);
 }
 
-/** Deletes the object member a JSON pointer names, in place. */
-function deleteAt(root: unknown, pointer: string): void {
+/** The container a JSON pointer's last key lives in, and that key. */
+function parentOf(root: unknown, pointer: string): { parent: unknown; last: string | undefined } {
     const keys = pointerKeys(pointer);
     const last = keys.pop();
-    const parent = valueAt(root, keys.map((k) => `/${k.replaceAll('~', '~0').replaceAll('/', '~1')}`).join(''));
+    return { parent: keys.reduce<unknown>((node, k) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[k] : undefined), root), last };
+}
+
+/** Deletes the object member a JSON pointer names, in place. */
+function deleteAt(root: unknown, pointer: string): void {
+    const { parent, last } = parentOf(root, pointer);
     if (last !== undefined && parent && typeof parent === 'object' && !Array.isArray(parent)) delete (parent as Record<string, unknown>)[last];
 }
 
-/** The known bug of a row: skips the row when no answer holds an object that can show it; returns the `test.fail()` reason. */
-function knownBug(row: string, bug: string, known: readonly string[], bodies: readonly unknown[]): string {
-    const b = DOCUMENT_BUGS.find((x) => x.bug === bug);
-    if (!b) throw new Error(`${row}: ${bug} is not in DOCUMENT_BUGS`);
-    test.skip(!known.length && !bodies.some((body) => b.canShow(body)), `${row}: the tier holds no object that can show ${bug}`);
-    return `${bug}: ${b.reason}; remove the row's bug once it is fixed`;
+/** The known bugs of a row: skips the row when no answer holds an object that can show one of them; returns the `test.fail()` reason. */
+function knownBug(row: string, bug: string | readonly string[], known: readonly string[], bodies: readonly unknown[]): string {
+    const bugs = bugList(bug).map((id) => DOCUMENT_BUGS.find((x) => x.bug === id) ?? (() => { throw new Error(`${row}: ${id} is not in DOCUMENT_BUGS`); })());
+    test.skip(!known.length && !bodies.some((body) => bugs.some((b) => b.canShow(body))), `${row}: the tier holds no object that can show ${bugList(bug).join(' or ')}`);
+    // With several bugs, one that could show but no longer does is stale while the others keep the row failing: fail it plainly.
+    if (known.length) {
+        const stale = bugs.filter((b) => !known.some((k) => k.startsWith(`${b.bug} `)) && bodies.some((body) => b.canShow(body)));
+        expect(stale.map((b) => b.bug), `${row}: no answer shows these bugs any more although it could; remove them from the row`).toEqual([]);
+    }
+    return `${bugs.map((b) => `${b.bug}: ${b.reason}`).join('; ')}; remove the row's bug once it is fixed`;
 }
 
 /**
  * Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming).
- * Only a row that carries a bug passes `rowBug`: the violations of that one bug, in an answer that can show it, are left out
- * of the text and pushed to `rowBug.known` as `<bug> <label> <path>`. For a bug with `revalidateWithout`, the paths of its
- * violations are deleted from a copy of the answer and the copy is validated again. Every other violation, a different
- * filed bug's included, fails the row. Extra members and date-times are read from the answer itself.
+ * Only a row that carries bugs passes `rowBug`: the violations of those bugs, in an answer that can show them, are left out
+ * of the text and pushed to `rowBug.known` as `<bug> <label> <path>`. A bug with `neutralize` is undone in place in a copy
+ * of the answer (paths stay those of the answer) and the copy is validated again, until no new violation of the row's bugs
+ * appears (one bug can hide another behind a oneOf). Every other violation, a different filed bug's included, fails the row. Extra members and date-times
+ * are read from the answer itself.
  */
-function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, rowBug?: { bug: string; known: string[] }): string {
+function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, rowBug?: { bug: string | readonly string[]; known: string[] }): string {
     if (p.status !== 200) return `${label}: answered ${p.status} ${p.text.slice(0, 160)}`;
     // The answer itself must be one that can show the bug: a key with a token that lacks attributes is a new failure.
-    const own = rowBug && DOCUMENT_BUGS.find((b) => b.bug === rowBug.bug && b.canShow(p.json));
-    const isOwn = (x: Violation): boolean => !!own && own.is(x, p.json);
-    const all = v.validate(use, p.json);
-    const mine = all.filter(isOwn);
-    let violations = all.filter((x) => !isOwn(x));
-    if (own?.revalidateWithout && mine.length) {
-        const copy = structuredClone(p.json);
-        for (const path of new Set(mine.map((x) => x.instancePath))) deleteAt(copy, path);
-        violations = v.validate(use, copy).filter((x) => !isOwn(x));
+    const owns = rowBug ? DOCUMENT_BUGS.filter((b) => bugList(rowBug.bug).includes(b.bug) && b.canShow(p.json)) : [];
+    let body: unknown = p.json;
+    const ownOf = (x: Violation) => owns.find((b) => b.is(x, body));
+    let all = v.validate(use, body);
+    // A oneOf reports the same violation once per branch: each bug, path and message is recorded once.
+    const mine = new Map<string, { bug: string; x: Violation }>();
+    for (let pass = 0; pass < 5; pass++) {
+        const found = all.flatMap((x) => { const b = ownOf(x); return b ? [{ b, x }] : []; });
+        found.forEach(({ b, x }) => mine.set(`${b.bug} ${x.instancePath} ${x.message}`, { bug: b.bug, x }));
+        const undo = [...new Map(found.filter(({ b }) => b.neutralize).map((f) => [`${f.b.bug} ${f.x.instancePath}`, f])).values()];
+        if (!undo.length) break;
+        if (body === p.json) body = structuredClone(p.json);
+        undo.forEach(({ b, x }) => b.neutralize!(body, x));
+        all = v.validate(use, body);
     }
-    // A oneOf reports the same violation once per branch: each path and message is recorded once.
-    for (const x of new Map(mine.map((m) => [`${m.instancePath} ${m.message}`, m])).values()) {
-        rowBug!.known.push(`${own!.bug} ${label} ${x.instancePath}`);
-        testInfo.annotations.push({ type: 'known-bug', description: `${own!.bug}: ${label} ${x.instancePath} ${x.message}` });
+    const violations = all.filter((x) => !ownOf(x));
+    for (const { bug, x } of mine.values()) {
+        rowBug!.known.push(`${bug} ${label} ${x.instancePath}`);
+        testInfo.annotations.push({ type: 'known-bug', description: `${bug}: ${label} ${x.instancePath} ${x.message}` });
     }
     const extra = v.extraMembers(use, p.json);
     if (extra.length) testInfo.annotations.push({ type: 'extra-members', description: `${label}: ${extra.slice(0, 8).join(', ')}${extra.length > 8 ? ` … ${extra.length - 8} more` : ''}` });
@@ -254,8 +324,8 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
         list: { method: 'GET' | 'POST'; url: string; body?: JsonObject; member?: string };
         /** Detail GETs per row: the OpenAPI path template and the concrete URL. */
         details: Array<{ path: string; url: (row: JsonObject) => string | undefined }>;
-        /** A filed bug of the document that the detail shows: asserted after `test.fail()`. */
-        bug?: string;
+        /** Filed bugs of the document that the detail shows: asserted after `test.fail()`. */
+        bug?: string | string[];
     }
     const SEARCH = { itemsPerPage: 10, pageNumber: 1, filters: [] };
     const RESOURCES: Resource[] = [
@@ -270,8 +340,8 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
             bug: 'interfaces#1243',
         },
         { name: 'acmeProfile', list: { method: 'GET', url: '/api/v1/acmeProfiles' }, details: [{ path: '/v1/acmeProfiles/{uuid}', url: (r) => `/api/v1/acmeProfiles/${r.uuid}` }] },
-        { name: 'credential', list: { method: 'GET', url: '/api/v1/credentials' }, details: [{ path: '/v1/credentials/{uuid}', url: (r) => `/api/v1/credentials/${r.uuid}` }] },
-        { name: 'connector', list: { method: 'GET', url: '/api/v1/connectors' }, details: [{ path: '/v1/connectors/{uuid}', url: (r) => `/api/v1/connectors/${r.uuid}` }] },
+        { name: 'credential', list: { method: 'GET', url: '/api/v1/credentials' }, details: [{ path: '/v1/credentials/{uuid}', url: (r) => `/api/v1/credentials/${r.uuid}` }], bug: 'interfaces#1244' },
+        { name: 'connector', list: { method: 'GET', url: '/api/v1/connectors' }, details: [{ path: '/v1/connectors/{uuid}', url: (r) => `/api/v1/connectors/${r.uuid}` }], bug: ['core#3151', 'interfaces#1244'] },
         { name: 'group', list: { method: 'GET', url: '/api/v1/groups' }, details: [{ path: '/v1/groups/{uuid}', url: (r) => `/api/v1/groups/${r.uuid}` }] },
         // A list row is a key item; the key detail is addressed by the key the item belongs to (keyWrapperUuid).
         { name: 'key', list: { method: 'POST', url: '/api/v1/keys', body: SEARCH, member: 'cryptographicKeys' }, details: [{ path: '/v1/keys/{uuid}', url: (r) => (r.keyWrapperUuid ? `/api/v1/keys/${r.keyWrapperUuid}` : undefined) }], bug: 'core#3147' },
@@ -328,7 +398,7 @@ test.describe('OpenAPI schema of the detail resources', { tag: tags.api }, () =>
                 expect(problems.filter(Boolean).join('\n'), `${r.name} details that break the published schema`).toBe('');
                 if (r.bug) {
                     test.fail(true, knownBug(r.name, r.bug, known, bodies));
-                    expect(known, `${r.name} violations of ${r.bug}`).toEqual([]);
+                    expect(known, `${r.name} violations of ${bugList(r.bug).join(', ')}`).toEqual([]);
                 }
             });
     }
@@ -365,8 +435,8 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
         path: string;
         url: string;
         params?: Record<string, string>;
-        /** A filed document bug every run on this tier shows here (see DOCUMENT_BUGS). */
-        bug?: string;
+        /** Filed document bugs every run on this tier shows here (see DOCUMENT_BUGS). */
+        bug?: string | string[];
     }
     const SEARCH_BODY = { itemsPerPage: 10, pageNumber: 1, filters: [] };
     // Lists behind a sidebar page (fe-administrator Sidebar) and the dashboard statistics. Side-effect GETs (approvals) are left out.
@@ -388,7 +458,7 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
         { name: 'acmeProfiles', method: 'GET', path: '/v1/acmeProfiles', url: '/api/v1/acmeProfiles' },
         { name: 'scepProfiles', method: 'GET', path: '/v1/scepProfiles', url: '/api/v1/scepProfiles' },
         { name: 'cmpProfiles', method: 'GET', path: '/v1/cmpProfiles', url: '/api/v1/cmpProfiles' },
-        { name: 'connectors', method: 'GET', path: '/v1/connectors', url: '/api/v1/connectors' },
+        { name: 'connectors', method: 'GET', path: '/v1/connectors', url: '/api/v1/connectors', bug: ['core#3151', 'interfaces#1244'] },
         { name: 'users', method: 'GET', path: '/v1/users', url: '/api/v1/users' },
         { name: 'roles', method: 'GET', path: '/v1/roles', url: '/api/v1/roles' },
         { name: 'listViews', method: 'GET', path: '/v1/listViews', url: '/api/v1/listViews', params: { resource: 'certificates' } },
@@ -421,7 +491,7 @@ test.describe('OpenAPI schema of list and search responses', { tag: tags.api }, 
                 expect([problem, ...paging].filter(Boolean).join('\n'), `${e.name} breaks the published schema or the page invariants`).toBe('');
                 if (e.bug) {
                     test.fail(true, knownBug(e.name, e.bug, known, [p.json]));
-                    expect(known, `${e.name} violations of ${e.bug}`).toEqual([]);
+                    expect(known, `${e.name} violations of ${bugList(e.bug).join(', ')}`).toEqual([]);
                 }
             });
     }
