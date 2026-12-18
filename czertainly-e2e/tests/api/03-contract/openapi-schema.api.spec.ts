@@ -46,7 +46,8 @@ const response = (path: string, method: 'get' | 'post' = 'get'): SchemaUse => ({
 const DOCUMENT_BUGS: ReadonlyArray<{
     bug: string;
     reason: string;
-    is: (x: Violation) => boolean;
+    /** Whether a violation of the answer `body` is this bug's. */
+    is: (x: Violation, body: unknown) => boolean;
     canShow: (body: unknown) => boolean;
     /**
      * The bug's violations make an item match no branch of its oneOf, so every branch reports errors: the answer is validated
@@ -73,25 +74,38 @@ const DOCUMENT_BUGS: ReadonlyArray<{
     {
         bug: 'interfaces#1243',
         reason: 'v3 attribute content is returned with "reference": null',
-        is: (x) => /\/content\/\d+\/reference$/.test(x.instancePath) && x.message.startsWith('must be string') && x.value === null,
+        // Only in a v3 item (it carries contentType): a null reference in v2 content is a different failure.
+        is: (x, body) => /\/content\/\d+\/reference$/.test(x.instancePath) && x.message.startsWith('must be string') && x.value === null && isV3ContentItem(valueAt(body, x.instancePath.replace(/\/reference$/, ''))),
         // Any v3 item without a string reference can show it, so a fix that leaves the reference out still ends in an unexpected pass.
         canShow: (body) => hasUnreferencedV3Content(body),
         revalidateWithout: true,
     },
 ];
 
-/** True when an attribute content item of version v3 (it carries `contentType`) has no string `reference`: null or absent. */
+/** An attribute content item of version v3: an object that carries `contentType`. */
+function isV3ContentItem(item: unknown): item is JsonObject {
+    return !!item && typeof item === 'object' && !Array.isArray(item) && 'contentType' in item;
+}
+
+/** True when an attribute content item of version v3 has no string `reference`: null or absent. */
 function hasUnreferencedV3Content(node: unknown, inContent = false): boolean {
     if (!node || typeof node !== 'object') return false;
-    if (Array.isArray(node)) return node.some((item) => (inContent && item && typeof item === 'object' && !Array.isArray(item) && 'contentType' in item && typeof (item as JsonObject).reference !== 'string') || hasUnreferencedV3Content(item));
+    if (Array.isArray(node)) return node.some((item) => (inContent && isV3ContentItem(item) && typeof item.reference !== 'string') || hasUnreferencedV3Content(item));
     return Object.entries(node).some(([key, child]) => hasUnreferencedV3Content(child, key === 'content'));
 }
 
-/** Deletes the object member a JSON pointer (`/a/0/b`, as Ajv's instancePath) names, in place. */
+const pointerKeys = (pointer: string): string[] => pointer.split('/').slice(1).map((k) => k.replaceAll('~1', '/').replaceAll('~0', '~'));
+
+/** The value a JSON pointer (`/a/0/b`, as Ajv's instancePath) names; undefined when the path does not exist. */
+function valueAt(root: unknown, pointer: string): unknown {
+    return pointerKeys(pointer).reduce<unknown>((node, k) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[k] : undefined), root);
+}
+
+/** Deletes the object member a JSON pointer names, in place. */
 function deleteAt(root: unknown, pointer: string): void {
-    const keys = pointer.split('/').slice(1).map((k) => k.replaceAll('~1', '/').replaceAll('~0', '~'));
+    const keys = pointerKeys(pointer);
     const last = keys.pop();
-    const parent = keys.reduce<unknown>((node, k) => (node && typeof node === 'object' ? (node as Record<string, unknown>)[k] : undefined), root);
+    const parent = valueAt(root, keys.map((k) => `/${k.replaceAll('~', '~0').replaceAll('/', '~1')}`).join(''));
     if (last !== undefined && parent && typeof parent === 'object' && !Array.isArray(parent)) delete (parent as Record<string, unknown>)[last];
 }
 
@@ -114,7 +128,7 @@ function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: 
     if (p.status !== 200) return `${label}: answered ${p.status} ${p.text.slice(0, 160)}`;
     // The answer itself must be one that can show the bug: a key with a token that lacks attributes is a new failure.
     const own = rowBug && DOCUMENT_BUGS.find((b) => b.bug === rowBug.bug && b.canShow(p.json));
-    const isOwn = (x: Violation): boolean => !!own && own.is(x);
+    const isOwn = (x: Violation): boolean => !!own && own.is(x, p.json);
     const all = v.validate(use, p.json);
     const mine = all.filter(isOwn);
     let violations = all.filter((x) => !isOwn(x));
