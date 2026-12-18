@@ -847,27 +847,37 @@ test.describe('enabled controls end in no refusal', () => {
         const dialog = page.getByRole('dialog');
         const trigger = dialog.locator('button[aria-haspopup="listbox"]').first();
         const submit = dialog.getByRole('button', { name: /^(update|submit)$/i }).first();
-        // bug draft: Update Owner, Update Group and Update RA Profile are offered to the owner of a certificate, but their lists stay empty
-        // the page is shown and the controls are reached before this point: only a failure of the dialogs below is the known bug
-        try {
-            for (const [name, button, multi] of [
-                ['Update Owner', certificatePage.updateOwnerButton, false],
-                ['Update Group', certificatePage.updateGroupButton, true],
-                ['Update RA Profile', certificatePage.updateRaProfileButton, false],
-            ] as const) {
-                await expect(button, `${name} is enabled for the owner`).toBeEnabled();
-                await button.click();
-                await expect(dialog, `${name} opens its dialog`).toBeVisible();
-                if (multi) await chooseOptions(page, trigger, [/./]);
-                else await chooseOption(page, trigger, /./);
-                await expect(submit, `${name}: the dialog can be submitted`).toBeEnabled();
-                await submit.click();
-                await expect(dialog, `${name}: the dialog closes after the submit`).toBeHidden({ timeout: 15_000 });
-                await expect(accessDenied(page), `${name} ends in no Access denied`).toHaveCount(0);
+        const refusals: string[] = [];
+        page.on('response', (response) => {
+            if (response.status() === 403 && response.request().method() !== 'GET') refusals.push(`${response.request().method()} ${response.url()}`);
+        });
+        // Update Owner last: a completed owner change takes the certificate away from the account
+        for (const [name, button, multi] of [
+            ['Update Group', certificatePage.updateGroupButton, true],
+            ['Update RA Profile', certificatePage.updateRaProfileButton, false],
+            ['Update Owner', certificatePage.updateOwnerButton, false],
+        ] as const) {
+            if (await button.isDisabled()) {
+                await expectDisabledWithPermissionTooltip(button, `${name} is not offered: disabled with the missing-permission tooltip`);
+                continue;
             }
-        } catch (error) {
-            test.fail(true, 'The owner is offered Update Owner, Update Group and Update RA Profile, and their lists are empty');
-            throw error;
+            await button.click();
+            await expect(dialog, `${name} opens its dialog`).toBeVisible();
+            // bug draft: the controls are offered to the owner, but the lists in their dialogs stay empty
+            try {
+                await expect(trigger, `${name}: the dialog offers a list to choose from`).toBeEnabled({ timeout: 5_000 });
+            } catch (error) {
+                test.fail(true, 'The owner is offered Update Owner, Update Group and Update RA Profile, and their lists are empty');
+                throw error;
+            }
+            if (multi) await chooseOptions(page, trigger, [/./]);
+            else await chooseOption(page, trigger, /./);
+            await expect(submit, `${name}: the dialog can be submitted`).toBeEnabled();
+            await submit.click();
+            await expect(dialog, `${name}: the dialog closes after the submit`).toBeHidden({ timeout: 15_000 });
+            await page.waitForLoadState('networkidle');
+            await expect(accessDenied(page), `${name} ends in no Access denied`).toHaveCount(0);
+            expect(refusals, `${name}: no write request was refused with 403`).toEqual([]);
         }
     });
 });
