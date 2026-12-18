@@ -172,7 +172,8 @@ test.describe('Key operations', { tag: tags.api }, () => {
                     ?? [{ name: selector?.name ?? 'signatureAlgorithm', uuid: selector?.uuid, version: 'v2', contentType: 'string', content: [{ reference: 'ML-DSA-65', data: 'ML-DSA-65' }] }];
                 const res = await signWithItem(api, itemRef(c, 'private', m), data, wrong);
                 expect(res.status()).toBe(422);
-                expect(await res.text()).toMatch(/does not fit the signing key|not supported|unavailable|name no operation this connector can perform/i);
+                // core#3072: a connector refusal of the signing request is answered in core's words with the error code (the request carries the token's secrets).
+                expect(await res.text()).toMatch(/does not fit the signing key|not supported|unavailable|name no operation this connector can perform|The connector refused the signing request \(PARAMETER_UNSUPPORTED\)/i);
             });
             await test.step('Unrelated ids → 422 "Token, token profile, key and key item in the request are not associated."', async () => {
                 const res = await signWithItem(api, { ...itemRef(c, 'private', a), keyUuid: b.uuid }, data, sig);
