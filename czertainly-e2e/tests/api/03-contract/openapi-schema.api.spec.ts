@@ -70,14 +70,16 @@ function knownBug(row: string, bug: string, known: readonly string[], bodies: re
 
 /**
  * Validates a 200 body against `use`; adds the extra members as an annotation; returns the violations text (empty = conforming).
- * Only a row that carries a bug passes `rowBug`: the violations of that one bug are left out of the text and pushed to
- * `rowBug.known` as `<bug> <label> <path>`. Every other violation, a different filed bug's included, fails the row.
+ * Only a row that carries a bug passes `rowBug`: the violations of that one bug, in an answer that can show it, are left out
+ * of the text and pushed to `rowBug.known` as `<bug> <label> <path>`. Every other violation, a different filed bug's
+ * included, fails the row.
  */
 function conformity(v: OpenApiValidator, testInfo: { annotations: Array<{ type: string; description?: string }> }, label: string, p: ApiAnswer, use: SchemaUse, rowBug?: { bug: string; known: string[] }): string {
     if (p.status !== 200) return `${label}: answered ${p.status} ${p.text.slice(0, 160)}`;
     const all = v.validate(use, p.json);
     const violations = all.filter((x) => {
-        const bug = rowBug && DOCUMENT_BUGS.find((b) => b.bug === rowBug.bug && b.is(x));
+        // The answer itself must be one that can show the bug: a key with a token that lacks attributes is a new failure.
+        const bug = rowBug && DOCUMENT_BUGS.find((b) => b.bug === rowBug.bug && b.is(x) && b.canShow(p.json));
         if (!bug) return true;
         rowBug.known.push(`${bug.bug} ${label} ${x.instancePath}`);
         testInfo.annotations.push({ type: 'known-bug', description: `${bug.bug}: ${label} ${x.instancePath} ${x.message}` });
