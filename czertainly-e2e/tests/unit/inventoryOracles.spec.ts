@@ -528,6 +528,11 @@ test('EQUALS alone passes for the four documented Crypto Assets observation filt
     expect(catalogueProblems(withSuggestions, { configurable: true }).problems, 'application, producer host and service may come as a list of suggestions').toEqual([
         'property:CKI_NAME: EQUALS alone is documented for the Crypto Assets observation filters only (interfaces CryptographicAssetController)',
     ]);
+    const wrongTypes = [{ filterFieldSource: 'property', searchFieldData: [field('CBOM_ASSET_APPLICATION', 'number'), { ...field('CBOM_ASSET_PORT', 'list'), multiValue: true, value: [443] }] }];
+    expect(catalogueProblems(wrongTypes, { configurable: true }).problems, 'each observation filter keeps its documented type').toEqual([
+        'property:CBOM_ASSET_APPLICATION: type number; this observation filter comes as string or list only (core#3090)',
+        'property:CBOM_ASSET_PORT: type list; this observation filter comes as number only (core#3090)',
+    ]);
 });
 
 test('EQUALS alone on a custom attribute is refused as a property-only kind', () => {
