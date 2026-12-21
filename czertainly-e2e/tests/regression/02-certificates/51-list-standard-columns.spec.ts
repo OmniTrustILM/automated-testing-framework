@@ -87,7 +87,6 @@ test.describe('Certificate list: standard columns', { tag: tags.regression }, ()
             row: 'groups-cell-widths',
             prio: 'P2',
             issue: ISSUE,
-            bug: 'fe-administrator#2565',
             rule: [
                 '"A multi-valued attribute shows its first value and a count, and does not wrap the row." fe-administrator#2017 AC5',
                 '"Rendering must handle absent and multi-valued cells without collapsing the table." ilm#133 Constraints',
@@ -130,7 +129,6 @@ test.describe('Certificate list: standard columns', { tag: tags.regression }, ()
                     expect(cells).toEqual([expect.stringContaining('+1')]);
                 });
             }
-            test.fail(true, 'fe-administrator#2565: a first group name in a narrow width band crashes the certificate list (React #185)');
             expect(crashed, 'first group lengths whose list showed the error boundary instead of the table').toEqual([]);
         },
     );
