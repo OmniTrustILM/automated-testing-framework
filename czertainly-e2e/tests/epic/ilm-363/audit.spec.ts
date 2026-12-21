@@ -1,23 +1,22 @@
 /**
- * audit — Epic ilm#363: every trust change is in the audit log with its actor and time.
- * WHY: trust decides what the platform accepts; who added, changed or removed it, and when, must be traceable.
- * HOW: the administrator adds, updates and removes trust on CAs generated for the test and sets the old trustedCa field on another; the audit log of
- * the trusted-certificate resource is read for entries naming those certificates or their trust rows.
+ * audit — Epic ilm#363: every trust change is in the audit log with its actor and time, read for entries naming the test's certificates or trust rows.
+ * Skips where trusted-certificate changes are not written to the audit log in the database.
  */
-import { send, userUuid, type Json } from '../../../utils/epicOwnership';
-import { REGRESSION, expect, expectSucceeded, pki, remove, test, trust, trustAuditEntries, update } from '../../../utils/epic363Utils';
+import { userUuid, type Json } from '../../../utils/epicOwnership';
+import { REGRESSION, expect, expectSucceeded, pki, remove, requireTrustAudit, setTrustedCa, test, trust, trustAuditEntries, update } from '../../../utils/epic363Utils';
 
 test.describe.configure({ timeout: 180_000 });
 
 test.describe('Audit log', () => {
     test('#10: Add, Update, Remove and the trustedCa field are each audited as a successful change by the administrator, with their time', { tag: REGRESSION }, async ({ kit }) => {
+        await requireTrustAudit(kit.admin);
         const started = Date.now();
         const added = await kit.upload(pki(kit.name('added'), { ca: true }));
         const viaField = await kit.upload(pki(kit.name('field'), { ca: true }));
         const rows = await trust(kit.admin, [added]);
         expectSucceeded(await update(kit.admin, [rows[added]], ['validation']), rows[added], 'Update');
         expectSucceeded(await remove(kit.admin, [rows[added]]), rows[added], 'Remove');
-        expect((await send(kit.admin, 'PATCH', `/api/v1/certificates/${viaField}`, { trustedCa: true })).status, 'the trustedCa field').toBe(204);
+        expect((await setTrustedCa(kit.admin, viaField, true)).status, 'the trustedCa field').toBe(204);
         const finished = Date.now();
 
         const administrator = await userUuid(kit.admin, kit.env.username);

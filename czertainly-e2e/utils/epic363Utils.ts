@@ -1,19 +1,20 @@
 /**
- * epic363Utils — Epic ilm#363 (unified trusted certificate management): the `kit` fixture (the administrator's context and a Cleanup that removes
- * trust before it deletes the certificates), certificates with any validity, and the trusted-certificate API (v2, and the deprecated v1).
- *
- * The run guard refuses every write to `trustedCertificates` (a platform-level resource), so these tests use the administrator's raw context, as the
- * other Epic tests do, and touch only certificates they uploaded themselves. The one exception is the deployment-bundle certificate, which the
- * tests read and send only requests the platform must refuse (tests/epic/ilm-363/deployment.spec.ts).
+ * epic363Utils — Epic ilm#363 (unified trusted certificate management): the `kit` fixture, certificates with any validity, and the trusted-certificate API.
+ * The run guard refuses writes to `trustedCertificates`, so the tests use the administrator's raw context and touch only certificates they uploaded.
  */
 import { request as playwrightRequest, test as base, expect, type APIRequestContext } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import * as forge from 'node-forge';
 import { loadEnv, type TestEnv } from './env';
+import { listMyNotifications } from './epic369Utils';
 import { Cleanup, adminApi, send, sendOk, uploadAndFind, type Json } from './epicOwnership';
 import { deleteKeyIfOrphaned, getCertificateKeyUuid } from './keyUtils';
 import type { ApiAnswer } from './regression/apiReads';
+import { certificateHistory, certificateDetail as readCertificate } from './regression/inventory/groupProbes';
+import { auditGate } from './regression/inventory/oracles/auditLog';
 import { newKeyPair, sha256Hex } from './regression/pkiBuilders';
+
+export { certificateHistory };
 
 export const EPIC = '@epic-363';
 /** Deterministic API checks: they also run in the nightly regression. */
@@ -50,11 +51,9 @@ export const REFUSAL = {
 } as const;
 
 /** The refusal of an inventory delete of a trusted certificate (the single delete names the common name; the bulk delete writes `<empty>` for none). */
-export function deleteRefusal(commonName: string, uuid: string, deployment = false): string {
-    return `Could not delete certificate ${commonName} with UUID ${uuid}: ${deployment ? REFUSAL.deploymentDelete : REFUSAL.trustedDelete}`;
+export function deleteRefusal(commonName: string, uuid: string, reason: string = REFUSAL.trustedDelete): string {
+    return `Could not delete certificate ${commonName} with UUID ${uuid}: ${reason}`;
 }
-
-// ---------------------------------------------------------------------------------------------------------------- certificates
 
 export interface Pki {
     cn: string;
@@ -103,8 +102,8 @@ export function pki(cn: string, opts: PkiOptions = {}): Pki {
 }
 
 /** A root CA, an intermediate CA under it and a leaf under the intermediate. */
-export function hierarchy(name: (suffix: string) => string, opts: { rootSuffix?: string } = {}): { root: Pki; intermediate: Pki; leaf: Pki } {
-    const root = pki(name(opts.rootSuffix ?? 'root'), { ca: true });
+export function hierarchy(name: (suffix: string) => string): { root: Pki; intermediate: Pki; leaf: Pki } {
+    const root = pki(name('root'), { ca: true });
     const intermediate = pki(name('int'), { ca: true, issuer: root });
     const leaf = pki(name('leaf'), { issuer: intermediate, validFor: 90 * DAY });
     return { root, intermediate, leaf };
@@ -112,10 +111,8 @@ export function hierarchy(name: (suffix: string) => string, opts: { rootSuffix?:
 
 export const base64 = (text: string | Buffer): string => Buffer.from(text).toString('base64');
 
-// ---------------------------------------------------------------------------------------------------------------- reads
-
 export async function certificateDetail(api: APIRequestContext, uuid: string): Promise<Json> {
-    return (await sendOk(api, 'GET', `/api/v1/certificates/${uuid}`)).json as Json;
+    return (await readCertificate(api, uuid)) as Json;
 }
 
 /** The certificate's trust, or undefined when it is not trusted. */
@@ -123,18 +120,31 @@ export async function trustOf(api: APIRequestContext, certificateUuid: string): 
     return (await certificateDetail(api, certificateUuid)).trust ?? undefined;
 }
 
+/** The deprecated certificate update of the validation trust; the raw answer, as the tests expect 204, 403 or 422. */
+export const setTrustedCa = (api: APIRequestContext, uuid: string, trusted: boolean): Promise<ApiAnswer> =>
+    send(api, 'PATCH', `/api/v1/certificates/${uuid}`, { trustedCa: trusted });
+
 export const sortedPurposes = (purposes: readonly string[] | undefined): string[] => [...(purposes ?? [])].sort();
 
+/** Validates the certificate now, so the status read next is computed after everything the test changed. */
+export async function validateNow(api: APIRequestContext, uuid: string): Promise<void> {
+    await sendOk(api, 'GET', `/api/v1/certificates/${uuid}/validate`);
+}
+
 /** Polls the stored validation status (revalidation after a trust change is queued, so it is not there at once). */
-export async function expectValidationStatus(api: APIRequestContext, uuid: string, expected: string | RegExp, label: string, timeout = 180_000): Promise<void> {
-    const poll = expect.poll(async () => String((await certificateDetail(api, uuid)).validationStatus), { message: `${label}: validation status`, timeout, intervals: [3_000] });
-    if (typeof expected === 'string') await poll.toBe(expected);
-    else await poll.toMatch(expected);
+export async function expectValidationStatus(api: APIRequestContext, uuid: string, expected: string, label: string, timeout = 180_000): Promise<void> {
+    await expect.poll(async () => String((await certificateDetail(api, uuid)).validationStatus), { message: `${label}: validation status`, timeout, intervals: [3_000] }).toBe(expected);
 }
 
 /** The platform's certificate settings (read only). */
 export async function validationSettings(api: APIRequestContext): Promise<{ enabled?: boolean; expiringThreshold?: number }> {
     return (((await sendOk(api, 'GET', '/api/v1/settings/platform')).json as Json).certificates?.validation ?? {}) as { enabled?: boolean; expiringThreshold?: number };
+}
+
+/** Skips the test when trust changes are not written to the audit log in the database (output, module or resource filtered out). */
+export async function requireTrustAudit(api: APIRequestContext): Promise<void> {
+    const gate = auditGate((await sendOk(api, 'GET', '/api/v1/settings/logging')).json, 'core', 'trustedCertificates');
+    test.skip(!gate.enabled, `trusted-certificate changes are not in the audit log: ${gate.why}`);
 }
 
 /** The inventory certificates (archived ones too) that match the filters. */
@@ -151,15 +161,13 @@ export async function inventoryByFingerprint(api: APIRequestContext, fingerprint
     return searchInventory(api, [property('FINGERPRINT', 'EQUALS', fingerprint)]);
 }
 
-// ---------------------------------------------------------------------------------------------------------------- v2 API
-
 export interface BulkItem { reference: string; uuid?: string; success: boolean; message?: string }
 
 export const add = (api: APIRequestContext, body: unknown): Promise<ApiAnswer> => send(api, 'POST', TRUSTED, body);
 export const addByUuids = (api: APIRequestContext, certificateUuids: string[], purposes: Purpose[] = ['validation']): Promise<ApiAnswer> =>
     add(api, { certificateUuids, purposes });
-export const addByFile = (api: APIRequestContext, file: string | Buffer, purposes: Purpose[] = ['validation']): Promise<ApiAnswer> =>
-    add(api, { certificateContent: base64(file), purposes });
+export const addByFile = (api: APIRequestContext, file: string | Buffer): Promise<ApiAnswer> =>
+    add(api, { certificateContent: base64(file), purposes: ['validation'] });
 export const update = (api: APIRequestContext, uuids: string[], purposes: Purpose[]): Promise<ApiAnswer> => send(api, 'PATCH', TRUSTED, { uuids, purposes });
 export const remove = (api: APIRequestContext, uuids: string[]): Promise<ApiAnswer> => send(api, 'DELETE', TRUSTED, { uuids });
 export const platform = async (api: APIRequestContext): Promise<Json> => (await sendOk(api, 'GET', `${TRUSTED}/platform`)).json as Json;
@@ -186,9 +194,9 @@ export function expectRefusedItem(answer: ApiAnswer, reference: string, message:
     expect(itemOf(answer, reference), `${label}: refused with its reason`).toMatchObject({ success: false, message });
 }
 
-/** Adds every certificate with the purposes and returns the trust row uuid of each, by certificate uuid. */
-export async function trust(api: APIRequestContext, certificateUuids: string[], purposes: Purpose[] = ['validation']): Promise<Record<string, string>> {
-    const answer = await addByUuids(api, certificateUuids, purposes);
+/** Trusts every certificate for validation and returns the trust row uuid of each, by certificate uuid. */
+export async function trust(api: APIRequestContext, certificateUuids: string[]): Promise<Record<string, string>> {
+    const answer = await addByUuids(api, certificateUuids);
     const rows: Record<string, string> = {};
     for (const uuid of certificateUuids) {
         const item = expectSucceeded(answer, uuid, `trust ${uuid}`);
@@ -212,8 +220,6 @@ export async function ownRows(api: APIRequestContext, prefix: string, extra: Jso
     return (await listTrusted(api, { ...request, filters: [subjectContains(prefix), ...extra] })).items;
 }
 
-// ---------------------------------------------------------------------------------------------------------------- inventory delete and archive
-
 /** The asynchronous bulk delete: answers at once, deletes in the background. */
 export async function bulkDelete(api: APIRequestContext, uuids: string[]): Promise<void> {
     const answer = await send(api, 'POST', '/api/v1/certificates/delete', { uuids });
@@ -225,12 +231,6 @@ export async function expectGone(api: APIRequestContext, uuid: string, label: st
     await expect.poll(async () => (await send(api, 'GET', `/api/v1/certificates/${uuid}`)).status, { message: `${label} is deleted`, timeout, intervals: [3_000] }).toBe(404);
 }
 
-/** The certificate's event history, newest first as Core serves it. */
-export async function certificateHistory(api: APIRequestContext, uuid: string): Promise<Json[]> {
-    const body = (await sendOk(api, 'GET', `/api/v1/certificates/${uuid}/history`)).json as Json;
-    return (Array.isArray(body) ? body : (body.items ?? [])) as Json[];
-}
-
 /** A failed delete in the history whose message ends with the reason. */
 export async function expectFailedDeleteInHistory(api: APIRequestContext, uuid: string, reason: string, label: string): Promise<void> {
     await expect.poll(async () => (await certificateHistory(api, uuid)).some((e) => e.event === 'Delete Certificate' && e.status === 'FAILED' && String(e.message ?? '').endsWith(reason)), {
@@ -240,8 +240,6 @@ export async function expectFailedDeleteInHistory(api: APIRequestContext, uuid: 
 
 export const archive = (api: APIRequestContext, uuid: string): Promise<ApiAnswer> => sendOk(api, 'PATCH', `/api/v1/certificates/${uuid}/archive`);
 export const bulkArchive = (api: APIRequestContext, uuids: string[]): Promise<ApiAnswer> => sendOk(api, 'PATCH', '/api/v1/certificates/archive', uuids);
-
-// ---------------------------------------------------------------------------------------------------------------- audit log
 
 /** The audit entries of the trusted-certificate resource from the last 15 minutes whose record names one of the uuids (an entry is published asynchronously). */
 export async function trustAuditEntries(api: APIRequestContext, uuids: string[]): Promise<Json[]> {
@@ -255,8 +253,6 @@ export async function trustAuditEntries(api: APIRequestContext, uuids: string[])
         return uuids.some((uuid) => text.includes(uuid.toLowerCase()));
     });
 }
-
-// ---------------------------------------------------------------------------------------------------------------- cleanup
 
 /**
  * Removes the trust of the test's certificates before the Cleanup deletes them (a trusted certificate cannot be deleted). Certificates
@@ -313,20 +309,11 @@ export function notificationCleanup(admin: APIRequestContext, cleanup: Cleanup, 
     });
 }
 
-/** The requester's notifications whose message names one of the certificates, read and unread. */
+/** The requester's notifications whose message or detail names one of the certificates, read and unread. */
 export async function refusalNotifications(api: APIRequestContext, certificateUuids: string[]): Promise<Json[]> {
-    const found: Json[] = [];
-    for (let page = 1; page <= 50; page++) {
-        const body = (await sendOk(api, 'GET', `/api/v1/notifications?unread=false&itemsPerPage=100&pageNumber=${page}`)).json as Json;
-        for (const n of (body.items ?? []) as Json[]) {
-            if (certificateUuids.some((uuid) => String(n.message ?? '').includes(uuid) || String(n.detail ?? '').includes(uuid))) found.push(n);
-        }
-        if (page >= Number(body.totalPages ?? 1)) break;
-    }
-    return found;
+    const names = (n: Json) => certificateUuids.some((uuid) => String(n.message ?? '').includes(uuid) || String(n.detail ?? '').includes(uuid));
+    return ((await listMyNotifications(api)) as unknown as Json[]).filter(names);
 }
-
-// ---------------------------------------------------------------------------------------------------------------- the fixture
 
 export interface Kit {
     env: TestEnv;
@@ -339,13 +326,15 @@ export interface Kit {
     name(suffix: string): string;
     /** Uploads as the administrator, waits until it is in the inventory and returns its uuid; trust and certificate are removed after the test. */
     upload(cert: Pki): Promise<string>;
-    /** A certificate a trust request may store (an add by file): looked up by fingerprint and removed after the test. */
-    expectMaybeStored(cert: Pki): void;
+    /** Registers the cleanup of a certificate a trust request may store (an add by file): it is looked up by fingerprint after the test. */
+    cleanUpIfStored(cert: Pki): void;
     /**
      * A certificate the test deletes itself: the cleanup no longer expects it in the inventory (it still removes it if the delete was wrongly
      * refused), and its key, which Core keeps after the delete, is removed after the test when nothing else uses it.
      */
     willDelete(uuid: string): Promise<void>;
+    /** The time the test started, less a minute: a key created after it belongs to the test. */
+    startedAt: Date;
 }
 
 /** A short, run-unique name prefix (a common name holds 64 characters at most): `e363-<label>-<time><random>`. */
@@ -368,6 +357,7 @@ async function openKit(label: string): Promise<{ kit: Kit; close: () => Promise<
         cleanup,
         trustWatch,
         prefix,
+        startedAt,
         name: (suffix) => `${prefix}-${suffix}.example.test`,
         async upload(cert) {
             const uuid = await uploadAndFind(admin, admin, cleanup, { pem: cert.pem, fingerprint: cert.fingerprint });
@@ -375,7 +365,7 @@ async function openKit(label: string): Promise<{ kit: Kit; close: () => Promise<
             fingerprints.set(uuid, cert.fingerprint);
             return uuid;
         },
-        expectMaybeStored(cert) {
+        cleanUpIfStored(cert) {
             cleanup.certificate(cert.fingerprint);
             trustWatch.fingerprint(cert.fingerprint);
         },

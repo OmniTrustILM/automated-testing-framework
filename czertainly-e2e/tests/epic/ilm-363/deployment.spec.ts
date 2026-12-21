@@ -1,12 +1,7 @@
 /**
- * deployment — Epic ilm#363 on a self-hosted deployment: platform trust comes from the deployment bundle (Helm `trusted.certificates` or the operator's
- * Platform resource), is read-only in ILM, and the deprecated v1 API manages nothing.
- * WHY: on self-hosted deployments ILM must show the bundle's certificates as platform trust it cannot change, refuse every request that would change
- * it, and keep the v1 API of 2.20.0 clients from creating platform trust it cannot apply.
- * HOW: the platform read and the list are read; requests are sent with certificates generated for the test. The probes against the bundle's own
- * certificate send only requests the platform must refuse (Epic workflow only, not the nightly): if one were accepted, the deployment would miss
- * that certificate's row or inventory entry until Core next starts and syncs the bundle again.
- * The self-hosted tests skip where platform trust is managed (SaaS), and the bundle tests also skip without a bundle; the reconcile-job check runs everywhere.
+ * deployment — Epic ilm#363 on a self-hosted deployment: platform trust comes from the deployment bundle, is read-only in ILM, and the v1 API manages
+ * nothing. Skips where platform trust is managed (SaaS) or there is no bundle. The probe of the bundle's own certificate is @disruptive: a request
+ * wrongly accepted would leave its row or inventory entry missing until a Core instance next starts and syncs the bundle again.
  */
 import { randomUUID } from 'node:crypto';
 import { expectRefused } from '../../../utils/regression/errorContract';
@@ -84,7 +79,7 @@ test.describe('Self-hosted platform trust', () => {
         }
 
         const ca = pki(kit.name('v1'), { ca: true });
-        kit.expectMaybeStored(ca);
+        kit.cleanUpIfStored(ca);
         expectRefused(await send(kit.admin, 'POST', V1_TRUSTED, { certificateContent: base64(ca.pem) }), { status: 422, text: REFUSAL.v1NotManaged, what: 'v1 create' });
         expect(await inventoryByFingerprint(kit.admin, ca.fingerprint), 'the refused create stores nothing').toEqual([]);
     });
@@ -115,7 +110,8 @@ test.describe('Self-hosted platform trust', () => {
 });
 
 test.describe('The deployment bundle\'s certificate refuses every change (probes)', () => {
-    test('#9 #24: the bundle\'s certificate cannot lose its platform purpose or its trust, or be deleted from the inventory, while the test\'s certificates in the same requests go through', { tag: EPIC_ONLY }, async ({ kit }) => {
+    // @disruptive: kept out of runs on shared environments, since a guard that regressed would change the deployment's own certificate
+    test('#9 #24: the bundle\'s certificate cannot lose its platform purpose or its trust, or be deleted from the inventory, while the test\'s certificates in the same requests go through', { tag: [...EPIC_ONLY, '@disruptive'] }, async ({ kit }) => {
         const rows = await requireBundle(kit);
         const bundle = rows.find((r) => sortedPurposes(r.purposes).join() === 'platform') ?? rows[0];
         const before = sortedPurposes(bundle.purposes);
@@ -136,18 +132,18 @@ test.describe('The deployment bundle\'s certificate refuses every change (probes
         expectRefusedItem(await update(kit.admin, [bundle.uuid], ['validation']), bundle.uuid, REFUSAL.deployment, 'Update dropping the platform purpose');
 
         expectRefused(await send(kit.admin, 'DELETE', `/api/v1/certificates/${bundleCert}`), {
-            status: 422, text: deleteRefusal(commonName || 'null', bundleCert, true), what: 'the single delete of the bundle certificate',
+            status: 422, text: deleteRefusal(commonName || 'null', bundleCert, REFUSAL.deploymentDelete), what: 'the single delete of the bundle certificate',
         });
 
         await bulkDelete(kit.admin, [bundleCert, doomed]);
         await expectGone(kit.admin, doomed, 'the test\'s certificate in the same bulk delete');
         await expect.poll(async () => (await refusalNotifications(kit.admin, [bundleCert])).filter((n) => !earlier.has(String(n.uuid))).map((n) => n.detail), {
             message: 'the requester is told the bundle certificate was skipped', timeout: 60_000, intervals: [3_000],
-        }).toContain(deleteRefusal(commonName || '<empty>', bundleCert, true));
+        }).toContain(deleteRefusal(commonName || '<empty>', bundleCert, REFUSAL.deploymentDelete));
 
         const after = (await listTrusted(kit.admin, { filters: [property('TRUSTED_CERTIFICATE_FINGERPRINT', 'EQUALS', String(bundle.thumbprint))] })).items;
         expect(after.map((r) => r.uuid), 'the bundle row is still there').toEqual([bundle.uuid]);
         expect(sortedPurposes(after[0].purposes), 'with the same purposes').toEqual(before);
-        expect((await send(kit.admin, 'GET', `/api/v1/certificates/${bundleCert}`)).status, 'the bundle certificate is still in the inventory').toBe(200);
+        expect((await certificateDetail(kit.admin, bundleCert)).uuid, 'the bundle certificate is still in the inventory').toBe(bundleCert);
     });
 });

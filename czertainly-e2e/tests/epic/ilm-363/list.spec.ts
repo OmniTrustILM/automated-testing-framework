@@ -1,14 +1,12 @@
 /**
- * list — Epic ilm#363: the trusted-certificate list (paging, filters, sorting, row fields), the expiry mark and its threshold, and the inventory "Trusted for" filter.
- * WHY: the section must cover the whole list, not the page shown; the expiry mark follows the expiring threshold; the inventory filter must agree with the section.
- * HOW: the administrator trusts CAs generated for the test and reads POST /v2/trustedCertificates/list and POST /v1/certificates. The list is shared, so
- * every request also filters on the test's subject prefix, and the expectations are about the test's rows only.
+ * list — Epic ilm#363: the trusted-certificate list (paging, filters, sorting, row fields), the expiry mark and its threshold, and the inventory
+ * "Trusted for" filter. The list is shared, so every request also filters on the test's subject prefix.
  */
 import { expectRefused } from '../../../utils/regression/errorContract';
-import { send, sendOk } from '../../../utils/epicOwnership';
+import { send } from '../../../utils/epicOwnership';
 import {
-    DAY, REGRESSION, TRUSTED, archive, expect, expectValidationStatus, listTrusted, ownRows, pki, property, searchInventory, subjectContains, test, trust, validationSettings,
-    type Pki,
+    DAY, REGRESSION, TRUSTED, archive, expect, expectValidationStatus, listTrusted, ownRows, pki, property, searchInventory, subjectContains, test, trust, validateNow,
+    validationSettings, type Pki,
 } from '../../../utils/epic363Utils';
 
 test.describe.configure({ timeout: 300_000 });
@@ -76,7 +74,8 @@ test.describe('Paging, filters and sorting', () => {
             expect(items, `sorted by ${field}: all six rows`).toHaveLength(6);
         };
         await sorted(SUBJECT, 'desc', (r) => String(r.subject));
-        await sorted('TRUSTED_CERTIFICATE_ISSUER_DN', 'asc', (r) => String(r.issuer));
+        // descending: the test's issuers already come in ascending order by default, so an ignored sort would pass an ascending check
+        await sorted('TRUSTED_CERTIFICATE_ISSUER_DN', 'desc', (r) => String(r.issuer));
         await sorted('TRUSTED_CERTIFICATE_SERIAL_NUMBER', 'asc', (r) => String(r.serialNumber));
         await sorted('TRUSTED_CERTIFICATE_EXPIRES', 'asc', (r) => Date.parse(String(r.notAfter)));
 
@@ -102,7 +101,7 @@ test.describe('Expiry mark', () => {
             test.info().annotations.push({ type: 'not checked', description: 'certificate validation is off in Platform Settings: the validation status of the expiring CA was not read' });
             return;
         }
-        await sendOk(kit.admin, 'GET', `/api/v1/certificates/${soon}/validate`);
+        await validateNow(kit.admin, soon);
         await expectValidationStatus(kit.admin, soon, 'expiring', 'the trusted CA expiring within the platform threshold');
     });
 });

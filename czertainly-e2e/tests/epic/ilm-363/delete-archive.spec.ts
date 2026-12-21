@@ -1,15 +1,13 @@
 /**
- * delete-archive — Epic ilm#363: the inventory delete of a trusted certificate is refused, the bulk delete skips it and tells the requester, and archive keeps trust.
- * WHY: deleting a trusted certificate would end trust behind the administrator's back; archive is not guarded and must keep the trust as it is.
- * HOW: the administrator trusts CAs generated for the test, deletes and archives them one by one and in bulk, and reads the inventory, the history,
- * the notifications and the trust back. The bulk delete runs in the background, so its results are polled.
+ * delete-archive — Epic ilm#363: the inventory delete of a trusted certificate is refused, the bulk delete skips it and tells the requester (its
+ * results are polled, as it runs in the background), and archive keeps trust.
  */
 import { expectRefused } from '../../../utils/regression/errorContract';
-import { send, sendOk } from '../../../utils/epicOwnership';
+import { send } from '../../../utils/epicOwnership';
 import { createSigningProfile } from '../../../utils/epicVisibility';
 import {
-    REFUSAL, REGRESSION, archive, bulkArchive, bulkDelete, deleteRefusal, expect, expectFailedDeleteInHistory, expectGone, expectSucceeded, expectValidationStatus,
-    hierarchy, notificationCleanup, ownRows, pki, property, refusalNotifications, remove, sortedPurposes, test, trust, trustOf, validationSettings,
+    DAY, REFUSAL, REGRESSION, archive, bulkArchive, bulkDelete, certificateDetail, deleteRefusal, expect, expectFailedDeleteInHistory, expectGone, expectSucceeded,
+    expectValidationStatus, notificationCleanup, ownRows, pki, property, refusalNotifications, remove, sortedPurposes, test, trust, trustOf, validateNow, validationSettings,
 } from '../../../utils/epic363Utils';
 
 test.describe.configure({ timeout: 300_000 });
@@ -58,7 +56,7 @@ test.describe('Delete', () => {
 
         await bulkDelete(kit.admin, [held, other]);
         await expectGone(kit.admin, other, 'the certificate no profile uses');
-        expect((await send(kit.admin, 'GET', `/api/v1/certificates/${held}`)).status, 'the signing certificate stays').toBe(200);
+        expect((await certificateDetail(kit.admin, held)).uuid, 'the signing certificate stays').toBe(held);
         const reason = new RegExp(`^Could not delete certificate .+ with UUID ${held}: it is used by the current version of Signing Profile\\(s\\): ${profileName}\\.$`);
         await expect.poll(async () => (await refusalNotifications(kit.admin, [held])).some((n) => n.message === `Unable to delete certificate ${held}` && reason.test(String(n.detail))), {
             message: 'the requester is notified with the Signing Profile named', timeout: 60_000, intervals: [3_000],
@@ -68,10 +66,10 @@ test.describe('Delete', () => {
 
 test.describe('Archive', () => {
     test('#9 G3: single and bulk archive keep the trust; the section lists the certificates as archived, a leaf stays valid, and Remove clears the trust', { tag: REGRESSION }, async ({ kit }) => {
-        const { root, intermediate, leaf } = hierarchy(kit.name, { rootSuffix: 'single' });
+        // the leaf is issued by the root itself: an intermediate would need trust of its own for the leaf to be valid
+        const root = pki(kit.name('single'), { ca: true });
         const single = await kit.upload(root);
-        await kit.upload(intermediate);
-        const leafUuid = await kit.upload(leaf);
+        const leafUuid = await kit.upload(pki(kit.name('leaf'), { issuer: root, validFor: 90 * DAY }));
         const bulk = await kit.upload(pki(kit.name('bulk'), { ca: true }));
         const untrusted = await kit.upload(pki(kit.name('untrusted')));
         const rows = await trust(kit.admin, [single, bulk]);
@@ -83,14 +81,14 @@ test.describe('Archive', () => {
             expect(trusted?.trustedCertificateUuid, `${label}: the same trust row`).toBe(rows[uuid]);
             expect(sortedPurposes(trusted?.purposes), `${label}: the same purposes`).toEqual(['validation']);
         }
-        expect(((await sendOk(kit.admin, 'GET', `/api/v1/certificates/${untrusted}`)).json as { archived?: boolean }).archived, 'G3: the untrusted certificate is archived by the bulk archive').toBe(true);
+        expect((await certificateDetail(kit.admin, untrusted)).archived, 'G3: the untrusted certificate is archived by the bulk archive').toBe(true);
 
         const archivedRows = await ownRows(kit.admin, kit.prefix, [property('TRUSTED_CERTIFICATE_ARCHIVED', 'EQUALS', true)]);
         expect(archivedRows.map((r) => r.uuid).sort(), 'the section lists both as archived').toEqual([rows[single], rows[bulk]].sort());
         expect(archivedRows.every((r) => r.archived === true), 'each row is marked archived').toBe(true);
 
         if ((await validationSettings(kit.admin)).enabled !== false) {
-            await sendOk(kit.admin, 'GET', `/api/v1/certificates/${leafUuid}/validate`);
+            await validateNow(kit.admin, leafUuid);
             await expectValidationStatus(kit.admin, leafUuid, 'valid', 'the leaf under the archived trusted root');
         } else {
             test.info().annotations.push({ type: 'not checked', description: 'certificate validation is off in Platform Settings: the leaf under the archived root was not validated' });

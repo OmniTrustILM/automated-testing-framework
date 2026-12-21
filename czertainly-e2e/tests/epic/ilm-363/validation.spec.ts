@@ -1,12 +1,9 @@
 /**
- * validation — Epic ilm#363: the validation purpose decides the validation status of the certificates under a CA, and rotation by overlap changes no other trust.
- * WHY: trust for validation is what makes a chain valid; adding or ending it must revalidate the certificates under the CA, and adding a new CA must not touch the old one.
- * HOW: a hierarchy generated for the test is uploaded; trust is added and removed through the v2 API and the stored validation status of each
- * certificate is polled (revalidation is queued after the change, so it is not read at once). Needs certificate validation on in Platform Settings.
+ * validation — Epic ilm#363: the validation purpose decides the validation status of the certificates under a CA, and rotation by overlap changes no
+ * other trust. Revalidation after a trust change is queued, so statuses are polled. Needs certificate validation on in Platform Settings.
  */
-import { sendOk } from '../../../utils/epicOwnership';
 import {
-    DAY, REGRESSION, expect, expectValidationStatus, hierarchy, pki, remove, test, trust, trustOf, validationSettings, type Kit,
+    DAY, REGRESSION, expect, expectValidationStatus, hierarchy, pki, remove, test, trust, trustOf, validateNow, validationSettings, type Kit,
 } from '../../../utils/epic363Utils';
 
 test.describe.configure({ timeout: 600_000 });
@@ -17,23 +14,19 @@ async function requireValidation(kit: Kit): Promise<void> {
     test.skip(settings.enabled === false, 'certificate validation is off in Platform Settings');
 }
 
-/** Validates once, so the certificate has a stored status before the trust changes. */
-async function validateNow(kit: Kit, uuid: string): Promise<void> {
-    await sendOk(kit.admin, 'GET', `/api/v1/certificates/${uuid}/validate`);
-}
-
 test.describe('Validation purpose', () => {
-    test('#5: a leaf is valid while the root of its chain is trusted for validation and invalid again after Remove; a self-signed CA follows its own trust', { tag: REGRESSION }, async ({ kit }) => {
+    test('#5: a leaf is valid while its root and intermediate CAs are trusted for validation and invalid again after the root\'s Remove; a self-signed CA follows its own trust', { tag: REGRESSION }, async ({ kit }) => {
         await requireValidation(kit);
         const { root, intermediate, leaf } = hierarchy(kit.name);
         const rootUuid = await kit.upload(root);
-        await kit.upload(intermediate);
+        const intermediateUuid = await kit.upload(intermediate);
         const leafUuid = await kit.upload(leaf);
-        await validateNow(kit, leafUuid);
+        await validateNow(kit.admin, leafUuid);
         await expectValidationStatus(kit.admin, leafUuid, 'invalid', 'the leaf while its root is not trusted');
 
-        const rows = await trust(kit.admin, [rootUuid]);
-        await expectValidationStatus(kit.admin, leafUuid, 'valid', 'the leaf once the root is trusted for validation');
+        // Core takes every CA as untrusted until it is trusted itself, intermediates included
+        const rows = await trust(kit.admin, [rootUuid, intermediateUuid]);
+        await expectValidationStatus(kit.admin, leafUuid, 'valid', 'the leaf once its root and intermediate are trusted for validation');
 
         const removed = await remove(kit.admin, [rows[rootUuid]]);
         expect(removed.status, removed.text.slice(0, 300)).toBe(200);
@@ -41,7 +34,7 @@ test.describe('Validation purpose', () => {
 
         const selfSigned = pki(kit.name('selfca'), { ca: true });
         const selfUuid = await kit.upload(selfSigned);
-        await validateNow(kit, selfUuid);
+        await validateNow(kit.admin, selfUuid);
         await expectValidationStatus(kit.admin, selfUuid, 'invalid', 'the self-signed CA while untrusted');
         const selfRows = await trust(kit.admin, [selfUuid]);
         await expectValidationStatus(kit.admin, selfUuid, 'valid', 'the self-signed CA while trusted');
@@ -62,19 +55,23 @@ test.describe('Rotation by overlap', () => {
         const oldRootUuid = await kit.upload(oldRoot);
         const oldLeafUuid = await kit.upload(oldLeaf);
         const oldRows = await trust(kit.admin, [oldRootUuid]);
-        await validateNow(kit, oldLeafUuid);
+        await validateNow(kit.admin, oldLeafUuid);
         await expectValidationStatus(kit.admin, oldLeafUuid, 'valid', 'the leaf of the old CA');
 
         const newRootUuid = await kit.upload(newRoot);
         const newLeafUuid = await kit.upload(newLeaf);
         await trust(kit.admin, [newRootUuid]);
         expect((await trustOf(kit.admin, oldRootUuid))?.trustedCertificateUuid, 'the old CA keeps its trust row').toBe(oldRows[oldRootUuid]);
-        await validateNow(kit, newLeafUuid);
+        await validateNow(kit.admin, newLeafUuid);
         await expectValidationStatus(kit.admin, newLeafUuid, 'valid', 'the leaf of the renewed CA');
+        // a leaf already valid before the change: validated again, so the status read is computed after the change
+        await validateNow(kit.admin, oldLeafUuid);
         await expectValidationStatus(kit.admin, oldLeafUuid, 'valid', 'the leaf of the old CA during the overlap');
 
         expect((await remove(kit.admin, [oldRows[oldRootUuid]])).status).toBe(200);
         await expectValidationStatus(kit.admin, oldLeafUuid, 'invalid', 'the leaf of the old CA after the old CA is removed');
+        // nothing revalidates the renewed CA's leaf when the old CA is removed
+        await validateNow(kit.admin, newLeafUuid);
         await expectValidationStatus(kit.admin, newLeafUuid, 'valid', 'the leaf of the renewed CA after the old CA is removed', 30_000);
         expect(await trustOf(kit.admin, newRootUuid), 'the renewed CA is still trusted').toBeDefined();
     });

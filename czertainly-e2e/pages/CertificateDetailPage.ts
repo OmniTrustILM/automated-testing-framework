@@ -40,6 +40,8 @@ export class CertificateDetailPage {
     readonly checkComplianceButton: Locator;
     readonly updateOwnerButton: Locator;
     readonly stateBadge: Locator;
+    /** The "Trusted for" row: the certificate's trust purposes and the Manage or Trust link (Epic ilm#363). */
+    readonly trustRow: Locator;
 
     // Page-wide: the header menu's Copy and Download, the error alert, the Validation tab's widget heading, the SAN widget
     readonly copyButton: Locator;
@@ -77,6 +79,7 @@ export class CertificateDetailPage {
         this.checkComplianceButton = this.certificateProperties.getByTestId('gavel-button');
         this.updateOwnerButton = this.main.getByRole('button', { name: 'Update Owner' });
         this.stateBadge = this.main.locator('tr[data-id="certState"] [data-testid="certificate-status"]');
+        this.trustRow = this.main.getByTestId('trusted-certificates-trust-row');
 
         this.copyButton = page.getByRole('button', { name: /^Copy/ });
         this.downloadButton = page.getByRole('button', { name: 'Download' }).first();

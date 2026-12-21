@@ -1,20 +1,17 @@
 /**
- * section-ui — Epic ilm#363: Settings > Trusted Certificates and the certificate detail, as the administrator uses them.
- * WHY: the section is where trust is managed: the picker must offer only what can be trusted, refusals must be shown next to the certificate, and the
- * self-hosted deployment's platform trust must be visibly read-only.
- * HOW: the administrator uploads certificates generated for the test (through the API), works in the section filtered to the test's subject prefix,
- * and reads the result back through the API.
+ * section-ui — Epic ilm#363: Settings > Trusted Certificates and the certificate detail, as the administrator uses them on certificates the test
+ * uploads, filtered to the test's subject prefix. The bundle check needs a self-hosted deployment with a deployment bundle.
  */
 import type { Page } from '@playwright/test';
 import { loginAsSmokeUser } from '../../../fixtures/testFixtures';
-import { sendOk } from '../../../utils/epicOwnership';
 import { PlatformLabels } from '../../../utils/regression/inventory/fieldLabels';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
-import { TrustedCertificatesPage, trustRow } from '../../../pages/TrustedCertificatesPage';
+import { CertificatePage } from '../../../pages/CertificatePage';
+import { TrustedCertificatesPage } from '../../../pages/TrustedCertificatesPage';
 import { assertToast } from '../../../pages/ui/toast';
 import {
-    DAY, EPIC_ONLY, archive, deleteRefusal, expect, inventoryByFingerprint, listTrusted, ownRows, pki, platform, property, sortedPurposes, test, trust, trustOf, validationSettings,
-    type Kit,
+    DAY, EPIC_ONLY, archive, certificateDetail, deleteRefusal, expect, inventoryByFingerprint, listTrusted, ownRows, pki, platform, property, sortedPurposes, test, trust,
+    trustOf, validationSettings, type Kit,
 } from '../../../utils/epic363Utils';
 
 test.describe.configure({ timeout: 300_000 });
@@ -31,13 +28,14 @@ test.describe('Add', () => {
     test('#3 #21 QA-S16: the picker offers untrusted CA and self-signed certificates only; an expired CA in the same add is refused with its reason, and a row opens its certificate', { tag: EPIC_ONLY }, async ({ kit, page }) => {
         const now = Date.now();
         const root = pki(kit.name('root'), { ca: true });
+        const expiredName = kit.name('expired');
         const uuids = {
             root: await kit.upload(root),
             selfSigned: await kit.upload(pki(kit.name('selfsigned'))),
             leaf: await kit.upload(pki(kit.name('leaf'), { issuer: root })),
             trusted: await kit.upload(pki(kit.name('trusted'), { ca: true })),
             archived: await kit.upload(pki(kit.name('archived'), { ca: true })),
-            expired: await kit.upload(pki(kit.name('expired'), { ca: true, notBefore: new Date(now - 30 * DAY), notAfter: new Date(now - DAY) })),
+            expired: await kit.upload(pki(expiredName, { ca: true, notBefore: new Date(now - 30 * DAY), notAfter: new Date(now - DAY) })),
         };
         await trust(kit.admin, [uuids.trusted]);
         await archive(kit.admin, uuids.archived);
@@ -52,9 +50,11 @@ test.describe('Add', () => {
 
         await section.candidate(uuids.root).check();
         await section.candidate(uuids.expired).check();
-        await section.confirmAdd();
-        await expect(section.addResults, 'the result names the refused certificate').toContainText('Not every certificate was added:');
-        await expect(section.addResults).toContainText('Certificate has expired');
+        await section.addConfirm.click();
+        await expect(section.addResults, 'the result says not every certificate was added').toContainText('Not every certificate was added:');
+        await expect(section.addResult(uuids.expired), 'the expired CA\'s item names it').toContainText(expiredName);
+        await expect(section.addResult(uuids.expired), 'and gives its reason').toContainText('Certificate has expired');
+        await expect(section.addResult(uuids.root), 'the added root CA has no item').toHaveCount(0);
         expect(sortedPurposes((await trustOf(kit.admin, uuids.root))?.purposes), 'the root CA is trusted for validation').toEqual(['validation']);
         expect(await trustOf(kit.admin, uuids.expired), 'the expired CA is not trusted').toBeUndefined();
 
@@ -69,7 +69,7 @@ test.describe('Add', () => {
 
     test('#4: an add by file stores a new CA and trusts it, and the dialog closes', { tag: EPIC_ONLY }, async ({ kit, page }) => {
         const ca = pki(kit.name('file'), { ca: true });
-        kit.expectMaybeStored(ca);
+        kit.cleanUpIfStored(ca);
         const { section } = await openSection(page, kit);
         await section.openAdd();
         await section.uploadAndAdd(`${kit.prefix}.pem`, ca.pem);
@@ -92,10 +92,10 @@ test.describe('Update and Remove', () => {
 
         if (read.managed !== true && read.source === 'deployment') {
             await section.openUpdate();
-            await expect(section.purpose(section.updateDialog, 'platform'), 'Platform cannot be changed here').toBeDisabled();
-            await expect(section.updateDialog.getByTestId('trusted-certificates-purpose-platform-deployment-hint'), 'the hint names the deployment configuration').toContainText('deployment configuration');
-            await section.purpose(section.updateDialog, 'validation').uncheck();
-            await expect(section.updateDialog.getByTestId('trusted-certificates-update-use-remove'), 'unticking the last purpose asks for Remove').toContainText('Use Remove for these certificates');
+            await expect(section.purpose('platform'), 'Platform cannot be changed here').toBeDisabled();
+            await expect(section.platformDeploymentHint, 'the hint names the deployment configuration').toContainText('deployment configuration');
+            await section.purpose('validation').uncheck();
+            await expect(section.useRemoveHint, 'unticking the last purpose asks for Remove').toContainText('Use Remove for these certificates');
             await expect(section.updateConfirm, 'the update cannot be confirmed').toBeDisabled();
             await page.keyboard.press('Escape');
             await expect(section.updateDialog).toBeHidden();
@@ -108,7 +108,7 @@ test.describe('Update and Remove', () => {
         await section.removeConfirm.click();
         await expect.poll(() => section.rowUuids(), { message: 'the row is gone from the section' }).toEqual([]);
         expect(await trustOf(kit.admin, uuid), 'no trust left').toBeUndefined();
-        expect((await sendOk(kit.admin, 'GET', `/api/v1/certificates/${uuid}`)).status, 'the certificate is still in the inventory').toBe(200);
+        expect((await certificateDetail(kit.admin, uuid)).uuid, 'the certificate is still in the inventory').toBe(uuid);
     });
 });
 
@@ -125,11 +125,11 @@ test.describe('List', () => {
         const { section, labels } = await openSection(page, kit);
         await section.filterBySubject(labels, kit.prefix);
         await expect.poll(() => section.rowUuids(), { message: 'the test\'s rows, ordered by subject' }).toEqual([rows[soon], rows[later], rows[longLived]]);
-        const headers = await section.main.locator('thead th').allInnerTexts();
-        for (const header of ['Subject DN', 'Issuer DN', 'Serial number', 'Trusted for', 'Expires', 'Status']) {
-            expect(headers.map((h) => h.trim()), `the ${header} column`).toContain(header);
+        const titles = await section.columnTitles();
+        for (const title of ['Subject DN', 'Issuer DN', 'Serial number', 'Trusted for', 'Expires', 'Status']) {
+            expect(titles, `the ${title} column`).toContain(title.toLowerCase());
         }
-        expect(headers.map((h) => h.trim()), 'no platform state column where platform trust is not managed').not.toContain('Platform state');
+        expect(titles, 'no platform state column where platform trust is not managed').not.toContain('platform state');
         await expect(section.pagerSummary, 'the pager counts the filtered list').toHaveText(/ of 3$/);
         for (const row of apiRows) {
             await expect(section.cell('serial', String(row.uuid)), `serial number of ${row.subject}`).toContainText(String(row.serialNumber));
@@ -151,8 +151,7 @@ test.describe('List', () => {
         await section.addFilter(labels, 'Fingerprint', 'EQUALS', String(bundle.thumbprint));
         await expect.poll(() => section.rowUuids(), { message: 'the bundle row' }).toEqual([bundle.uuid]);
         await expect(section.cell('purpose-deployment', String(bundle.uuid)), 'Platform is marked as coming from the deployment configuration').toBeVisible();
-        const headers = (await section.main.locator('thead th').allInnerTexts()).map((h) => h.trim());
-        expect(headers, 'no platform state column').not.toContain('Platform state');
+        expect(await section.columnTitles(), 'no platform state column').not.toContain('platform state');
         if (sortedPurposes(bundle.purposes).join() === 'platform') {
             // selecting sends nothing; the button's state is the point
             await section.select(String(bundle.uuid));
@@ -169,11 +168,11 @@ test.describe('Certificate detail', () => {
         await loginAsSmokeUser(page, kit.env);
         const detail = new CertificateDetailPage(page);
         await detail.goToDetail(uuid);
-        await expect(trustRow(page), 'Trusted for: Validation').toContainText('Validation');
-        await expect(trustRow(page).getByRole('link', { name: 'Manage' }), 'the administrator may manage it').toBeVisible();
+        await expect(detail.trustRow, 'Trusted for: Validation').toContainText('Validation');
+        await expect(detail.trustRow.getByRole('link', { name: 'Manage' }), 'the administrator may manage it').toBeVisible();
 
         await detail.clickAction('delete');
-        await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+        await new CertificatePage(page).deleteConfirmButton.click();
         await assertToast(page, `Failed to delete certificate (422): ${deleteRefusal(cn, uuid)}`, { severity: 'danger' });
         expect((await trustOf(kit.admin, uuid))?.purposes, 'still trusted').toEqual(['validation']);
     });

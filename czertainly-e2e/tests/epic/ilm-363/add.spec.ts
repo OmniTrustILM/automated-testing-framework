@@ -1,8 +1,6 @@
 /**
- * add — Epic ilm#363: adding trust from the inventory and by file, what can be trusted, and the bulk semantics of Add.
- * WHY: Add is the one way to trust a certificate; each certificate of a bulk request is judged on its own and the call fails as a whole only for a malformed request.
- * HOW: the administrator uploads certificates generated for the test and adds them through POST /v2/trustedCertificates; the result items, the
- * certificate's trust and the inventory are read back. Scenario ids are the rows of ilm#515 (QA-S<n>: ilm#557).
+ * add — Epic ilm#363: adding trust from the inventory and by file, what can be trusted, and the bulk semantics of Add (each certificate is judged on
+ * its own). Scenario ids are the rows of ilm#515 (QA-S<n>: ilm#557).
  */
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -13,6 +11,7 @@ import { expectRefused } from '../../../utils/regression/errorContract';
 import { requiredCustomAttributes } from '../../../utils/regression/customAttributes';
 import { CVCA_DER } from '../../../utils/cvcFixtures';
 import { send, sendOk } from '../../../utils/epicOwnership';
+import { deleteKeyIfOrphaned, getCertificateKeyUuid } from '../../../utils/keyUtils';
 import {
     DAY, MINUTE, REFUSAL, REGRESSION, add, archive, addByFile, addByUuids, base64, bulkItems, expect, expectRefusedItem, expectSucceeded, inventoryByFingerprint,
     pki, sortedPurposes, test, trust, trustOf,
@@ -97,7 +96,7 @@ test.describe('Add from the inventory', () => {
 test.describe('Add by file', () => {
     test('#4: a CA that is not in the inventory is stored and trusted; the same file again is refused as already trusted', { tag: REGRESSION }, async ({ kit }) => {
         const ca = pki(kit.name('file'), { ca: true });
-        kit.expectMaybeStored(ca);
+        kit.cleanUpIfStored(ca);
 
         const answer = await addByFile(kit.admin, ca.pem);
         const item = expectSucceeded(answer, ca.fingerprint, 'the uploaded CA (referenced by its SHA-256 fingerprint)');
@@ -115,7 +114,7 @@ test.describe('Add by file', () => {
     test('#4: an expired CA file is refused and not stored', { tag: REGRESSION }, async ({ kit }) => {
         const now = Date.now();
         const expired = pki(kit.name('expiredfile'), { ca: true, notBefore: new Date(now - 30 * DAY), notAfter: new Date(now - DAY) });
-        kit.expectMaybeStored(expired);
+        kit.cleanUpIfStored(expired);
 
         expectRefusedItem(await addByFile(kit.admin, expired.der), expired.fingerprint, REFUSAL.expired, 'the expired CA file');
         await expect.poll(async () => (await inventoryByFingerprint(kit.admin, expired.fingerprint)).length, {
@@ -161,9 +160,16 @@ test.describe('Certificates that are not X.509', () => {
         });
         expect(uploaded.status, `the CVC upload: ${uploaded.text.slice(0, 300)}`).toBe(201);
         const uuid = String((uploaded.json as { uuid: string }).uuid);
-        // registered first, so it runs after the certificate step below: the key Core linked to the CVC goes too
-        await kit.willDelete(uuid);
-        kit.cleanup.add('certificate', `CVC ${uuid}`, () => sendOk(kit.admin, 'DELETE', `/api/v1/certificates/${uuid}`));
+        // Both steps are registered before any other request: the file's certificate left behind would make every CVC test refuse its upload.
+        // The key step runs after the certificate step (the cleanup runs backwards), with the key uuid the certificate step read before its delete.
+        let keyUuid: string | undefined;
+        kit.cleanup.add('key', `key of CVC ${uuid}`, async () => {
+            if (keyUuid) await deleteKeyIfOrphaned(kit.admin, keyUuid, kit.startedAt);
+        });
+        kit.cleanup.add('certificate', `CVC ${uuid}`, async () => {
+            keyUuid ??= await getCertificateKeyUuid(kit.admin, uuid);
+            await sendOk(kit.admin, 'DELETE', `/api/v1/certificates/${uuid}`);
+        });
         kit.trustWatch.certificate(uuid);
 
         expectRefusedItem(await addByUuids(kit.admin, [uuid]), uuid, REFUSAL.notX509, 'the CVC certificate');

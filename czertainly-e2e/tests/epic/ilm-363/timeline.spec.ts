@@ -1,17 +1,12 @@
 /**
- * timeline — Epic ilm#363 (regression risk): the certificate-expiring notification reaches a CA trusted for validation that is not archived, and no other.
- * WHY: after the Epic, validation trust is a purpose of a trust row; the expiry notification must keep following the validation status, which only
- * validation trust makes `expiring` for a CA, and must skip an archived certificate.
- * HOW: a seed uploads three self-signed CAs that expire within the threshold into a group with a notifying trigger: one trusted for validation, one
- * trusted for validation and then archived, one not trusted. One check after the next run of the certificate status job finds them by TIMELINE_ID
- * and removes the timeline. (A CA trusted for the platform only cannot be made on a self-hosted deployment; deployment.spec.ts checks that the
- * bundle's platform-only certificates are not valid for validation, which is why they never reach this notification.)
+ * timeline — Epic ilm#363: the certificate-expiring notification reaches a CA trusted for validation that is not archived, and no other. A seed
+ * makes three expiring CAs (trusted, trusted then archived, untrusted); one check after the next status-job run finds them by TIMELINE_ID.
  */
 import { test, expect } from '../../../fixtures/testFixtures';
 import { recordCleanupFailure } from '../../../utils/cleanupLedger';
 import { findCertificateByFingerprint, uploadCertificate } from '../../../utils/certificateUtils';
 import {
-    EXPIRING_EVENT, ENVIRONMENT, call, cleanupStaleTimelines, cleanupTimeline, createGroup, createNotificationProfile, createNotifyingTrigger,
+    EXPIRING_EVENT, ENVIRONMENT, archiveCertificate, call, cleanupStaleTimelines, cleanupTimeline, createGroup, createNotificationProfile, createNotifyingTrigger,
     findTimelineCertificates, getCertificate, isExpiring, listMyNotifications, notificationsOf, prefixOf, removeEarlierSeed, setGroup, statusJobRuns, userUuidOf, withApi, within,
 } from '../../../utils/epic369Utils';
 import { DAY, pki, trust } from '../../../utils/epic363Utils';
@@ -48,7 +43,7 @@ test.describe('@epic-363 expiry notification timeline', () => {
             await expect.poll(async () => (await getCertificate(api, uuids.trusted)).validationStatus, { message: 'the trusted CA is expiring', timeout: 180_000, intervals: [5_000] }).toBe('expiring');
             await expect.poll(async () => (await getCertificate(api, uuids.archived)).validationStatus, { message: 'the CA to archive is expiring', timeout: 180_000, intervals: [5_000] }).toBe('expiring');
             await expect.poll(async () => (await getCertificate(api, uuids.untrusted)).validationStatus, { message: 'the untrusted CA is invalid', timeout: 180_000, intervals: [5_000] }).toBe('invalid');
-            await call(api, 'patch', `/v1/certificates/${uuids.archived}/archive`);
+            await archiveCertificate(api, uuids.archived);
             const notified = await listMyNotifications(api);
             for (const uuid of Object.values(uuids)) expect(notificationsOf(notified, uuid).filter(isExpiring), 'no expiring notification before the job run').toHaveLength(0);
         });

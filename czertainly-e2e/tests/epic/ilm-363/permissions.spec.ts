@@ -1,9 +1,6 @@
 /**
- * permissions — Epic ilm#363: only the trusted-certificate permission changes trust, through the v2 API, the old trustedCa field and the section.
- * WHY: trust decides what the platform accepts; an owner or a certificate editor must not be able to change it, and each trust action needs its own grant.
- * HOW: the persona account P (EPIC_USER_P_*) is given one role per scenario (utils/epicVisibility Persona; its own roles are put back after each
- * test), acts through the API and the administrator UI on CAs the administrator uploaded for the test, and the trust is read back as the administrator.
- * All tests of this file re-role the same account, so they run in one worker.
+ * permissions — Epic ilm#363: only the trusted-certificate permission changes trust (v2 API, the trustedCa field, the section). The persona account P
+ * (EPIC_USER_P_*) gets one role per test and its own roles back afterwards; all tests re-role that account, so they run in one worker.
  */
 import { request as playwrightRequest, type APIRequestContext } from '@playwright/test';
 import { send, sendOk } from '../../../utils/epicOwnership';
@@ -11,12 +8,16 @@ import { Persona } from '../../../utils/epicVisibility';
 import { signInAsPersona } from '../../../pages/ui/signIn';
 import { expectDisabledWithPermissionTooltip } from '../../../pages/ui/permissionTooltip';
 import { CertificateDetailPage } from '../../../pages/CertificateDetailPage';
-import { TrustedCertificatesPage, trustRow } from '../../../pages/TrustedCertificatesPage';
+import { TrustedCertificatesPage } from '../../../pages/TrustedCertificatesPage';
 import { PlatformLabels } from '../../../utils/regression/inventory/fieldLabels';
 import type { PermissionDocument } from '../../../utils/regression/rbac/authApi';
 import {
-    EPIC_ONLY, TRUSTED, addByUuids, expect, expectSucceeded, pki, platform, remove, sortedPurposes, test as kitTest, trust, trustAuditEntries, trustOf,
+    EPIC_ONLY, TRUSTED, addByUuids, certificateDetail, expect, expectSucceeded, pki, platform, remove, requireTrustAudit, setTrustedCa, sortedPurposes, test as kitTest,
+    trust, trustAuditEntries, trustOf,
 } from '../../../utils/epic363Utils';
+
+/** The refusal names the missing trusted-certificate permission, not an RA profile Core also checks for a certificate update. */
+const TRUST_PERMISSION_REFUSAL = "permission for 'Trusted Certificate'";
 
 const test = kitTest.extend<{ persona: Persona }>({
     persona: async ({ kit }, use) => {
@@ -46,16 +47,18 @@ test.describe('Trust changes need the trusted-certificate permission (API)', () 
         await sendOk(kit.admin, 'PATCH', `/api/v1/certificates/${uuid}`, { ownerUuid: persona.userUuid });
         await persona.become(kit.cleanup, `${kit.prefix}-owner`, role(CERTIFICATE_EDITOR));
 
-        const seen = ((await sendOk(persona.api, 'GET', `/api/v1/certificates/${uuid}`)).json as { trust?: { purposes: string[] } }).trust;
+        const seen = (await certificateDetail(persona.api, uuid)).trust as { purposes: string[] } | undefined;
         expect(sortedPurposes(seen?.purposes), 'the owner reads the trust on the detail').toEqual(['validation']);
         for (const value of [false, true]) {
-            const answer = await send(persona.api, 'PATCH', `/api/v1/certificates/${uuid}`, { trustedCa: value });
+            const answer = await setTrustedCa(persona.api, uuid, value);
             expect(answer.status, `trustedCa ${value} as the owner: ${answer.text.slice(0, 300)}`).toBe(403);
+            expect(answer.text, `trustedCa ${value}: refused for the trusted-certificate permission`).toContain(TRUST_PERMISSION_REFUSAL);
         }
         expect((await trustOf(kit.admin, uuid))?.trustedCertificateUuid, 'the trust is unchanged').toBe(rows[uuid]);
     });
 
     test('#2: a certificate editor with read access to trusted certificates cannot add trust, and the refused call is audited as a failure', { tag: EPIC_ONLY }, async ({ kit, persona }) => {
+        await requireTrustAudit(kit.admin);
         const uuid = await kit.upload(pki(kit.name('ca'), { ca: true }));
         await persona.become(kit.cleanup, `${kit.prefix}-editor`, role(
             { name: 'certificates', actions: ['list', 'detail', 'update', 'create', 'delete'] }, { name: 'trustedCertificates', actions: ['list', 'detail'] },
@@ -78,20 +81,26 @@ test.describe('Trust changes need the trusted-certificate permission (API)', () 
 
         const added = expectSucceeded(await addByUuids(persona.api, [uuid]), uuid, 'Add with create');
         expectSucceeded(await remove(persona.api, [String(added.uuid)]), String(added.uuid), 'Remove with delete');
-        const field = await send(persona.api, 'PATCH', `/api/v1/certificates/${uuid}`, { trustedCa: true });
+        const field = await setTrustedCa(persona.api, uuid, true);
         expect(field.status, `trustedCa without update: ${field.text.slice(0, 300)}`).toBe(403);
+        expect(field.text, 'refused for the trusted-certificate permission').toContain(TRUST_PERMISSION_REFUSAL);
         expect(await trustOf(kit.admin, uuid), 'not trusted').toBeUndefined();
     });
 
     test('QA-S36: update on trusted certificates, without create, cannot Add but trusts and untrusts through the trustedCa field', { tag: EPIC_ONLY }, async ({ kit, persona }) => {
         const uuid = await kit.upload(pki(kit.name('ca'), { ca: true }));
-        await persona.become(kit.cleanup, `${kit.prefix}-u`, role(CERTIFICATE_EDITOR, { name: 'trustedCertificates', actions: ['list', 'detail', 'update'] }));
+        // a certificate update also needs the members permission of the certificate's RA profile, or of none
+        await persona.become(kit.cleanup, `${kit.prefix}-u`, role(
+            CERTIFICATE_EDITOR, { name: 'raProfiles', actions: ['members'] }, { name: 'trustedCertificates', actions: ['list', 'detail', 'update'] },
+        ));
 
         expect((await addByUuids(persona.api, [uuid])).status, 'Add without create').toBe(403);
         expect(await trustOf(kit.admin, uuid), 'the refused Add trusts nothing').toBeUndefined();
-        expect((await send(persona.api, 'PATCH', `/api/v1/certificates/${uuid}`, { trustedCa: true })).status, 'trustedCa true with update').toBe(204);
+        const trusted = await setTrustedCa(persona.api, uuid, true);
+        expect(trusted.status, `trustedCa true with update: ${trusted.text.slice(0, 300)}`).toBe(204);
         expect(sortedPurposes((await trustOf(kit.admin, uuid))?.purposes), 'trusted for validation').toEqual(['validation']);
-        expect((await send(persona.api, 'PATCH', `/api/v1/certificates/${uuid}`, { trustedCa: false })).status, 'trustedCa false with update').toBe(204);
+        const untrusted = await setTrustedCa(persona.api, uuid, false);
+        expect(untrusted.status, `trustedCa false with update: ${untrusted.text.slice(0, 300)}`).toBe(204);
         expect(await trustOf(kit.admin, uuid), 'no longer trusted').toBeUndefined();
         expect((await send(persona.api, 'GET', `/api/v1/certificates/${uuid}`)).status, 'still in the inventory').toBe(200);
     });
@@ -108,13 +117,13 @@ test.describe('Trust changes need the trusted-certificate permission (UI)', () =
         await signInAsPersona(page, kit.env);
         const detail = new CertificateDetailPage(page);
         await detail.goToDetail(trusted);
-        await expect(trustRow(page), 'the trusted CA shows its purpose').toContainText('Validation');
-        await expect(trustRow(page).getByRole('link', { name: 'Manage' }), 'no Manage link without the trusted-certificate list').toHaveCount(0);
-        await expect(trustRow(page).getByRole('checkbox').or(trustRow(page).getByRole('switch')), 'no switch').toHaveCount(0);
+        await expect(detail.trustRow, 'the trusted CA shows its purpose').toContainText('Validation');
+        await expect(detail.trustRow.getByRole('link', { name: 'Manage' }), 'no Manage link without the trusted-certificate list').toHaveCount(0);
+        await expect(detail.trustRow.getByRole('checkbox').or(detail.trustRow.getByRole('switch')), 'no switch').toHaveCount(0);
 
         await detail.goToDetail(untrusted);
-        await expect(trustRow(page), 'the untrusted CA').toContainText('Not trusted');
-        await expect(trustRow(page).getByRole('link', { name: /^Trust/ }), 'no Trust link without the trusted-certificate create').toHaveCount(0);
+        await expect(detail.trustRow, 'the untrusted CA').toContainText('Not trusted');
+        await expect(detail.trustRow.getByRole('link', { name: /^Trust/ }), 'no Trust link without the trusted-certificate create').toHaveCount(0);
     });
 
     test('#2: a user who may only read trusted certificates sees the section with Add, Update and Remove disabled for the missing permission', { tag: EPIC_ONLY }, async ({ kit, persona, page }) => {
