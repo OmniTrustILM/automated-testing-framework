@@ -1,6 +1,6 @@
 /**
  * runState — the run's identity and its shared state file.
- * Every object is named `<run id>-<suffix>` and ownership rests on that prefix, so the run id is read once on first import.
+ * Every object is named `<run id>-<suffix>` and ownership rests on that prefix; the run id is read from REG_RUN_ID on every call.
  * The state file (<REG_STATE_DIR>/<run id>.json, outside the clone) is written atomically; a corrupt file is reported, not replaced.
  */
 import * as fs from 'fs';
@@ -13,15 +13,16 @@ import type { CreateOnlyRef, KeyRef, OwnRef } from './ledger';
 
 const logger = new Logger('RunState');
 
-/** The id of this run, read once on first import; one id per run is a safety property.
- * The configs call prepareRun before this module is first imported; workers inherit the id. */
-const RUN_ID = currentRunId();
-
+/**
+ * The id of this run, read on every call. A config imports this module (through prepareRun's own imports) before prepareRun sets
+ * REG_RUN_ID, so an id read at import would stay the adhoc default in the runner process, where the globalTeardown records its
+ * deletes. prepareRun sets the id once; workers inherit it.
+ */
 export function runId(): string {
-    return RUN_ID;
+    return currentRunId();
 }
 
-export const runName = (suffix: string): string => `${RUN_ID}-${suffix}`;
+export const runName = (suffix: string): string => `${runId()}-${suffix}`;
 
 /** The only builder of the name of a NEW object: run prefix, the caller's suffix and a unique suffix (`--repeat-each` safe). */
 export const ownName = (suffix: string): string => runName(`${suffix}-${uniqueSuffix()}`);
@@ -50,7 +51,7 @@ export const ownCommonName = (suffix: string, domain = 'example.test'): string =
 export const runCommonName = (suffix: string, domain = 'example.test'): string => checkedCommonName(`${runName(suffix)}.${domain}`);
 
 const stateDir = (): string => regressionStateDir();
-const statePath = (): string => path.join(stateDir(), `${RUN_ID}.json`);
+const statePath = (): string => path.join(stateDir(), `${runId()}.json`);
 
 export interface BuildInfo {
     version?: string;
@@ -104,20 +105,20 @@ export function readRunState(): RunState {
     try {
         text = fs.readFileSync(statePath(), 'utf8');
     } catch {
-        return { runId: RUN_ID }; // no state yet
+        return { runId: runId() }; // no state yet
     }
     try {
         return JSON.parse(text) as RunState;
     } catch {
         logger.warn(`run state ${path.basename(statePath())} is corrupt (unreadable JSON); continuing with an empty state, ` +
             'the ledger still holds every object of the run');
-        return { runId: RUN_ID };
+        return { runId: runId() };
     }
 }
 
 export function updateRunState(patch: Partial<RunState>): RunState {
     fs.mkdirSync(stateDir(), { recursive: true });
-    const next: RunState = { ...readRunState(), ...patch, runId: RUN_ID, tier: tierIdentity() };
+    const next: RunState = { ...readRunState(), ...patch, runId: runId(), tier: tierIdentity() };
     const tmp = `${statePath()}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
     fs.renameSync(tmp, statePath());
