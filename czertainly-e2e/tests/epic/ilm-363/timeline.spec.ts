@@ -64,10 +64,13 @@ test.describe('@epic-363 expiry notification timeline', () => {
                 const runs = await statusJobRuns(api);
                 const sent = expiringOf(NAMES.trusted);
                 expect(sent.length, 'the job sent an expiring notification for the CA trusted for validation').toBeGreaterThan(0);
-                const index = runs.map((r) => r.start <= sent[0].sentAt).lastIndexOf(true);
+                const sentAt = sent[0].sentAt;
+                const index = runs.map((r) => r.start <= sentAt).lastIndexOf(true);
                 if (index < 0) throw new Error(`${ENVIRONMENT} no run of the status job started before the notification`);
-                expect(runs[index].status, 'the job run that sent it succeeded').toBe('succeeded');
-                expect(within(sent, (n) => n.sentAt, runs[index].start, runs[index + 1]?.start), 'sent once in that run').toHaveLength(1);
+                const run = runs[index];
+                expect(run.status, 'the job run that sent it succeeded').toBe('succeeded');
+                expect(sentAt, 'sent while that run was working').toBeLessThanOrEqual((run.end ?? sentAt) + 60_000);
+                expect(within(sent, (n) => n.sentAt, run.start, runs[index + 1]?.start), 'sent once in that run').toHaveLength(1);
                 expect(expiringOf(NAMES.archived), 'none for the archived CA trusted for validation').toHaveLength(0);
                 expect(expiringOf(NAMES.untrusted), 'none for the untrusted CA').toHaveLength(0);
             } finally {
