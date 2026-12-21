@@ -14,7 +14,7 @@ import {
     recordDeleted,
     recordDerived,
 } from '../../utils/regression/ledger/ledger';
-import { runId } from '../../utils/regression/ledger/runState';
+import { runId, runName } from '../../utils/regression/ledger/runState';
 import { currentRunId } from '../../utils/regression/run/runId';
 
 const U1 = '00000000-0000-4000-8000-0000000000e1';
@@ -90,15 +90,24 @@ test('skipped ledger lines are reported in one warning per read: a count and run
     }
 });
 
-test('runId() is the one id of this run: the value frozen at import', () => {
-    expect(runId()).toBe(runId());
-    const saved = process.env.REG_RUN_ID;
-    process.env.REG_RUN_ID = 'qa-reg-20990101-000000-zz99';
+test('runId() follows REG_RUN_ID set after the import, so the globalTeardown records its deletes under the run id', ({}, testInfo) => {
+    // The configs import runState (through prepareRun's own imports) before prepareRun sets REG_RUN_ID.
+    const saved = { runId: process.env.REG_RUN_ID, stateDir: process.env.REG_STATE_DIR };
+    delete process.env.REG_RUN_ID;
+    process.env.REG_STATE_DIR = testInfo.outputPath('state');
     try {
-        expect(runId()).toBe(runId());
-        expect(currentRunId()).toBe('qa-reg-20990101-000000-zz99');
+        expect(runId()).toBe('qa-reg-adhoc');
+        process.env.REG_RUN_ID = 'qa-reg-20990101-000000-zz99';
+        expect(runId()).toBe('qa-reg-20990101-000000-zz99');
+        expect(runId()).toBe(currentRunId());
+        expect(runName('x')).toBe('qa-reg-20990101-000000-zz99-x');
+        recordDeleted('keys', { uuid: U1, name: 'qa-reg-20990101-000000-zz99-key' }, 'runTeardown');
+        expect(readLedger().map((l) => [l.event, l.runId])).toEqual([['deleted', 'qa-reg-20990101-000000-zz99']]);
+        expect(fs.readFileSync(ledgerFile(), 'utf8')).not.toContain('qa-reg-adhoc');
     } finally {
-        if (saved === undefined) delete process.env.REG_RUN_ID;
-        else process.env.REG_RUN_ID = saved;
+        for (const [key, value] of [['REG_RUN_ID', saved.runId], ['REG_STATE_DIR', saved.stateDir]] as const) {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
     }
 });
