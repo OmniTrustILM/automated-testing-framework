@@ -1,6 +1,6 @@
 /**
  * protocolCa — the protocol CA fixture: an own software token, token profile, RSA-2048 key pair and a certificate for it issued through the
- * run RA profile.
+ * protocol source RA profile (the run RA profile, or the REG_PROTOCOL_EJBCA_* one).
  * When no software provider yields a readable certificate it throws `ProtocolCaBlocked` and the test skips.
  */
 import { waitForCertificateState } from '../wait/certificateState';
@@ -11,7 +11,7 @@ import { requiredCustomAttributes } from '../customAttributes';
 import { requestVersion } from '../attributeVersion';
 import { commonNameRequestAttribute } from '../lifecycle/preRegistration';
 import { apiJson } from '../apiReads';
-import { ensureRunRaProfile, RunRaProfile } from '../ownRaProfiles';
+import { ensureProtocolSourceRaProfile, RunRaProfile } from '../ownRaProfiles';
 import { KeyRef, OwnRef, recordCreated } from '../ledger/ledger';
 import { readRunState, runName, runId, updateRunState } from '../ledger/runState';
 import { pollUntil } from '../wait';
@@ -256,7 +256,7 @@ async function certificateDetailOrBlocked(api: GuardedApi, uuid: string): Promis
  * `RaProfileSourceMissing` or `ProtocolCaBlocked`.
  */
 export async function ensureProtocolCaCertificate(api: GuardedApi, spec: string): Promise<ProtocolCa> {
-    const raProfile = await ensureRunRaProfile(api, spec);
+    const raProfile = await ensureProtocolSourceRaProfile(api, spec);
     const state = readRunState();
     if (state.caCertificate && state.protocolCaToken && state.protocolCaTokenProfile && state.protocolCaKey) {
         const res = await api.get(`/api/v1/certificates/${state.caCertificate.uuid}`);
