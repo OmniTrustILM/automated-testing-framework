@@ -73,6 +73,14 @@ export function settings(env: NodeJS.ProcessEnv = process.env) {
         get caConnectors(): string[] { return [...new Set(list(env.REG_CA_CONNECTORS ?? `${env.REG_ADCS_CONNECTOR ?? DEFAULT_ADCS_CONNECTOR},${DEFAULT_EJBCA_CONNECTOR},PyADCS-Connector`))]; },
         get otpkiAuthority(): string | undefined { return nonEmpty(env.REG_OTPKI_AUTHORITY); },
         get otpkiRaProfile(): string | undefined { return nonEmpty(env.REG_OTPKI_RA_PROFILE); },
+        get protocolEjbca(): { authority?: string; endEntityProfile?: string; certificateProfile?: string; ca?: string } {
+            return {
+                authority: nonEmpty(env.REG_PROTOCOL_EJBCA_AUTHORITY),
+                endEntityProfile: nonEmpty(env.REG_PROTOCOL_EJBCA_EE_PROFILE),
+                certificateProfile: nonEmpty(env.REG_PROTOCOL_EJBCA_CERT_PROFILE),
+                ca: nonEmpty(env.REG_PROTOCOL_EJBCA_CA),
+            };
+        },
         get exactSanConnectors(): string[] { return list(env.REG_EXACT_SAN_CONNECTORS ?? DEFAULT_EJBCA_CONNECTOR); },
         get pkcs11Connector(): string { return env.REG_PKCS11_CONNECTOR || DEFAULT_PKCS11_CONNECTOR; },
         get discoveryV1Connector(): string | undefined { return nonEmpty(env.REG_DISCOVERY_V1_CONNECTOR); },

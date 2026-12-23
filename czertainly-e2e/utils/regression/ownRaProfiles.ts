@@ -19,6 +19,7 @@ import { createOwn } from './ownCrud';
 import { settings } from './run/settings';
 import type { JsonObject } from './json';
 import { rowsOf } from './json';
+import { ejbcaRaProfilePlan, protocolEjbcaSettings } from './protocols/ejbcaRaProfile';
 
 const logger = new Logger('OwnRaProfiles');
 
@@ -199,16 +200,42 @@ export async function ensureOwnRaProfile(api: GuardedApi, spec: string): Promise
 }
 
 /**
+ * The RA profile the protocol flows copy and issue through: the run RA profile, or with the REG_PROTOCOL_EJBCA_* settings an own
+ * `<run>-ra-proto` on the EJBCA authority they name, created once per run; throws RaProfileSourceMissing when it cannot be built.
+ */
+export async function ensureProtocolSourceRaProfile(api: GuardedApi, spec: string): Promise<RunRaProfile> {
+    const ejbca = protocolEjbcaSettings();
+    if (!ejbca) return ensureRunRaProfile(api, spec);
+    const name = runName('ra-proto');
+    const known = ownRaProfileNamed(name);
+    if (known) return known;
+    const plan = await ejbcaRaProfilePlan(api, ejbca);
+    if ('skip' in plan) throw new RaProfileSourceMissing(`protocol CA: ${plan.skip}`);
+    const { answer: _answer, ...ref } = await createOwn(api, spec, {
+        type: 'raProfiles',
+        path: `/api/v1/authorities/${plan.authorityUuid}/raProfiles`,
+        name,
+        note: 'protocol RA profile on the EJBCA authority, end-entity profile, certificate profile and CA the REG_PROTOCOL_EJBCA_* settings name',
+        parents: { authority: plan.authorityUuid },
+        body: { description: `REG run ${runId()}`, attributes: plan.attributes, customAttributes: await requiredCustomAttributes(api, 'raProfiles', runName('ca')) },
+    });
+    await enableOwnRaProfile(api, plan.authorityUuid, ref);
+    logger.info(`protocol RA profile ${name} created on the REG_PROTOCOL_EJBCA_AUTHORITY authority`);
+    return { ...ref, authorityUuid: plan.authorityUuid };
+}
+
+/**
  * The dedicated RA profile of a protocol flow, `<run>-ra-<label>`: created
- * once per run and label, enabled, a copy of the run RA profile's attributes.
+ * once per run and label, enabled, a copy of the protocol source RA profile's attributes.
  */
 export async function ensureProtocolRaProfile(api: GuardedApi, spec: string, label: string): Promise<OwnRaProfile> {
     if (!/^[a-z0-9-]+$/.test(label)) throw new Error(`ensureProtocolRaProfile: label "${label}" must be [a-z0-9-] (it is part of a URL path)`);
     const name = runName(`ra-${label}`);
     const known = ownRaProfileNamed(name);
     if (known) return known;
-    const runRa = await ensureRunRaProfile(api, spec);
-    return createOwnRaProfileLike(api, spec, 'ra', { source: runRa, name, note: `dedicated RA profile of the ${label} protocol flow: attributes copied read-only from the run RA profile` });
+    const source = await ensureProtocolSourceRaProfile(api, spec);
+    const from = protocolEjbcaSettings() ? 'the protocol RA profile (REG_PROTOCOL_EJBCA_*)' : 'the run RA profile';
+    return createOwnRaProfileLike(api, spec, 'ra', { source, name, note: `dedicated RA profile of the ${label} protocol flow: attributes copied read-only from ${from}` });
 }
 
 /** An own, enabled clone of the run RA profile; flags and associations are flipped on the clone only. */

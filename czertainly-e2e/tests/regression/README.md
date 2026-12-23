@@ -244,9 +244,11 @@ Notes:
   can show tier data (names, URLs, response text): check it before you share any of it.
 - The usual variables: `REG_ENV_FILE`, `REG_RUN_ID` / `REG_RUN_ID_REUSE`, `TIER_KIND` (with `REG_LOCAL_CORE_URL`),
   `API_DELETE_OWN` / `API_TEARDOWN_DRY_RUN`, `REG_NET_TOLERANCE`, `REG_CA_CONNECTORS` (the CA order of the run RA
-  profile), `REG_REQUIRED_CONNECTORS` / `REG_BLOCKED_CONNECTORS`, `REG_GATE_CONNECTOR`, `REG_EXPECTED_CORE_VERSION` /
-  `REG_EXPECTED_FE_VERSION`, and `REG_RESTRICTED_USERNAME` / `REG_RESTRICTED_PASSWORD` for the dedicated second test
-  account (the rows that need it skip without it).
+  profile), `REG_PROTOCOL_EJBCA_*` (the EJBCA authority, end-entity profile, certificate profile and CA the SCEP and CMP
+  flows issue through instead of the run RA profile's CA, see `.env.example`), `REG_REQUIRED_CONNECTORS` /
+  `REG_BLOCKED_CONNECTORS`, `REG_GATE_CONNECTOR`, `REG_EXPECTED_CORE_VERSION` / `REG_EXPECTED_FE_VERSION`, and
+  `REG_RESTRICTED_USERNAME` / `REG_RESTRICTED_PASSWORD` for the dedicated second test account (the rows that need it
+  skip without it).
 
 ## How a run is ordered
 
