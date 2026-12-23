@@ -11,11 +11,13 @@ import { expect, getAuthenticatedApiContext, loginAsSmokeUser, test } from '../.
 import { recordCleanupFailure, statusOf } from '../../../utils/cleanupLedger';
 import { Json, send, sendOk } from '../../../utils/epicOwnership';
 import {
-    ACCOUNT_THUMBPRINT, ACCOUNT_URL, AccountKey, AcmeConnector, acmeAuthorityAttributes, attributeValue, createAccountKey, createRunVaultProfile,
-    deleteAccountKey, deleteRunVaultProfile, findAcmeConnector, findAuthorityByName, LE_STAGING_DIRECTORY, metadataCount, metadataValues,
-    MISSING_DIRECTORY, saveAuthority, VaultProfileRef,
+    ACCOUNT_THUMBPRINT, ACCOUNT_URL, AccountKey, AcmeConnector, acmeAuthorityAttributes, attributeValue, createAccountKey, deleteAccountKey,
+    deleteRunVaultProfile, findAcmeConnector, findAuthorityByName, LE_STAGING_DIRECTORY, metadataCount, metadataValues, MISSING_DIRECTORY,
+    saveAuthority,
 } from '../../../utils/epicAuthorityMetadata';
+import { createEnabledVaultProfile, VaultProfileRef } from '../../../utils/epicVisibility';
 import { requiredCustomAttributes } from '../../../utils/regression/customAttributes';
+import { AUTHORITY_CREATE_MS } from '../../../utils/regression/timeouts';
 import { uniqueName } from '../../../utils/names';
 
 const TAGS = ['@epic-658'];
@@ -30,17 +32,24 @@ test.describe('@epic-658 authority metadata', () => {
     test.describe.configure({ timeout: TEST_TIMEOUT_MS });
 
     let authorityName: string | undefined;
+    /** Set while the create request is out: if it is cut off, Core may still store the authority when its connector check ends. */
+    let createInFlight = false;
     let authorityUuid: string | undefined;
     const keys: AccountKey[] = [];
     let vaultProfile: VaultProfileRef | undefined;
 
     test.afterEach(async ({ request, env }) => {
         const api = await getAuthenticatedApiContext(request, env);
+        let blockedBy: string | undefined;
         try {
             if (!authorityUuid && authorityName) {
                 try {
-                    authorityUuid = await findAuthorityByName(api, authorityName);
+                    authorityUuid = await findAuthorityByName(api, authorityName, createInFlight ? AUTHORITY_CREATE_MS + 30_000 : 0);
+                    if (!authorityUuid && createInFlight) {
+                        recordCleanupFailure({ resource: 'authorities', name: authorityName, message: 'the create was cut off and the authority did not appear; it may still be stored' });
+                    }
                 } catch (e) {
+                    blockedBy = `authorities/${authorityName}`;
                     recordCleanupFailure({ resource: 'authorities', name: authorityName, status: statusOf(e), message: String(e) });
                 }
             }
@@ -48,20 +57,27 @@ test.describe('@epic-658 authority metadata', () => {
                 try {
                     const answer = await send(api, 'DELETE', `/api/v1/authorities/${authorityUuid}`);
                     if (answer.status !== 404 && (answer.status < 200 || answer.status >= 300)) {
+                        blockedBy = `authorities/${authorityUuid}`;
                         recordCleanupFailure({ resource: 'authorities', uuid: authorityUuid, status: answer.status, message: answer.text.slice(0, 300) });
                     }
                 } catch (e) {
+                    blockedBy = `authorities/${authorityUuid}`;
                     recordCleanupFailure({ resource: 'authorities', uuid: authorityUuid, status: statusOf(e), message: String(e) });
                 }
             }
+            let keysLeft = false;
             for (const key of keys) {
                 try {
                     await deleteAccountKey(api, key.uuid);
                 } catch (e) {
-                    recordCleanupFailure({ resource: 'secrets', uuid: key.uuid, name: key.name, status: statusOf(e), message: String(e) });
+                    keysLeft = true;
+                    recordCleanupFailure({ resource: 'secrets', uuid: key.uuid, name: key.name, status: statusOf(e), message: String(e), blockedBy });
                 }
             }
-            if (vaultProfile) {
+            if (vaultProfile && keysLeft) {
+                // Core refuses to delete a vault profile that still holds secrets
+                recordCleanupFailure({ resource: 'vaultProfiles', uuid: vaultProfile.profileUuid, name: vaultProfile.name, message: 'kept: its account keys are still there', blockedBy: 'secrets' });
+            } else if (vaultProfile) {
                 try {
                     await deleteRunVaultProfile(api, vaultProfile);
                 } catch (e) {
@@ -70,6 +86,7 @@ test.describe('@epic-658 authority metadata', () => {
             }
         } finally {
             authorityName = undefined;
+            createInFlight = false;
             authorityUuid = undefined;
             keys.length = 0;
             vaultProfile = undefined;
@@ -83,7 +100,7 @@ test.describe('@epic-658 authority metadata', () => {
         try {
             const connector = await findAcmeConnector(api, process.env.ACME_CONNECTOR_NAME || undefined);
             expect(connector, 'a connected acme-connector with a v3 authority interface (ACME_CONNECTOR_NAME)').toBeDefined();
-            const vault = await createRunVaultProfile(api, `${run}-vp`, (profile) => { vaultProfile = profile; });
+            const vault = await createEnabledVaultProfile(api, `${run}-vp`, (profile) => { vaultProfile = profile; });
             const acme = connector as AcmeConnector;
             const customAttributes = await requiredCustomAttributes(api, 'authorities', 'qa');
             const read = async (): Promise<Json> => (await sendOk(api, 'GET', `/api/v1/authorities/${authorityUuid}`)).json as Json;
@@ -96,10 +113,12 @@ test.describe('@epic-658 authority metadata', () => {
 
             await test.step('S1: create shows the account URL and thumbprint (API and UI)', async () => {
                 authorityName = run;
+                createInFlight = true;
                 const created = await saveAuthority(api, 'POST', '/api/v1/authorities', {
                     name: run, connectorUuid: acme.uuid, interfaceUuid: acme.interfaceUuid,
                     attributes: acmeAuthorityAttributes(LE_STAGING_DIRECTORY, key1), customAttributes,
                 });
+                createInFlight = false;
                 const createdUuid = (created.json as Json | undefined)?.uuid;
                 if (createdUuid) authorityUuid = String(createdUuid);
                 expect(created.status, `the create: ${created.text.slice(0, 300)}`).toBe(201);

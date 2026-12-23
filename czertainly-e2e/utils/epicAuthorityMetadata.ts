@@ -6,6 +6,7 @@
 import * as crypto from 'crypto';
 import type { APIRequestContext } from '@playwright/test';
 import { Json, send, sendOk, waitUntil } from './epicOwnership';
+import type { VaultProfileRef } from './epicVisibility';
 import { Logger } from './Logger';
 import { ApiAnswer, answerOf } from './regression/apiReads';
 import { requiredCustomAttributes } from './regression/customAttributes';
@@ -67,20 +68,6 @@ export async function findAcmeConnector(api: APIRequestContext, name?: string): 
     return undefined;
 }
 
-export interface VaultProfileRef { vaultUuid: string; profileUuid: string; name: string }
-
-/** A new enabled vault profile for the run's account keys, in the platform's first vault (a test does not own a vault); `track` gets it as soon as it exists. */
-export async function createRunVaultProfile(api: APIRequestContext, name: string, track: (profile: VaultProfileRef) => void): Promise<VaultProfileRef> {
-    const vaults = ((await sendOk(api, 'POST', '/api/v1/vaults/list', { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json).items as Json[];
-    if (!vaults?.length) throw new Error('No vault instance is registered on the platform: a vault profile for the account keys cannot be made');
-    const vaultUuid = String(vaults[0].uuid);
-    const created = await sendOk(api, 'POST', `/api/v1/vaults/${vaultUuid}/vaultProfiles`, { name, description: '', attributes: [], customAttributes: [] });
-    const profile = { vaultUuid, profileUuid: String((created.json as Json).uuid), name };
-    track(profile);
-    await sendOk(api, 'PATCH', `/api/v1/vaults/${vaultUuid}/vaultProfiles/${profile.profileUuid}/enable`);
-    return profile;
-}
-
 /** Deletes the run's vault profile; Core refuses while it still holds secrets, so the account keys go first. */
 export async function deleteRunVaultProfile(api: APIRequestContext, profile: VaultProfileRef): Promise<void> {
     const answer = await send(api, 'DELETE', `/api/v1/vaults/${profile.vaultUuid}/vaultProfiles/${profile.profileUuid}`);
@@ -89,11 +76,19 @@ export async function deleteRunVaultProfile(api: APIRequestContext, profile: Vau
     }
 }
 
-/** The uuid of the authority named `name`, if the platform has one (a create that failed on the client may still have stored it). */
-export async function findAuthorityByName(api: APIRequestContext, name: string): Promise<string | undefined> {
-    const list = (await sendOk(api, 'GET', '/api/v1/authorities')).json as Json[];
-    const found = (list ?? []).find((a) => a.name === name);
-    return found ? String(found.uuid) : undefined;
+/**
+ * The uuid of the authority named `name`, asking again every 5 s for up to `waitMs`: a create the client gave up on is stored only when
+ * Core's connector check ends.
+ */
+export async function findAuthorityByName(api: APIRequestContext, name: string, waitMs = 0): Promise<string | undefined> {
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+        const list = (await sendOk(api, 'GET', '/api/v1/authorities')).json as Json[];
+        const found = (list ?? []).find((a) => a.name === name);
+        if (found) return String(found.uuid);
+        if (Date.now() >= deadline) return undefined;
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+    }
 }
 
 /**
@@ -121,7 +116,7 @@ export async function deleteAccountKey(api: APIRequestContext, uuid: string): Pr
     if (answer.status !== 404 && (answer.status < 200 || answer.status >= 300)) {
         throw new Error(`DELETE secret ${uuid} answered ${answer.status}: ${answer.text.slice(0, 300)}`);
     }
-    await waitUntil(async () => (await send(api, 'GET', `/api/v1/secrets/${uuid}`)).status === 404, `secret ${uuid} deleted`);
+    await waitUntil(async () => (await send(api, 'GET', `/api/v1/secrets/${uuid}`)).status === 404, `secret ${uuid} deleted`, 60_000);
 }
 
 /** Creates (POST) or edits (PUT) an authority; the request waits for the connector's connection check. */

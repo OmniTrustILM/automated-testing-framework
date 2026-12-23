@@ -223,18 +223,25 @@ export async function listedCertificates(api: APIRequestContext, itemsPerPage = 
     return { uuids: pages.flat(), totalItems, pages };
 }
 
-interface VaultProfileRef { vaultUuid: string; profileUuid: string; name: string }
+export interface VaultProfileRef { vaultUuid: string; profileUuid: string; name: string }
 
-/** An enabled vault profile in the platform's existing vault instance (a vault needs the provider's own connection attributes, which a test does not own); removed by the cleanup. */
-export async function createVaultProfile(admin: APIRequestContext, cleanup: Cleanup, name: string): Promise<VaultProfileRef> {
+/** An enabled vault profile in the platform's existing vault instance (a vault needs the provider's own connection attributes, which a test does not own); `track` gets it as soon as it exists. */
+export async function createEnabledVaultProfile(admin: APIRequestContext, name: string, track: (profile: VaultProfileRef) => void): Promise<VaultProfileRef> {
     const vaults = ((await sendOk(admin, 'POST', '/api/v1/vaults/list', { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json).items as Json[];
     if (!vaults.length) throw new Error('No vault instance is registered on the platform: a vault profile cannot be made');
     const vaultUuid = String(vaults[0].uuid);
     const profile = await sendOk(admin, 'POST', `/api/v1/vaults/${vaultUuid}/vaultProfiles`, { name, description: '', attributes: [], customAttributes: [] });
-    const profileUuid = String((profile.json as Json).uuid);
-    cleanup.add('vault profile', name, () => sendOk(admin, 'DELETE', `/api/v1/vaults/${vaultUuid}/vaultProfiles/${profileUuid}`));
-    await sendOk(admin, 'PATCH', `/api/v1/vaults/${vaultUuid}/vaultProfiles/${profileUuid}/enable`);
-    return { vaultUuid, profileUuid, name };
+    const ref = { vaultUuid, profileUuid: String((profile.json as Json).uuid), name };
+    track(ref);
+    await sendOk(admin, 'PATCH', `/api/v1/vaults/${vaultUuid}/vaultProfiles/${ref.profileUuid}/enable`);
+    return ref;
+}
+
+/** An enabled vault profile (createEnabledVaultProfile), removed by the cleanup. */
+export async function createVaultProfile(admin: APIRequestContext, cleanup: Cleanup, name: string): Promise<VaultProfileRef> {
+    return createEnabledVaultProfile(admin, name, (ref) => {
+        cleanup.add('vault profile', name, () => sendOk(admin, 'DELETE', `/api/v1/vaults/${ref.vaultUuid}/vaultProfiles/${ref.profileUuid}`));
+    });
 }
 
 /** A generic secret in the vault profile, active and enabled (Core activates it asynchronously), with owner and groups; removed by the cleanup. */
