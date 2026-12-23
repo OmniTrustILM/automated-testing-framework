@@ -83,9 +83,14 @@ export async function deleteRunVaultProfile(api: APIRequestContext, profile: Vau
 export async function findAuthorityByName(api: APIRequestContext, name: string, waitMs = 0): Promise<string | undefined> {
     const deadline = Date.now() + waitMs;
     for (;;) {
-        const list = (await sendOk(api, 'GET', '/api/v1/authorities')).json as Json[];
-        const found = (list ?? []).find((a) => a.name === name);
-        if (found) return String(found.uuid);
+        try {
+            const list = (await sendOk(api, 'GET', '/api/v1/authorities')).json as Json[];
+            const found = (list ?? []).find((a) => a.name === name);
+            if (found) return String(found.uuid);
+        } catch (error) {
+            // a gateway error while waiting is asked again; only the last attempt's error is thrown
+            if (Date.now() >= deadline) throw error;
+        }
         if (Date.now() >= deadline) return undefined;
         await new Promise((resolve) => setTimeout(resolve, 5_000));
     }

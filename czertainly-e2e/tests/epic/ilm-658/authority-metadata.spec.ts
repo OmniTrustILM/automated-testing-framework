@@ -39,7 +39,8 @@ test.describe('@epic-658 authority metadata', () => {
     let vaultProfile: VaultProfileRef | undefined;
 
     test.afterEach(async ({ request, env }) => {
-        const api = await getAuthenticatedApiContext(request, env);
+        // the hook may wait about 4 minutes (a cut-off create, slow key removals): the token must outlive it
+        const api = await getAuthenticatedApiContext(request, env, { minLifetimeMs: TEST_TIMEOUT_MS });
         let blockedBy: string | undefined;
         try {
             if (!authorityUuid && authorityName) {
@@ -49,7 +50,7 @@ test.describe('@epic-658 authority metadata', () => {
                         recordCleanupFailure({ resource: 'authorities', name: authorityName, message: 'the create was cut off and the authority did not appear; it may still be stored' });
                     }
                 } catch (e) {
-                    blockedBy = `authorities/${authorityName}`;
+                    blockedBy = `authorities ${authorityName}`;
                     recordCleanupFailure({ resource: 'authorities', name: authorityName, status: statusOf(e), message: String(e) });
                 }
             }
@@ -57,11 +58,11 @@ test.describe('@epic-658 authority metadata', () => {
                 try {
                     const answer = await send(api, 'DELETE', `/api/v1/authorities/${authorityUuid}`);
                     if (answer.status !== 404 && (answer.status < 200 || answer.status >= 300)) {
-                        blockedBy = `authorities/${authorityUuid}`;
+                        blockedBy = `authorities ${authorityUuid}`;
                         recordCleanupFailure({ resource: 'authorities', uuid: authorityUuid, status: answer.status, message: answer.text.slice(0, 300) });
                     }
                 } catch (e) {
-                    blockedBy = `authorities/${authorityUuid}`;
+                    blockedBy = `authorities ${authorityUuid}`;
                     recordCleanupFailure({ resource: 'authorities', uuid: authorityUuid, status: statusOf(e), message: String(e) });
                 }
             }
