@@ -6,6 +6,7 @@
 import { loadDotenv } from '../../envFile';
 import { parseFlag } from './flags';
 import { acquireRunLock, setRunEnvDefaults, releaseRunLock } from './runId';
+import { removeKindProof } from '../tier/kindProof';
 import { assertAuthModeAllowed, assertLocalAllowed, LocalProofOptions, removeLocalProof } from '../tier/localProof';
 import { freezeTierEnv, tierIdentity } from '../tier/kind';
 import { settings } from './settings';
@@ -63,7 +64,8 @@ export function prepareRun(opts: PrepareRunOptions): string {
     assertAuthModeAllowed(env, proof);
     const inRunner = !inWorker;
     if (inRunner) env.REG_TIER_ID = tierIdentity(env) ?? '';
-    if (inRunner) removeLocalProof(env);
+    // A proof left by a crashed run with the same id must not let this one skip the checks (`--no-deps`): the runner starts without.
+    if (inRunner) { removeLocalProof(env); removeKindProof(env); }
     if (inRunner) assertSingleWorker(opts.argv ?? process.argv);
     if (opts.lock ?? inRunner) {
         acquireRunLock(runId, env);

@@ -40,16 +40,16 @@ const spkiOfForgeKey = (key: forge.pki.PublicKey): string =>
 
 export const newKeyPair = (): forge.pki.rsa.KeyPair => forge.pki.rsa.generateKeyPair(2048);
 
-/** An RSA-2048 key pair from the native generator (fast), with the encodings the import fixtures and TLS target need. */
+/** An RSA key pair (2048 bits unless given) from the native generator (fast), with the encodings the import fixtures and TLS target need. */
 export interface KeyMaterial {
     keys: forge.pki.rsa.KeyPair;
     spki: Buffer;
     pkcs8Pem: string;
 }
 
-export function newKeyMaterial(): KeyMaterial {
+export function newKeyMaterial(modulusLength = 2048): KeyMaterial {
     const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', {
-        modulusLength: 2048,
+        modulusLength,
         privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
         publicKeyEncoding: { type: 'spki', format: 'der' },
     });
@@ -337,7 +337,10 @@ export function selfSignedPem(commonName: string, days = 30, now: Date = new Dat
     cert.serialNumber = `01${forge.util.bytesToHex(forge.random.getBytesSync(15))}`;
     cert.validity.notBefore = now;
     cert.validity.notAfter = new Date(now.getTime() + days * 24 * 3600 * 1000);
-    const attrs = [{ name: 'commonName', value: commonName }];
+    const cn: forge.pki.CertificateField = { name: 'commonName', value: commonName };
+    // forge writes a PrintableString one byte per character; a non-ASCII name needs UTF8String (forge encodes it; the typings call the tag a Class)
+    if (/[^\x20-\x7e]/.test(commonName)) cn.valueTagClass = forge.asn1.Type.UTF8 as unknown as forge.asn1.Class;
+    const attrs = [cn];
     cert.setSubject(attrs);
     cert.setIssuer(attrs);
     cert.sign(keys.privateKey, forge.md.sha256.create());

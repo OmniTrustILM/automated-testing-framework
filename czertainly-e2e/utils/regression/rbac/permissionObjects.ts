@@ -65,8 +65,10 @@ export async function ensureRbacObjects(api: GuardedApi, spec: string): Promise<
         if (known) return known;
         return createOwnRaProfileLike(api, spec, 'ra', { source: pick, name, note: `RBAC fixture RA profile ${key.toUpperCase()}; connector attributes copied read-only` });
     };
+    // cg12 shows g1 first in the Groups column, and a first group of 35–38 characters crashes the whole certificate list
+    // (fe-administrator#2565, REG-CERT-51 row groups-cell-widths): long names, like the inventory seed's groups.
     const group = async (key: 'g1' | 'g2'): Promise<OwnRef> => {
-        const name = runName(`rbac-${key}`);
+        const name = runName(`rbac-${key}-fixture-group`);
         const known = ledgerRef('groups', name);
         if (known) return known;
         return createOwnGroup(api, spec, 'grp', { name, description: `REG run ${runId()}: RBAC fixture group ${key.toUpperCase()}`, note: `RBAC fixture group ${key.toUpperCase()}` });

@@ -27,6 +27,25 @@ export class AcmeAccountPage {
         return this.acmeAccountsList.locator('tbody tr').filter({ has: this.page.getByRole('link', { name: accountId, exact: true }) });
     }
 
+    /** The detail page's controls: Disable (cross-circle), Revoke (times) and Enable (check, shown when the account is disabled). */
+    get disableButton(): Locator {
+        return this.main.getByTestId('cross-circle-button').first();
+    }
+
+    get revokeButton(): Locator {
+        return this.main.getByTestId('times-button').first();
+    }
+
+    get enableButton(): Locator {
+        return this.main.getByTestId('check-button').first();
+    }
+
+    async goToDetail(acmeProfileUuid: string, accountUuid: string): Promise<void> {
+        logger.info(`Opening ACME account ${accountUuid}`);
+        await this.page.goto(`/administrator/#/acmeaccounts/detail/${acmeProfileUuid}/${accountUuid}`);
+        await expect(this.main).toBeVisible();
+    }
+
     async goToList(): Promise<void> {
         logger.info('Opening the ACME accounts list');
         await this.page.goto('/administrator/#/acmeaccounts');

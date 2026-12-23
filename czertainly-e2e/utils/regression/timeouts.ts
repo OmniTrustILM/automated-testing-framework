@@ -58,6 +58,9 @@ export const CONNECTOR_WRITE_TEST_MS = 2 * MINUTE_MS;
 
 export const SECRET_ACTIVE_MS = MINUTE_MS;
 
+/** REG-SEC-03: the connector writes plus three secrets, each waited active (SECRET_ACTIVE_MS) and enabled (30 s, enableOwnSecret). */
+export const VAULT_SECRETS_TEST_MS = CONNECTOR_WRITE_TEST_MS + 3 * (SECRET_ACTIVE_MS + 30_000);
+
 /** The core log is read this far back when a row runs without the row that opened the window: 30 minutes. */
 export const LOG_LOOKBACK_MS = 30 * MINUTE_MS;
 
@@ -102,6 +105,10 @@ export const ADD_FORM_OUTCOME_MS = 15_000;
 /** The list request a filter change causes is seen within 20 seconds; the request is only observed for 5 seconds. */
 export const FILTER_LIST_REQUEST_MS = 20_000;
 export const FILTER_REQUEST_SEEN_MS = 5_000;
+/** A typed filter value shows in its input within 1 second, a retried fill within 10, a reopened badge within 15. */
+export const FILTER_VALUE_SHOWN_MS = 1_000;
+export const FILTER_FILL_SETTLE_MS = 10_000;
+export const FILTER_BADGE_REOPEN_MS = 15_000;
 
 export const STATE_CHANGE_WAIT_MS = MINUTE_MS;
 
@@ -178,14 +185,25 @@ export const DISCOVERY_RUN_MS = 4 * MINUTE_MS;
 
 export const DISCOVERY_LARGE_RUN_MS = 5 * MINUTE_MS;
 
+/** A run the teardown finds still running ends within 6 minutes (a v2 run on a dark range failed after 5.5 minutes on 2026-11-13). */
+export const DISCOVERY_SETTLE_MS = 6 * MINUTE_MS;
+
 export const STATUS_CHANGE_MS = MINUTE_MS;
 
 /** A run over two /24 ranges to reach the second chunk of 256 targets, and the untouched control run to complete: 10 minutes. */
 export const DISCOVERY_CHUNK_MS = 10 * MINUTE_MS;
 
-export const DISCOVERY_STOP_RESUME_TEST_MS = 20 * MINUTE_MS;
+/** REG-DISC-03: its waits add up to 42 minutes (10 + 6 x 1 + 15 + 1 + 10), plus 5 minutes of setup: 47 minutes. */
+export const DISCOVERY_STOP_RESUME_TEST_MS = 47 * MINUTE_MS;
 
-export const DISCOVERY_TRIGGER_TEST_MS = 10 * MINUTE_MS;
+/** REG-DISC-09: waits add up to about 17 minutes (5 + 4 + 5 and two polls of 90 s), plus 4 minutes of setup: 21 minutes. */
+export const DISCOVERY_TRIGGER_TEST_MS = 21 * MINUTE_MS;
+
+/** REG-DISC-07: two runs waited 4 + 4 minutes, plus 4 minutes of setup and the trigger chain: 12 minutes. */
+export const DISCOVERY_TWO_RUNS_TEST_MS = 12 * MINUTE_MS;
+
+/** REG-DISC-12: waits of 7 + 5 + 1 minutes and the 130 s absence window (about 15.2 minutes), plus 5 minutes of setup and cleanup: 21 minutes. */
+export const DISCOVERY_SCHEDULED_TEST_MS = 21 * MINUTE_MS;
 
 export const SCHEDULED_RUN_WAIT_MS = 7 * MINUTE_MS;
 

@@ -9,6 +9,7 @@ import { requestAttributesFrom, requiredCustomAttributes, UnfillableAttributeErr
 import { findCredentialConnector } from '../platform/connectorLookup';
 import { createOwn } from '../ownCrud';
 import { ownName, runName } from '../ledger/runState';
+import { selfSignedPkcs12 } from '../pkiBuilders';
 import type { GuardedApi } from '../guard/types';
 import type { OwnRef } from '../ledger/ledger';
 import type { JsonObject } from '../json';
@@ -16,6 +17,12 @@ import { randomSecret } from './credentialsApi';
 import { readAnswer, readJsonOk } from './searchApi';
 
 export type CredentialKind = 'ApiKey' | 'SoftKeyStore';
+
+/** The two kinds with their scenario ids and name suffixes. */
+export const KINDS: ReadonlyArray<{ kind: CredentialKind; id: 'API-GEN-41' | 'API-GEN-42'; suffix: string }> = [
+    { kind: 'ApiKey', id: 'API-GEN-41', suffix: 'apikey' },
+    { kind: 'SoftKeyStore', id: 'API-GEN-42', suffix: 'softks' },
+];
 
 export const dataDefinitions = (defs: JsonObject[]): JsonObject[] => defs.filter((d) => !d.type || /^data$/i.test(String(d.type)));
 
@@ -87,6 +94,18 @@ export function softKeyStoreAttributes(defs: JsonObject[], keyStore: { password:
         fileAttr(SOFT_KEY_STORE.keyStore, uuidOf(SOFT_KEY_STORE.keyStore)!, keyStore.p12.toString('base64'), keyStore.fileName ?? 'keystore.p12', 'application/x-pkcs12'),
     ];
     return { attributes: attributes as unknown as JsonObject[], secrets: [keyStore.password] };
+}
+
+/** The connector of a kind with valid attributes for it, or why this tier cannot make one (the caller skips with it). */
+export async function kindSetup(api: APIRequestContext, kind: CredentialKind): Promise<{ connector: KindConnector; built: BuiltAttributes } | { skip: string }> {
+    const found = await kindConnector(api, kind);
+    if (!found.ok) return { skip: found.skip ?? `no ${kind} credential connector` };
+    const connector = found.ok;
+    const password = randomSecret();
+    const built = kind === 'ApiKey'
+        ? apiKeyAttributes(connector.defs)
+        : softKeyStoreAttributes(connector.defs, { password, p12: selfSignedPkcs12(ownName('ks'), password) });
+    return 'problem' in built ? { skip: `${connector.name}: ${built.problem}` } : { connector, built };
 }
 
 export const withoutAttribute = (attributes: JsonObject[], name: string): JsonObject[] => attributes.filter((a) => a.name !== name);

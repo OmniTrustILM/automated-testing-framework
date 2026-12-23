@@ -41,6 +41,7 @@ export function settings(env: NodeJS.ProcessEnv = process.env) {
         get keptStrict(): string | undefined { return env.REG_KEPT_STRICT; },
         get netTolerance(): string | undefined { return env.REG_NET_TOLERANCE; },
         get phase(): string | undefined { return env.REG_PHASE; },
+        get flow(): string | undefined { return nonEmpty(env.REG_FLOW); },
         /**
          * REG_UNIT_NO_DOCKER=1 (unit config): the real docker CLI is never run;
          * the process value counts too, so an injected `env` cannot lift it.
@@ -70,6 +71,8 @@ export function settings(env: NodeJS.ProcessEnv = process.env) {
         get blockedConnectors(): string | undefined { return env.REG_BLOCKED_CONNECTORS; },
         get gateConnector(): string | undefined { return env.REG_GATE_CONNECTOR || undefined; },
         get caConnectors(): string[] { return [...new Set(list(env.REG_CA_CONNECTORS ?? `${env.REG_ADCS_CONNECTOR ?? DEFAULT_ADCS_CONNECTOR},${DEFAULT_EJBCA_CONNECTOR},PyADCS-Connector`))]; },
+        get otpkiAuthority(): string | undefined { return nonEmpty(env.REG_OTPKI_AUTHORITY); },
+        get otpkiRaProfile(): string | undefined { return nonEmpty(env.REG_OTPKI_RA_PROFILE); },
         get exactSanConnectors(): string[] { return list(env.REG_EXACT_SAN_CONNECTORS ?? DEFAULT_EJBCA_CONNECTOR); },
         get pkcs11Connector(): string { return env.REG_PKCS11_CONNECTOR || DEFAULT_PKCS11_CONNECTOR; },
         get discoveryV1Connector(): string | undefined { return nonEmpty(env.REG_DISCOVERY_V1_CONNECTOR); },
@@ -91,9 +94,13 @@ export function settings(env: NodeJS.ProcessEnv = process.env) {
             };
         },
         get upgradeFromTag(): string | undefined { return env.REG_UPGRADE_FROM_TAG; },
+        /** true only when REG_ALLOW_STACK_RESET=true: the local rows that wipe the database or stop the broker may run. */
+        get allowStackReset(): boolean { return env.REG_ALLOW_STACK_RESET === 'true'; },
         get dockerBinOverride(): string | undefined { return env.REG_DOCKER_BIN || undefined; },
         get kubectlBin(): string { return env.REG_KUBECTL_BIN || 'kubectl'; },
         toolBin(tool: 'openssl' | 'sscep' | 'docker' | 'kubectl'): string { return env[TOOL_VARIABLES[tool]] ?? tool; },
+        /** OpenSSL's own variable: the CA file `openssl cmp` trusts for the TLS server (a tier with a private CA sets it). */
+        get sslCertFile(): string | undefined { return nonEmpty(env.SSL_CERT_FILE); },
 
         get scanHost(): string { return (env.REG_SCAN_HOST ?? '').trim(); },
         get scanBind(): string { return (env.REG_SCAN_BIND ?? '0.0.0.0').trim() || '0.0.0.0'; },

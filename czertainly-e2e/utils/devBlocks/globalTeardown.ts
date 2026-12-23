@@ -6,6 +6,7 @@
 import { readLedger } from '../regression/ledger/ledger';
 import { currentRunId } from '../regression/run/runId';
 import { isLocalTier } from '../regression/tier/kind';
+import { removeKindProof } from '../regression/tier/kindProof';
 import { removeLocalProof } from '../regression/tier/localProof';
 import { Logger } from '../Logger';
 import { blockLines } from './blockTeardown';
@@ -33,7 +34,7 @@ export interface GlobalTeardownDeps {
 
 export default async function devBlockGlobalTeardown(_config?: unknown, deps: GlobalTeardownDeps = {}): Promise<void> {
     const env = deps.env ?? process.env;
-    const removeProof = deps.removeProof ?? removeLocalProof;
+    const removeProof = deps.removeProof ?? ((e: NodeJS.ProcessEnv) => { removeLocalProof(e); removeKindProof(e); });
     try {
         const block = selectedDevBlock(env);
         const prefix = `${DEV_BLOCKS[block.name].name}/`;

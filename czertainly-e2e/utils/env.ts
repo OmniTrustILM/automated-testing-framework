@@ -71,6 +71,26 @@ export function parentDomainOf(baseUrl: string): string {
   return labels.slice(1).join('.');
 }
 
+/** The SSH host of the Keystore Entity Provider and its logins; read from the environment only, by the tests that need it. */
+export interface KeystoreEntityEnv {
+  host: string;
+  username: string;
+  password: string;
+  keystorePassword: string;
+}
+
+export function keystoreEntityEnv(vars: NodeJS.ProcessEnv = process.env): KeystoreEntityEnv {
+  const names = ['KEYSTORE_ENTITY_HOST', 'KEYSTORE_ENTITY_USERNAME', 'KEYSTORE_ENTITY_PASSWORD', 'KEYSTORE_ENTITY_KEYSTORE_PASSWORD'];
+  const missing = names.filter((name) => !vars[name]);
+  if (missing.length > 0) throw new Error(`Missing env vars of the Keystore Entity Provider host: ${missing.join(', ')}`);
+  return {
+    host: vars.KEYSTORE_ENTITY_HOST as string,
+    username: vars.KEYSTORE_ENTITY_USERNAME as string,
+    password: vars.KEYSTORE_ENTITY_PASSWORD as string,
+    keystorePassword: vars.KEYSTORE_ENTITY_KEYSTORE_PASSWORD as string,
+  };
+}
+
 function required(name: string): string {
   const value = process.env[name];
   if (!value) {

@@ -219,7 +219,7 @@ export async function invoke(baseUrl: string, path: string, token: string): Prom
 }
 
 /** An RFC 3161 request (v1, SHA-256 of 32 zero bytes, certReq) needs no secret, so every call can send the same one. */
-const TIMESTAMP_REQUEST = Buffer.from(`30390201013031300d060960864801650304020105000420${'00'.repeat(32)}0101ff`, 'hex');
+export const TIMESTAMP_REQUEST =Buffer.from(`30390201013031300d060960864801650304020105000420${'00'.repeat(32)}0101ff`, 'hex');
 
 /** Asks a TSP profile for a timestamp with a bearer token; `pkiStatus` is the RFC 3161 status of a 200 answer. */
 export async function invokeTsp(tspBaseUrl: string, profileName: string, token: string): Promise<Invocation & { pkiStatus?: number }> {

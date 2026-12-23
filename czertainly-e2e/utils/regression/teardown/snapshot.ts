@@ -11,7 +11,7 @@ import { tierIdentity } from '../tier/kind';
 import { assertFullList } from '../ledger/ownership';
 import { SNAPSHOT_RESOURCES } from '../resourceTypes';
 import {
-    canonicalJson, descriptionOf, isRunNamed, ItemMark, NEWEST_ROWS_SAMPLED, OLDEST_ROWS_CHECKED, PAGE, REQUIRED_RESOURCES,
+    canonicalJson, descriptionOf, isEpicTestNamed, isQaToolNamed, ItemMark, NEWEST_ROWS_SAMPLED, OLDEST_ROWS_CHECKED, PAGE, REQUIRED_RESOURCES,
     PositionedRow, ResourceDef, ResourceSnapshot, TierSnapshot,
 } from './snapshotModel';
 import type { JsonObject } from '../json';
@@ -106,14 +106,14 @@ const READERS: Record<ResourceDef['read'], (api: SnapshotReader, def: ResourceDe
     search: readWindows,
 };
 
-/** The foreign objects among the rows (default: a row whose name is not run-named; `ResourceDef.foreign` overrides). */
+/** The foreign objects among the rows (default: a row whose name is neither run-named nor an Epic test's; `ResourceDef.foreign` overrides). */
 function foreignOf(def: ResourceDef, rows: JsonObject[]): Record<string, ItemMark> {
     if (def.foreign) return def.foreign(def, rows);
     const uuidOf = def.uuid ?? ((i: JsonObject) => i.uuid);
     const out: Record<string, ItemMark> = {};
     for (const i of rows) {
         const name = String(def.name(i) ?? '');
-        if (!isRunNamed(name)) out[String(uuidOf(i))] = { name, ...descriptionOf(i), marker: def.marker?.(i) };
+        if (!isQaToolNamed(name)) out[String(uuidOf(i))] = { name, ...descriptionOf(i), marker: def.marker?.(i) };
     }
     return out;
 }
@@ -176,7 +176,9 @@ async function snapshotResource(api: SnapshotReader, def: ResourceDef, recheck?:
         if (def.windowCuts && def.detail && read.positioned) await rereadWindowCuts(api, def, read, foreign, notes);
         if (def.large && recheck && def.detail) await recheckStored(api, def, recheck, foreign);
         const newestUuids = newestUuidsOf(def, read);
-        return { total: read.total, foreign, ...(def.large ? { window: OLDEST_ROWS_CHECKED, newest: NEWEST_ROWS_SAMPLED, newestUuids } : {}), ...(notes.length ? { notes } : {}) };
+        // Counted only from a whole read: a sampled collection keeps its raw total, so the check stays strict there.
+        const epicTests = read.items.length === read.total ? read.items.filter((i) => isEpicTestNamed(String(def.name(i) ?? ''))).length : undefined;
+        return { total: read.total, foreign, ...(epicTests !== undefined ? { epicTests } : {}), ...(def.large ? { window: OLDEST_ROWS_CHECKED, newest: NEWEST_ROWS_SAMPLED, newestUuids } : {}), ...(notes.length ? { notes } : {}) };
     } catch (e) {
         logger.warn(`${def.type}: ${String(e)}`);
         return { total: -1, foreign: {}, error: String(e).slice(0, 200) };

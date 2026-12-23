@@ -7,10 +7,10 @@ import { ALL_CONDITIONS, CONDITION_KINDS, CONDITION_SETS, sameSet } from '../sea
 import type { CatalogueField, CatalogueGroup } from '../searchApi';
 
 /**
- * The kinds of condition set a catalogue field can publish (string, number, date, time, list, collection, nativeArray, jsonArray, boolean,
- * expectedBoolean, presence, freeText), from core's `SearchFieldTypeEnum` and `SearchHelper`.
+ * The kinds of condition set a catalogue field can publish (string, number, date, time, list, collection, nativeArray, jsonArray, bitMask,
+ * boolean, expectedBoolean, presence, freeText, equalsOnly), from core's `SearchFieldTypeEnum` and `SearchHelper`.
  */
-export type ConditionKind = 'string' | 'number' | 'date' | 'time' | 'list' | 'collection' | 'nativeArray' | 'jsonArray' | 'boolean' | 'expectedBoolean' | 'presence' | 'freeText';
+export type ConditionKind = 'string' | 'number' | 'date' | 'time' | 'list' | 'collection' | 'nativeArray' | 'jsonArray' | 'bitMask' | 'boolean' | 'expectedBoolean' | 'presence' | 'freeText' | 'equalsOnly';
 
 export const KIND_CONDITIONS: Readonly<Record<ConditionKind, readonly string[]>> = {
     string: CONDITION_SETS.string,
@@ -21,18 +21,35 @@ export const KIND_CONDITIONS: Readonly<Record<ConditionKind, readonly string[]>>
     collection: CONDITION_KINDS.collection,
     nativeArray: CONDITION_KINDS.nativeArray,
     jsonArray: CONDITION_SETS.list,
+    bitMask: CONDITION_KINDS.bitMask,
     boolean: CONDITION_SETS.boolean,
     expectedBoolean: CONDITION_KINDS.expectedBoolean,
     presence: CONDITION_KINDS.presence,
     freeText: ['CONTAINS'],
+    equalsOnly: ['EQUALS'],
 };
 
+/**
+ * The only fields that may publish EQUALS alone: the Crypto Assets observation filters. The API documents it (interfaces
+ * CryptographicAssetController: "The CBOM_ASSET_APPLICATION, CBOM_ASSET_PRODUCER_HOST, CBOM_ASSET_SERVICE and CBOM_ASSET_PORT filters
+ * accept EQUALS"; core SearchHelper.availableConditions, FilterField.isObservationSearch; core#3090). Application, producer host
+ * and service come as a multi-value list of suggestions when the readable CBOMs hold 1 to 100 values, else as text (core#3090:
+ * "Matches, suggestions, and previews"; core CryptoAssetObservationSearch.suggestionField); port is always a number ("Port is an
+ * integer from 1 to 65535"). Each field maps to the types it may come as.
+ */
+export const EQUALS_ONLY_FIELD_TYPES: ReadonlyMap<string, readonly string[]> = new Map([
+    ['CBOM_ASSET_APPLICATION', ['string', 'list']],
+    ['CBOM_ASSET_PRODUCER_HOST', ['string', 'list']],
+    ['CBOM_ASSET_SERVICE', ['string', 'list']],
+    ['CBOM_ASSET_PORT', ['number']],
+]);
+
 const KINDS_OF_TYPE: Readonly<Record<string, readonly ConditionKind[]>> = {
-    string: ['string', 'jsonArray', 'presence', 'freeText'],
-    number: ['number', 'presence'],
+    string: ['string', 'jsonArray', 'presence', 'freeText', 'equalsOnly'],
+    number: ['number', 'presence', 'equalsOnly'],
     date: ['date', 'time', 'presence'],
     datetime: ['date', 'presence'],
-    list: ['list', 'collection', 'nativeArray', 'presence'],
+    list: ['list', 'collection', 'nativeArray', 'bitMask', 'presence', 'equalsOnly'],
     boolean: ['boolean', 'expectedBoolean', 'presence'],
 };
 
@@ -127,7 +144,13 @@ const FIELD_RULES: readonly FieldRule[] = [
         : `${c.at}: conditions [${f.conditions.join(', ')}] are none of the absolute sets of type ${f.type} ` +
           `(${(KINDS_OF_TYPE[f.type] ?? []).map((k) => `${k}: ${KIND_CONDITIONS[k].length}`).join(', ')})`),
     (f, c) => (c.kind === 'time' && (c.isProperty || String(f.attributeContentType).toLowerCase() !== 'time') ? `${c.at}: the 8-condition date set belongs to a TIME attribute only` : undefined),
-    (f, c) => (c.kind && ['collection', 'jsonArray', 'expectedBoolean', 'freeText'].includes(c.kind) && !c.isProperty ? `${c.at}: kind ${c.kind} exists on property fields only` : undefined),
+    (f, c) => (c.kind && ['collection', 'jsonArray', 'bitMask', 'expectedBoolean', 'freeText', 'equalsOnly'].includes(c.kind) && !c.isProperty ? `${c.at}: kind ${c.kind} exists on property fields only` : undefined),
+    (f, c) => (c.kind === 'equalsOnly' && c.isProperty && !EQUALS_ONLY_FIELD_TYPES.has(c.id)
+        ? `${c.at}: EQUALS alone is documented for the Crypto Assets observation filters only (interfaces CryptographicAssetController)` : undefined),
+    (f, c) => {
+        const types = c.kind === 'equalsOnly' && c.isProperty ? EQUALS_ONLY_FIELD_TYPES.get(c.id) : undefined;
+        return types && !types.includes(String(f.type)) ? `${c.at}: type ${String(f.type)}; this observation filter comes as ${types.join(' or ')} only (core#3090)` : undefined;
+    },
     (f, c) => (c.kind === 'nativeArray' && f.multiValue !== true ? `${c.at}: a native-array field is multiValue` : undefined),
     (f, c) => (c.isProperty && typeof f.multiValue === 'boolean' && f.multiValue !== (f.type === 'list')
         ? `${c.at}: multiValue ${f.multiValue} for type ${f.type} (SearchHelper prepareSearch: only LIST types are multi-valued)` : undefined),

@@ -4,6 +4,7 @@
  */
 import { Page, Locator, expect } from '@playwright/test';
 import { Logger } from '../utils/Logger';
+import { rowCheckbox } from './ui/list';
 import { PageHeader } from './ui/pageHeader';
 import { chooseOption } from './ui/select';
 
@@ -44,6 +45,28 @@ export class TablePage {
         this.filterConditionsTrigger = main.getByTestId('select-conditions-trigger');
         this.filterValueInput = main.getByTestId('text-input-valueSelect');
         this.addFilterButton = main.locator('#addFilter');
+    }
+
+    /** A control of the list's toolbar by its test id: the lists differ (plus-button, create-button, add-certificate-button, delete-button, trash-button). */
+    toolbarButton(testId: string): Locator {
+        return this.page.locator('main').getByTestId(testId).first();
+    }
+
+    rowCheckbox(name: string): Locator {
+        return rowCheckbox(this.page.locator('main'), name);
+    }
+
+    /** The table rows that hold `text`. */
+    rowWithText(text: string): Locator {
+        return this.page.locator('main').getByRole('row').filter({ hasText: text });
+    }
+
+    get alerts(): Locator {
+        return this.page.getByRole('alert');
+    }
+
+    get tooltip(): Locator {
+        return this.page.getByRole('tooltip');
     }
 
     async visit(url: string) {

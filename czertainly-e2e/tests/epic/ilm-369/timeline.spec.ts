@@ -3,8 +3,7 @@
  * A seed makes the certificates not compliant ("the start"); one check per later job run (run 1, 2, 3) finds them by TIMELINE_ID.
  */
 import { APIRequestContext } from '@playwright/test';
-import { minLifetimeForTest } from '../../../utils/auth/accessToken';
-import { test, expect, getAuthenticatedApiContext } from '../../../fixtures/testFixtures';
+import { test, expect } from '../../../fixtures/testFixtures';
 import { recordCleanupFailure } from '../../../utils/cleanupLedger';
 import { generateSelfSignedCert, uploadCertificate, findCertificateByFingerprint } from '../../../utils/certificateUtils';
 import { Logger } from '../../../utils/Logger';
@@ -13,7 +12,7 @@ import {
     EXPIRING_EVENT, NOT_COMPLIANT_EVENT, ENVIRONMENT, Notification, associateComplianceProfile, archiveCertificate, assignRaProfile,
     attributeNameOf, call, cleanupStaleTimelines, cleanupTimeline, complianceProfileOf, createComplianceSetup, createGroup, createNotificationProfile,
     createNotifyingTrigger, eventHistoryOf, findTimelineCertificates, getCertificate, isExpiring, isNotCompliant, issueCertificate, listMyNotifications,
-    makeCompliance, notificationsOf, prefixOf, runAfter, setGroup, statusJobRuns, TIMELINE_CERTIFICATES, userUuidOf, within,
+    makeCompliance, notificationsOf, prefixOf, removeEarlierSeed, runAfter, setGroup, statusJobRuns, TIMELINE_CERTIFICATES, userUuidOf, withApi, within,
 } from '../../../utils/epic369Utils';
 
 const logger = new Logger('Epic369Timeline');
@@ -23,15 +22,6 @@ function requireSmokeState() {
     const smoke = readSmokeState();
     if (!smoke) throw new Error(`${ENVIRONMENT} the smoke state of this run is missing: its PKI chain was not provisioned`);
     return smoke;
-}
-
-async function withApi<T>(request: APIRequestContext, env: Parameters<typeof getAuthenticatedApiContext>[1], body: (api: APIRequestContext) => Promise<T>): Promise<T> {
-    const api = await getAuthenticatedApiContext(request, env, { minLifetimeMs: minLifetimeForTest(test.info().timeout) });
-    try {
-        return await body(api);
-    } finally {
-        await api.dispose();
-    }
 }
 
 /** What a check needs of the seed: the certificates, the flag attribute, the user's notifications, the job runs and the start. */
@@ -83,8 +73,7 @@ test.describe('@epic-369 reminders timeline', () => {
 
         await withApi(request, env, async (api) => {
             await cleanupStaleTimelines(api, prefix);
-            const leftovers = await cleanupTimeline(api, prefix);
-            if (leftovers.length) throw new Error(`${ENVIRONMENT} objects of an earlier seed with this prefix could not be removed:\n${leftovers.join('\n')}`);
+            await removeEarlierSeed(api, prefix);
 
             const userUuid = await userUuidOf(api, env.username);
             const group = async (n: number) => createGroup(api, `${prefix}g${n}`);

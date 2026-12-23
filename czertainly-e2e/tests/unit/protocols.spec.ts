@@ -3,7 +3,9 @@
  */
 import { expect, test } from '@playwright/test';
 import * as crypto from 'crypto';
-import { cmpArgs, CMP_SECRET_ENV, describeCmp, parseOpensslCmpOutput } from '../../utils/regression/protocols/cmpClient';
+import * as fs from 'fs';
+import * as path from 'path';
+import { cmpArgs, CMP_SECRET_ENV, defaultTlsTrusted, describeCmp, parseOpensslCmpOutput } from '../../utils/regression/protocols/cmpClient';
 import { buildErrorPkiMessage, errorRejectionProblems, parsePkiMessage, PKI_FAILURE_INFO } from '../../utils/regression/protocols/cmpMessageParser';
 import { selfSignedPem, challengePasswordOf, csrWithChallengePassword, pemToDer } from '../../utils/regression/pkiBuilders';
 import { connectorsOfKind, keyItemProblems, pickOption, providerTokenName, schemaRequestAttribute, signatureAttributesFrom, SOFT_PROVIDER_GROUP } from '../../utils/regression/protocols/protocolCa';
@@ -25,15 +27,26 @@ async function selfSignedEcPem(commonName: string): Promise<string> {
 }
 
 test.describe('sscep output', () => {
-    test('pkistatus and failinfo are read by name or number (RFC 8894 numbers 0–4), any case', () => {
-        expect(parseSscepOutput('sscep: pkistatus: SUCCESS\nsscep: certificate written as cert.pem')).toEqual({ pkiStatus: 'SUCCESS' });
-        expect(parseSscepOutput('sscep: pkistatus: FAILURE\nsscep: failinfo: badMessageCheck')).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badMessageCheck' });
-        expect(parseSscepOutput('pkistatus: failure\nfailInfo: 1')).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badMessageCheck' });
-        expect(parseSscepOutput('pkistatus: FAILURE\nfailinfo: 2').failInfo).toBe('badRequest');
-        expect(parseSscepOutput('pkistatus: FAILURE\nfailinfo: 3').failInfo).toBe('badTime');
-        expect(parseSscepOutput('pkistatus: FAILURE\nfailinfo: 4').failInfo).toBe('badCertId');
-        expect(parseSscepOutput('pkistatus: FAILURE\nfailinfo: 0').failInfo).toBe('badAlg');
-        expect(parseSscepOutput('sscep: pkistatus: PENDING')).toEqual({ pkiStatus: 'PENDING' });
+    // Lines as sscep 0.10.0 prints them (src/pkcs7.c); the program path before the colon is shortened.
+    const line = (text: string): string => `/usr/local/bin/sscep: ${text}`;
+    const certRep = (status: string): string[] => [line('reply message type is good'), line('recipientNonce in reply: 234B53AFFDF5D1B664F81803C377E25B'), line(`pkistatus: ${status}`)];
+    const failure = (reason: string): string => [...certRep('FAILURE'), line(`reason: ${reason}`)].join('\n');
+
+    test('the last pkistatus is the result: PENDING, then SUCCESS after a GetCertInitial poll', () => {
+        const polled = [...certRep('PENDING'), line('waiting for 5 secs'), line('requesting certificate (#1)'), ...certRep('SUCCESS'), "  subject: '/CN=qa-unit'"].join('\n');
+        expect(parseSscepOutput(polled)).toEqual({ pkiStatus: 'SUCCESS' });
+        expect(parseSscepOutput([...certRep('PENDING'), line('waiting for 5 secs'), ...certRep('PENDING')].join('\n'))).toEqual({ pkiStatus: 'PENDING' });
+        expect(parseSscepOutput(certRep('SUCCESS').join('\n'))).toEqual({ pkiStatus: 'SUCCESS' });
+    });
+
+    test('a FAILURE reason text is read as the RFC 8894 failInfo name; an unknown text is kept', () => {
+        expect(parseSscepOutput(failure('Unrecognized or unsupported algorithm ident'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badAlg' });
+        expect(parseSscepOutput(failure('Integrity check failed'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badMessageCheck' });
+        expect(parseSscepOutput(failure('Transaction not permitted or supported'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badRequest' });
+        expect(parseSscepOutput(failure('Message time field was not sufficiently close to the system time'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badTime' });
+        expect(parseSscepOutput(failure('No certificate could be identified matching'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'badCertId' });
+        expect(parseSscepOutput(failure('something else'))).toEqual({ pkiStatus: 'FAILURE', failInfo: 'something else' });
+        expect(parseSscepOutput(certRep('FAILURE').join('\n'))).toEqual({ pkiStatus: 'FAILURE' });
         expect(parseSscepOutput('nothing useful')).toEqual({});
     });
 });
@@ -60,6 +73,24 @@ test.describe('openssl cmp output and arguments', () => {
         const rr = cmpArgs({ command: 'rr', server: 'https://ilm.example', path: '/p', secret: 's3', oldCert: 'c.pem', revReason: 1, cwd: '/tmp' });
         expect(rr).toEqual(expect.arrayContaining(['-cmd', 'rr', '-oldcert', 'c.pem', '-revreason', '1']));
         expect(rr).not.toContain('-newkey');
+    });
+
+    test('an https server gets -tls_used and the trusted CAs (OpenSSL 3.0 sends SNI only with them), a plain http one neither', () => {
+        expect(cmpArgs({ command: 'ir', server: 'https://ilm.example', path: '/p', secret: 's3', cwd: '/tmp', tlsTrusted: 'ca.pem' })).toEqual(expect.arrayContaining(['-tls_used', '-tls_trusted', 'ca.pem']));
+        expect(cmpArgs({ command: 'ir', server: 'https://ilm.example', path: '/p', secret: 's3', cwd: '/tmp' })).not.toContain('-tls_trusted');
+        const plain = cmpArgs({ command: 'ir', server: 'http://localhost:8080', path: '/p', secret: 's3', cwd: '/tmp', tlsTrusted: 'ca.pem' });
+        expect(plain).not.toContain('-tls_used');
+        expect(plain).not.toContain('-tls_trusted');
+    });
+
+    test('the default CA file: SSL_CERT_FILE first, else the first system bundle that exists, else none', ({}, testInfo) => {
+        const present = testInfo.outputPath('bundle.pem');
+        fs.mkdirSync(path.dirname(present), { recursive: true });
+        fs.writeFileSync(present, '');
+        const missing = testInfo.outputPath('missing.pem');
+        expect(defaultTlsTrusted({ SSL_CERT_FILE: '/tier/ca.pem' }, [present])).toBe('/tier/ca.pem');
+        expect(defaultTlsTrusted({}, [missing, present])).toBe(present);
+        expect(defaultTlsTrusted({ SSL_CERT_FILE: ' ' }, [missing])).toBeUndefined();
     });
 
     test('a failure description never shows a secret', () => {

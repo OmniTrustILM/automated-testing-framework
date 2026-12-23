@@ -37,9 +37,10 @@ resources), and the reason text no longer says "@local only".
 
 - **Shared tier and local:** the setup, the teardown, and every row of 00 (health, connectors), 10, 20, 30, 40, 45, 60, 70. Their only
   non-API effect is TSP traffic with the run's own Basic credentials and files under the test output directory.
-- **Stay `@local`:** 00 "every dependency container is up" (docker inspect), 00 "Core is subscribed to the time-quality exchange" (queue
-  inspection with docker exec; no read-only API signal exists, the qualified rows are the end-to-end signal), 50 (stops the NTP and
-  monitor containers) and 55 (stops the cryptography and formatting connectors), all `@slow @disruptive` and `TSA_ALLOW_DISRUPTION`.
+- **Stay off a shared tier (`@local @kind`: a proven local stack or the throw-away kind ILM):** 00 "every part of the stack is up",
+  00 "Core is subscribed to the time-quality exchange" (queue inspection with rabbitmqctl; no read-only API signal exists, the qualified
+  rows are the end-to-end signal), 50 (stops the NTP server and the monitor) and 55 (stops the cryptography and formatting connectors),
+  those two `@slow @disruptive` and `TSA_ALLOW_DISRUPTION`.
   `TSA_CRYPTO_PROVIDER=software-v1` (its token callback path is name-keyed) and `pkcs11` are not provisioned on a shared tier.
 - 60 and 70 stay as written; the signing-record window of 60 is narrowed to the run's own signing profiles (other clients' records on a
   shared tier are not this suite's business).
@@ -50,7 +51,8 @@ The blanket `@local` goes. Rows carry `@needs:timestamping` (new need): resolved
 a named reason when OpenSSL 3 is missing or a connected credential-provider (SoftKeyStore), EJBCA, software cryptography v2, timestamp
 formatting or vault (secret interface) connector, the authority named by `TSA_AUTHORITY_NAME` or the vault instance named by
 `TSA_VAULT_INSTANCE_NAME` is missing. The setup's preflight then checks the EJBCA profiles and CAs and writes `unavailable` with the reason
-(every row skips), before it creates anything. Local-only rows keep `@local` and `describeLocalOnly`; the local proof serves them, the one
+(every row skips), before it creates anything. Component rows keep `@local @kind` and `describeDisposableOnly` / `skipUnlessDisposableStack`;
+the local or kind proof serves them; the local proof also serves the one
 trust request and the v1 provider's name-keyed callback only. The Basic-credential passwords are not in the summary: they are derived from
 `TSA_RUN_SECRET`, generated per run by the config (environment only).
 

@@ -9,19 +9,21 @@ test.describe('Listing the key pairs on a token', devTests(), () => {
     expect(profiles.map((profile) => profile.uuid)).toContain(provisioned.tokenProfile.uuid);
   });
 
-  test('lists each planted key pair with whether it can be onboarded', devTests(), async ({ admin, provisioned }) => {
+  test('lists each planted key with whether it can be onboarded', devTests(), async ({ admin, provisioned }) => {
     const keys = await admin.allTokenKeys(provisioned.token.uuid, provisioned.tokenProfile.uuid);
 
     expect(plantedKeyByStorageName(keys, provisioned.planted.rsa)).toMatchObject({
       status: 'onboardable',
       keyAlgorithm: 'RSA',
       length: 2048,
+      privateOnly: false,
       suggestedName: provisioned.planted.rsa,
     });
-    expect(plantedKeyByStorageName(keys, provisioned.planted.ec)).toMatchObject({ status: 'onboardable', keyAlgorithm: 'ECDSA', length: 256 });
-    expect(plantedKeyByStorageName(keys, provisioned.planted.orphan)).toMatchObject({ status: 'publicKeyUnavailable', keyAlgorithm: 'RSA' });
-    expect(plantedKeyByStorageName(keys, provisioned.planted.orphan).suggestedName).toBeUndefined();
-    expect(plantedKeyByStorageName(keys, provisioned.planted.orphan).reason).toContain('no public key');
+    expect(plantedKeyByStorageName(keys, provisioned.planted.ec)).toMatchObject({ status: 'onboardable', keyAlgorithm: 'ECDSA', length: 256, privateOnly: false });
+    const orphan = plantedKeyByStorageName(keys, provisioned.planted.orphan);
+    expect(orphan).toMatchObject({ status: 'onboardable', keyAlgorithm: 'RSA', privateOnly: true, suggestedName: provisioned.planted.orphan });
+    expect(orphan.fingerprint).toBeUndefined();
+    expect(orphan.reason).toBeUndefined();
   });
 
   test('lists a key pair the connector cannot address as not onboardable, without metadata and with the connector\'s diagnostic', devTests(), async ({ admin, provisioned }) => {

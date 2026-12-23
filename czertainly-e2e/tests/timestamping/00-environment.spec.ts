@@ -1,25 +1,12 @@
-import { containerState, DOCKER, dockerAvailable, listQueues } from '../../utils/timestamping/docker';
+import { components, skipUnlessDisposableStack } from '../../utils/timestamping/components';
 import { expect, test } from '../../utils/timestamping/fixtures';
-import { cryptographyConnectors, skipUnlessLocalStack } from '../../utils/timestamping/provisioning';
-import { timestampingConfig } from '../../utils/timestamping/config';
+import { cryptographyConnectors } from '../../utils/timestamping/provisioning';
 import { devTests } from '../../utils/timestamping/tags';
 
 /** The environment itself, asserted before anything is blamed on the code under test: a failure here means the stack is broken. */
-const c = timestampingConfig().containers;
 test.describe('environment', devTests(), () => {
-  const containers = [
-    'postgres',
-    c.rabbitmq,
-    'opa',
-    'auth',
-    'scheduler',
-    'common-credential-provider',
-    'ejbca-ng-connector',
-    c.cryptographyProvider,
-    c.timestampFormatting,
-    c.timeQualityMonitor,
-    c.ntp,
-  ];
+  // Containers on a docker local stack, pods of ilm and ejbca on the kind ILM (utils/timestamping/components.ts).
+  const parts = components();
 
   test('Core answers its health probes', devTests(), async ({ admin }) => {
     const liveness = await admin.raw('GET', '/v1/health/liveness');
@@ -29,13 +16,11 @@ test.describe('environment', devTests(), () => {
     expect(readiness.status(), 'Core readiness').toBe(200);
   });
 
-  test('every dependency container is up', { tag: [...devTests({ local: true }).tag, DOCKER] }, () => {
-    skipUnlessLocalStack();
-    test.skip(!dockerAvailable(), 'docker is not available');
-    const unhealthy = containers
-      .map((name) => ({ name, state: containerState(name) }))
-      .filter(({ state }) => state !== 'healthy' && state !== 'running');
-    expect(unhealthy, `containers not up: ${JSON.stringify(unhealthy)}`).toEqual([]);
+  test('every part of the stack is up', devTests({ local: true, kind: true }), async () => {
+    skipUnlessDisposableStack();
+    test.skip(!parts.available(), `the ${parts.name} executor is not available`);
+    const notUp = await parts.notUp();
+    expect(notUp, `parts not up: ${JSON.stringify(notUp)}`).toEqual([]);
   });
 
   test('the connectors backing timestamping are connected and healthy', devTests(), async ({ admin, ts }) => {
@@ -67,10 +52,10 @@ test.describe('environment', devTests(), () => {
     }
   });
 
-  test('Core is subscribed to the time-quality exchange', { tag: [...devTests({ local: true }).tag, DOCKER] }, () => {
-    skipUnlessLocalStack();
-    test.skip(!dockerAvailable(), 'docker is not available');
-    const queues = listQueues(/time-quality/);
+  test('Core is subscribed to the time-quality exchange', devTests({ local: true, kind: true }), async () => {
+    skipUnlessDisposableStack();
+    test.skip(!parts.available(), `the ${parts.name} executor is not available`);
+    const queues = await parts.queues(/time-quality/);
     expect(queues.length, 'time-quality queues exist').toBeGreaterThan(0);
 
     const configRequest = queues.find((queue) => queue.name.includes('config-request'));

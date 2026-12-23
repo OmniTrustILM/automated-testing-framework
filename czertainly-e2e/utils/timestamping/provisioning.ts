@@ -7,8 +7,6 @@ import { test } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { currentRunId } from '../regression/run/runId';
-import { isLocalTier } from '../regression/tier/kind';
-import { hasLocalProof } from '../regression/tier/localProof';
 import { PlannedFamily, plannedFamilies, summaryFile } from './config';
 import { basicPassword } from './secrets';
 import type { BasicCredential, NamedUuid, Provisioning, StoredTsaSet, TimestampingSummary, TsaSet } from './types';
@@ -43,12 +41,6 @@ export function readySummaryOrSkip(): Extract<TimestampingSummary, { status: 're
 
 export function provisioningOrSkip(): Provisioning {
     return readySummaryOrSkip().provisioning;
-}
-
-/** A mixed file skips per row, unless TIER_KIND=local and this run holds its local-backend proof (`describeLocalOnly` covers a whole file). */
-export function skipUnlessLocalStack(env: NodeJS.ProcessEnv = process.env): void {
-    test.skip(!isLocalTier(env), 'local stack only (TIER_KIND=local)');
-    test.skip(!hasLocalProof(env), 'no authenticated local-backend proof for this run (the <block>-proof project)');
 }
 
 export function ledgerSpec(testInfo: { file: string }): string {

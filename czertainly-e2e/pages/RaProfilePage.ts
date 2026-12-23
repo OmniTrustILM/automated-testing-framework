@@ -27,8 +27,12 @@ export class RaProfilePage {
     readonly addRaProfileButton: Locator;
 
     // RA profile detail
+    readonly editButton: Locator;
+    readonly deleteButton: Locator;
+    readonly disableButton: Locator;
     readonly enableButton: Locator;
     readonly statusBadge: Locator;
+    readonly saveCustomValueButton: Locator;
 
     // Available Protocols (Protocols tab)
     readonly availableProtocols: Locator;
@@ -39,14 +43,45 @@ export class RaProfilePage {
 
         this.addRaProfileButton = this.main.getByTestId('plus-button').first();
 
+        this.editButton = this.main.getByTestId('edit-button').first();
+        this.deleteButton = this.main.getByTestId('delete-button').first();
+        this.disableButton = this.main.getByTestId('disable-button').first();
         this.enableButton = this.main.getByTestId('enable-button').first();
         this.statusBadge = this.main.locator('tr[data-id="enabled"] [data-testid="status-badge"]');
+        this.saveCustomValueButton = this.main.getByTestId('save-custom-value');
 
         this.availableProtocols = widgetTitled(this.main, 'Available Protocols');
     }
 
     tab(name: RaProfileTab): Locator {
         return this.page.getByRole('tab', { name, exact: true });
+    }
+
+    /** A row of the Attributes tab, a custom attribute by its name. */
+    attributeRow(name: string): Locator {
+        return this.main.locator('tr').filter({ hasText: name });
+    }
+
+    customValueEditButton(name: string): Locator {
+        return this.attributeRow(name).getByTestId('edit-button');
+    }
+
+    customValueInput(name: string): Locator {
+        return this.main.getByTestId(`text-input-${name}`);
+    }
+
+    /** The hint that names the Update permission where the custom value edit control is left out. */
+    get updatePermissionHint(): Locator {
+        return this.main.getByText(/You need the Update permission/);
+    }
+
+    /** The refusal the page shows for a missing permission: `Required 'Detail' permission for 'Authority'`. */
+    requiredPermissionRefusal(action: string, resource: string): Locator {
+        return this.main.getByText(`Required '${action}' permission for '${resource}'`).first();
+    }
+
+    shownName(name: string): Locator {
+        return this.main.getByText(name);
     }
 
     protocolRow(protocol: Protocol): Locator {

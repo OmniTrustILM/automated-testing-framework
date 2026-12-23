@@ -44,7 +44,7 @@ export interface ProtocolCa {
     providerVersion?: 1 | 2;
 }
 
-const SOFT_PROVIDER = {
+export const SOFT_PROVIDER = {
     tokenOptions: 'data_options',
     tokenAction: { name: 'data_createTokenAction', uuid: 'cc781ba3-d90b-4fe9-915a-e8d44e1cff86' },
     tokenName: { name: 'data_newTokenName', uuid: '21a79858-a246-4b2a-93e1-1677c8beb6a4' },

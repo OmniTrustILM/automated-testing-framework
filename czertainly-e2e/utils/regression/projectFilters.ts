@@ -2,11 +2,14 @@
  * projectFilters — the tier rules (`@local` exclusion, `@phaseB` switch) ANDed into every Playwright project: a project's own
  * `grep` / `grepInvert` replaces the config-level one, so `withTierFilters()` folds the rules into each project.
  */
-import { isLocalTier } from './tier/kind';
+import { isKindTier, isLocalTier } from './tier/kind';
 import { settings } from './run/settings';
 
 export const LOCAL_TAG = /@local\b/;
 export const PHASE_B_TAG = /@phaseB\b/;
+export const KIND_TAG = /@kind\b/;
+/** On TIER_KIND=kind: an `@local` row that is not also `@kind` (docker-only rows, other blocks' local rows). */
+export const LOCAL_NOT_KIND = /^(?![\s\S]*@kind\b)[\s\S]*@local\b/;
 
 type Grep = RegExp | RegExp[] | undefined;
 
@@ -44,7 +47,7 @@ export interface TierRules {
 export function tierRules(env: NodeJS.ProcessEnv = process.env): TierRules {
     return {
         grep: isMigratedBuildPhase(env) ? PHASE_B_TAG : undefined,
-        grepInvert: isLocalTier(env) ? undefined : LOCAL_TAG,
+        grepInvert: isLocalTier(env) ? undefined : isKindTier(env) ? LOCAL_NOT_KIND : LOCAL_TAG,
     };
 }
 

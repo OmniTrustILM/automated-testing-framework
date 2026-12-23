@@ -8,16 +8,19 @@ import type { LedgerLine } from '../../utils/regression/ledger/ledger';
 import { partialOf } from './helpers/guardRig';
 import { expect, test } from '@playwright/test';
 import {
-    absentFamilies, algorithmListProblems, encryptedFamilies, FAMILIES, Family, MATRIX, expectedItemUsages, generatedFamilies, namesForbiddenDigest, offeredAlgorithms, pickSignatureOption, sameUsages, signedFamilies, signVariants,
+    absentFamilies, algorithmListProblems, cipherChoices, encryptedFamilies, FAMILIES, Family, MATRIX, expectedItemUsages, generatedFamilies, namesForbiddenDigest, offeredAlgorithms,
+    pickSignatureOption, sameUsages, signedFamilies, signVariants,
 } from '../../utils/regression/platform/cryptoAlgorithmCases';
-import { eventsOf, itemOf, KEY_EVENT, keyCreateBody, keyItemsOf, keyRequestAttributes } from '../../utils/regression/platform/keys';
+import { cipherAttributesFor, signatureAttributesFor } from '../../utils/regression/platform/keyOperations';
+import { deleteEachKey, eventsOf, itemOf, KEY_EVENT, keyCreateBody, keyItemsOf, keyRequestAttributes } from '../../utils/regression/platform/keys';
+import type { OwnRef } from '../../utils/regression/ledger/ledger';
 import { tokenAlias, tokenRequestAttributes } from '../../utils/regression/platform/tokens';
 import { requestAttributesFrom } from '../../utils/regression/customAttributes';
 import { expectedOverallStatus } from '../../utils/regression/platform/complianceProfiles';
 import { findConnectorWithInterface } from '../../utils/regression/platform/connectorLookup';
 import { secretAttributesFor, secretContentFor, stringValues, waitForSecretState } from '../../utils/regression/platform/secretsAndVaults';
 import { composeArgs, coreStartLogFacts, PlatformStack, stackConfig, stackProblem, restartCore, restartPlan } from '../../utils/regression/platform/localStack';
-import { isFireTime, nextFireUtc, parseQuartzCron, SYSTEM_JOBS, systemJobProblems, JOBS_URL, teardownHandlers } from '../../utils/regression/platform/schedulerApi';
+import { isFireTime, listJobs, nextFireUtc, parseQuartzCron, SYSTEM_JOBS, systemJobProblems, JOBS_URL, teardownHandlers } from '../../utils/regression/platform/schedulerApi';
 import { diffSnapshots, parseSchemaHistory, schemaHistoryProblems, Snapshot, takeSnapshot, upgradeDirectionProblem } from '../../utils/regression/platform/upgradeRunner';
 import { randomUUID } from 'node:crypto';
 import type { JsonObject } from '../../utils/regression/json';
@@ -99,6 +102,59 @@ test('keyRequestAttributes: the live algorithm option, the SCP size / curve / le
     expect(((body.attributes as JsonObject[])[0].content as JsonObject[])[0].data).toBe('qa_reg_x_key');
 });
 
+test('keyRequestAttributes takes the live callback options of every spec field: SLH-DSA category and mode, ML-KEM level', () => {
+    const defs = [
+        { name: 'data_keyAlgorithm', uuid: 'alg', content: [{ reference: 'SLH-DSA', data: 'SLH-DSA' }, { reference: 'ML-KEM', data: 'ML-KEM' }] },
+        { name: 'data_slhdsaSecurityCategory', uuid: 'cat', version: 2, contentType: 'string', content: [{ reference: 'CATEGORY_1', data: '1' }, { reference: 'CATEGORY_3', data: '3' }] },
+        { name: 'data_slhdsaSignatureMode', uuid: 'mode', version: 2, contentType: 'string', content: [{ reference: 'FAST', data: 'FAST' }, { reference: 'SMALL', data: 'SMALL' }] },
+    ];
+    const slh = keyRequestAttributes(defs, 'slh-dsa-sha2-128s', 'k');
+    expect(slh.slice(2)).toEqual([
+        { name: 'data_slhdsaSecurityCategory', uuid: 'cat', version: 'v2', contentType: 'string', content: [{ reference: 'CATEGORY_1', data: '1' }] },
+        { name: 'data_slhdsaSignatureMode', uuid: 'mode', version: 'v2', contentType: 'string', content: [{ reference: 'SMALL', data: 'SMALL' }] },
+    ]);
+    expect(keyRequestAttributes(defs, 'ml-kem-768', 'k')[2]).toMatchObject({ name: 'data_mlkemLevel', contentType: 'integer', content: [{ reference: 'CATEGORY_3', data: 3 }] });
+});
+
+test('keyRequestAttributes: a v3 spec field carries contentType in each content item, for a live option, the fallback and an override', () => {
+    const alg = { name: 'data_keyAlgorithm', uuid: 'alg', content: [{ reference: 'RSA', data: 'RSA' }] };
+    const live = [alg, { name: 'data_rsaKeySize', uuid: 'size', version: 3, contentType: 'integer', content: [{ reference: 'RSA_2048', data: 2048 }] }];
+    expect(keyRequestAttributes(live, 'rsa-2048', 'k')[2]).toEqual({ name: 'data_rsaKeySize', uuid: 'size', version: 'v3', contentType: 'integer', content: [{ contentType: 'integer', reference: 'RSA_2048', data: 2048 }] });
+    const noOptions = [alg, { name: 'data_rsaKeySize', uuid: 'size', version: 3, contentType: 'integer' }];
+    expect(keyRequestAttributes(noOptions, 'rsa-2048', 'k')[2].content).toEqual([{ contentType: 'integer', reference: 'RSA_2048', data: 2048 }]);
+    expect(keyRequestAttributes(live, 'rsa-2048', 'k', 1000)[2].content).toEqual([{ contentType: 'integer', reference: '1000', data: 1000 }]);
+    expect(keyRequestAttributes([alg], 'rsa-2048', 'k')[2].content, 'v2 (no definition) keeps the item as it is').toEqual([{ reference: 'RSA_2048', data: 2048 }]);
+    const own = (contentType: string | null) => [alg, { name: 'data_rsaKeySize', uuid: 'size', version: 3, contentType: 'integer', content: [{ contentType, reference: 'RSA_2048', data: 2048 }] }];
+    expect((keyRequestAttributes(own('string'), 'rsa-2048', 'k')[2].content as JsonObject[])[0].contentType, 'the live option\'s own contentType wins').toBe('string');
+    expect((keyRequestAttributes(own(null), 'rsa-2048', 'k')[2].content as JsonObject[])[0].contentType, 'a null one falls back to the definition').toBe('integer');
+});
+
+test('the v2 split selection: RSA scheme + digest, ECDSA digest, a post-quantum selector; RSA encryption PKCS#1 or OAEP with hash and MGF', () => {
+    const sign = [
+        { name: 'data_rsaSigScheme', uuid: 's', version: 3, contentType: 'string', content: [{ reference: 'PKCS#1 v1.5', data: 'PKCS1-v1_5' }, { reference: 'PSS', data: 'PSS' }] },
+        { name: 'data_sigDigest', uuid: 'd', version: 3, contentType: 'string', content: [{ reference: 'SHA-256', data: 'SHA-256' }, { reference: 'SHA-512', data: 'SHA-512' }] },
+    ];
+    expect(signatureAttributesFor(sign, { family: 'rsa-2048', scheme: 'PSS', digest: 'SHA-512', label: '' })).toEqual([
+        { name: 'data_rsaSigScheme', uuid: 's', version: 'v3', contentType: 'string', content: [{ contentType: 'string', reference: 'PSS', data: 'PSS' }] },
+        { name: 'data_sigDigest', uuid: 'd', version: 'v3', contentType: 'string', content: [{ contentType: 'string', reference: 'SHA-512', data: 'SHA-512' }] },
+    ]);
+    expect((signatureAttributesFor(sign, { family: 'rsa-2048', scheme: 'PKCS1-v1_5', digest: 'SHA-256', label: '' }) ?? []).map((a) => (a.content as Array<{ data: string }>)[0].data)).toEqual(['PKCS1-v1_5', 'SHA-256']);
+    expect(signatureAttributesFor([sign[1]], { family: 'ec-p256', digest: 'SHA-256', label: '' })?.map((a) => a.name)).toEqual(['data_sigDigest']);
+    expect(signatureAttributesFor(sign, { family: 'ec-p384', digest: 'SHA-384', label: '' }), 'a digest the list does not offer').toBeUndefined();
+    const nullType = [{ ...sign[0], content: [{ contentType: null, reference: 'PSS', data: 'PSS' }] }, sign[1]] as unknown as typeof sign;
+    expect((signatureAttributesFor(nullType, { family: 'rsa-2048', scheme: 'PSS', digest: 'SHA-512', label: '' })?.[0].content as JsonObject[])[0].contentType, 'a null option contentType falls back to the definition').toBe('string');
+    expect(signatureAttributesFor([{ name: 'signatureAlgorithm', uuid: 'a', content: [{ reference: 'ML-DSA-65', data: 'ML-DSA-65' }] }], { family: 'ml-dsa-65', label: '' })?.[0].name).toBe('signatureAlgorithm');
+    expect(namesForbiddenDigest(sign.flatMap((d) => d.content))).toEqual([]);
+    const enc = [
+        { name: 'data_rsaEncScheme', uuid: 'e', version: 3, contentType: 'string', content: [{ reference: 'PKCS#1 v1.5', data: 'PKCS1-v1_5' }, { reference: 'OAEP', data: 'OAEP' }] },
+        { name: 'data_rsaOaepHash', uuid: 'h', version: 3, contentType: 'string', content: [{ reference: 'SHA-256', data: 'SHA-256' }] },
+        { name: 'data_rsaOaepMgf', uuid: 'm', version: 3, contentType: 'boolean', content: [{ data: true }] },
+    ];
+    expect(cipherChoices(enc).map((c) => c.label)).toEqual(['PKCS1-v1_5', 'OAEP SHA-256']);
+    expect(cipherAttributesFor(enc, cipherChoices(enc)[0])?.map((a) => a.name)).toEqual(['data_rsaEncScheme']);
+    expect(cipherAttributesFor(enc, cipherChoices(enc)[1])?.map((a) => [a.name, (a.content as Array<{ data: unknown }>)[0].data])).toEqual([['data_rsaEncScheme', 'OAEP'], ['data_rsaOaepHash', 'SHA-256'], ['data_rsaOaepMgf', true]]);
+});
+
 test('itemOf / keyItemsOf / eventsOf read a key detail and a history', () => {
     const detail = { items: [{ uuid: 'p', type: 'PrivateKey' }, { uuid: 'q', type: 'Public' }] };
     expect(itemOf(detail, 'private')?.uuid).toBe('p');
@@ -114,7 +170,28 @@ test('itemOf / keyItemsOf / eventsOf read a key detail and a history', () => {
     });
 });
 
-test('Quartz subset: the six system crons parse; next fire in UTC; isFireTime; system-job problems', () => {
+test('deleteEachKey: a refused delete of a destroyed key warns (core#2455), the other keys are still deleted, any other failure throws', async () => {
+    const key = (uuid: string): OwnRef => ({ uuid, name: uuid, kind: 'own' });
+    const removed: string[] = [];
+    const warnings: string[] = [];
+    const run = (refused: string[], destroyed: string[]) => deleteEachKey([key('a'), key('b'), key('c')], {
+        remove: async (k) => {
+            if (refused.includes(k.uuid)) throw new Error(`DELETE /v1/keys/${k.uuid} answered 422`);
+            removed.push(k.uuid);
+        },
+        isDestroyed: async (k) => destroyed.includes(k.uuid),
+        warn: (text) => warnings.push(text),
+    });
+    await run(['a'], ['a']);
+    expect(removed).toEqual(['b', 'c']);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('core#2455');
+    removed.length = 0;
+    await expect(run(['a', 'b'], ['a'])).rejects.toThrow(/1 own key\(s\) failed: DELETE \/v1\/keys\/b answered 422/);
+    expect(removed, 'a failure does not skip the keys after it').toEqual(['c']);
+});
+
+test('Quartz subset: the system crons parse; next fire in UTC; isFireTime; system-job problems', () => {
     for (const j of SYSTEM_JOBS) expect(() => parseQuartzCron(j.cron)).not.toThrow();
     const from = new Date('2026-10-14T10:17:30Z');
     expect(nextFireUtc('0 0 * ? * *', from).toISOString()).toBe('2026-10-14T11:00:00.000Z');
@@ -138,6 +215,16 @@ test('Quartz subset: the six system crons parse; next fire in UTC; isFireTime; s
     const broken = jobs.map((j, i) => (i === 0 ? { ...j, cronExpression: '0 5 * ? * *' } : j)).concat([{ jobName: 'extraJob', cronExpression: '* * * ? * *', system: true, oneTime: false, jobType: 'X', enabled: true, scheduleState: 'scheduled' }]);
     expect(systemJobProblems(broken)).toEqual([`${SYSTEM_JOBS[0].jobName}: cron "0 5 * ? * *" (expected "0 0 * ? * *")`, 'unexpected system job extraJob']);
     expect(systemJobProblems(jobs.slice(1))).toEqual([`system job ${SYSTEM_JOBS[0].jobName} is missing`]);
+});
+
+test('listJobs reads every page of the job list', async () => {
+    const job = (n: number) => ({ jobName: `job-${n}`, system: false });
+    const { api, calls } = fakeApi((c) => {
+        const page = Number(new URL(c.url, 'https://core.invalid').searchParams.get('pageNumber'));
+        return { status: 200, body: { scheduledJobs: page === 1 ? [job(1), job(2)] : [job(3)], pageNumber: page, totalPages: 2 } };
+    });
+    expect((await listJobs(partialOf<APIRequestContext>(api))).map((j) => j.jobName)).toEqual(['job-1', 'job-2', 'job-3']);
+    expect(calls.map((c) => c.url)).toEqual([`${JOBS_URL}?itemsPerPage=100&pageNumber=1`, `${JOBS_URL}?itemsPerPage=100&pageNumber=2`]);
 });
 
 const snap = (types: Snapshot['types'], extra: Partial<Snapshot> = {}): Snapshot => ({

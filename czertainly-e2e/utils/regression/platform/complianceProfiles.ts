@@ -6,7 +6,9 @@ import type { APIRequestContext, APIResponse } from '@playwright/test';
 import type { GuardedApi } from '../guard/types';
 import { assertOwnLive } from '../ledger/ownership';
 import { apiJson } from '../apiReads';
-import { requiredCustomAttributes } from '../customAttributes';
+import { requestAttributesFrom, requiredCustomAttributes } from '../customAttributes';
+import { connectorVersion, listConnectors } from './connectorApi';
+import type { AttributeDefinition } from './cryptoAlgorithmCases';
 import { OwnRef } from '../ledger/ledger';
 import { createOwn } from '../ownCrud';
 import { ownName, runName, runId } from '../ledger/runState';
@@ -59,4 +61,32 @@ export function expectedOverallStatus(ruleStatuses: readonly string[]): 'ok' | '
     if (s.some((x) => x === 'nok')) return 'nok';
     if (s.length === 0 || s.every((x) => x === 'na')) return 'na';
     return 'ok';
+}
+
+/**
+ * The first connected x509 compliance provider that offers the `cus_key_length` rule, with its catalogue entry.
+ * Undefined when no connected x509 compliance provider exists (the caller skips); throws when a provider exists but none offers the rule (the test fails).
+ */
+export async function x509KeyLengthRule(api: GuardedApi): Promise<{ ref: { ruleUuid: string; connectorUuid: string; kind: string }; rule: JsonObject } | undefined> {
+    let providers = 0;
+    for (const connector of (await listConnectors(api)).filter((c) => c.status === 'connected')) {
+        const groups = ((await connectorVersion(api, connector.uuid)).detail?.functionGroups ?? []) as JsonObject[];
+        if (!groups.some((g) => (g.functionGroupCode === 'complianceProvider' || g.code === 'complianceProvider') && ((g.kinds ?? []) as string[]).includes('x509'))) continue;
+        providers++;
+        const rule = (await listProviderRules(api, { connectorUuid: connector.uuid, kind: 'x509' })).find((r) => String(r.name) === 'cus_key_length');
+        if (rule) return { ref: { ruleUuid: String(rule.uuid), connectorUuid: connector.uuid, kind: 'x509' }, rule };
+    }
+    if (providers > 0) throw new Error(`the provider offers cus_key_length: ${providers} connected x509 compliance provider(s), none lists the rule`);
+    return undefined;
+}
+
+/** The `cus_key_length` rule attributes: the condition option matching `condition`, the integer `length`. */
+export function keyLengthAttributes(rule: JsonObject, condition: 'Equals' | 'NotEquals' | 'Greater' | 'Lesser', length: number): JsonObject[] {
+    const defs = (rule.attributes ?? []) as AttributeDefinition[];
+    const values: Record<string, unknown> = {};
+    for (const d of defs) {
+        if (/condition/i.test(d.name)) values[d.name] = (d.content ?? []).find((o) => String(o.reference ?? o.data).toLowerCase() === condition.toLowerCase())?.data ?? condition;
+        else if (/length|value/i.test(d.name) || /integer/i.test(String(d.contentType))) values[d.name] = length;
+    }
+    return requestAttributesFrom(defs, values, String(length));
 }

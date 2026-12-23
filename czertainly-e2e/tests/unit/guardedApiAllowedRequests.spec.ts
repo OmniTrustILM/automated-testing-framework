@@ -9,6 +9,7 @@ import {
     BULK_ROUTES, LIST_BODY_TYPES, MALFORMED_UUID_PROBES, malformedUuidProbe, NO_HANDLER_PROBES, noHandlerProbe, ROUTE_FIELD_WAIVERS, routeFieldWaivers, TARGET_TYPES,
 } from '../../utils/regression/guard/routes';
 import { guardApiWithSeams } from '../../utils/regression/guard/createGuard';
+import { registerCallbackTarget } from '../../utils/regression/guard/callbackTargets';
 import { importBodyShapeProblem } from '../../utils/regression/guard/bodies';
 import { isAllowedRawPostUrl } from '../../utils/regression/guard/rawPost';
 import { isRawPostRouteAllowed, POST_CREATE, POST_READ, postRouteKind } from '../../utils/regression/guard/allowLists';
@@ -470,6 +471,23 @@ test('a provider rule uuid on an own compliance profile is waived; internal and 
     for (const [name, call, kind] of refused) expect(await outcome(call()), name).toBe(kind);
     noMutationArrived();
     expect(B.arrived).toEqual([]);
+});
+
+test('the webhook template callback goes only to a registered connector, on the WEBHOOK kind only', async () => {
+    const g = guard();
+    const hook = (connector: string, kind = 'WEBHOOK') => `/api/v1/connectors/${connector}/notificationProvider/${kind}/callback`;
+    const body = { uuid: FOREIGN, name: 'group_contentTemplate', pathVariable: { contentType: 'JSON' } };
+    expect(postRouteKind(`/v1/connectors/${PRE_CONNECTOR}/notificationProvider/WEBHOOK/callback`)).toBe('callback');
+    expect(await outcome(g.post(hook(PRE_CONNECTOR), { data: body })), 'a pre-existing connector nobody registered').toBe('request');
+    noMutationArrived();
+    registerCallbackTarget(g, 'connector', PRE_CONNECTOR);
+    expect(await outcome(g.post(hook(PRE_CONNECTOR), { data: body })), 'the registered connector; the group uuid in the body is a definition').toBe('sent');
+    A.reset();
+    expect(await outcome(g.post(hook(PRE_CONNECTOR, 'EMAIL'), { data: body })), 'another kind stays name-keyed').toBe('request');
+    expect(await outcome(g.post(`/api/v1/connectors/${PRE_CONNECTOR}/authorityProvider/WEBHOOK/callback`, { data: body })), 'another function group').toBe('request');
+    expect(await outcome(g.post(hook(FOREIGN), { data: body })), 'another connector').toBe('request');
+    expect(await outcome(g.post(hook(PRE_CONNECTOR), { data: { ...body, pathVariable: { contentType: FOREIGN } } })), 'a uuid outside the waived keys').toBe('ownership');
+    noMutationArrived();
 });
 
 test('a callback on anything the preflight did not register stays refused; POST /v2/connectors is a create', async () => {

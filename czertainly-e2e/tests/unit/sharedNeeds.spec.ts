@@ -74,12 +74,14 @@ test('platform-triggers-free looks at the events of the call, names the occupied
     expect(server.mutations()).toEqual([]);
 });
 
-test('metadata-field is met by a metadata group in the certificate filter catalogue, unmet without one, and fails on an unreadable catalogue', async () => {
+test('metadata-field is met by a text metadata field with Equals in the certificate filter catalogue, unmet without one, and fails on an unreadable catalogue', async () => {
     const field = { fieldIdentifier: 'owner|string', fieldLabel: 'Owner', type: 'string', conditions: ['EQUALS'] };
     core.serve('/api/v1/certificates/search', [{ filterFieldSource: 'property', searchFieldData: [field] }, { filterFieldSource: 'meta', searchFieldData: [field] }]);
     expect(await need('metadata-field')).toBeUndefined();
     core.serve('/api/v1/certificates/search', [{ filterFieldSource: 'property', searchFieldData: [field] }, { filterFieldSource: 'meta', searchFieldData: [] }]);
     expect(await need('metadata-field'), 'a metadata group with no field').toMatch(/^the tier offers no metadata field for certificates/);
+    core.serve('/api/v1/certificates/search', [{ filterFieldSource: 'meta', searchFieldData: [{ ...field, type: 'number' }, { ...field, conditions: ['CONTAINS'] }] }]);
+    expect(await need('metadata-field'), 'metadata fields, none a text with Equals').toMatch(/takes a text value and Equals/);
     core.serve('/api/v1/certificates/search', [{ filterFieldSource: 'property', searchFieldData: [field] }]);
     expect(await need('metadata-field')).toMatch(/no metadata field/);
     core.serve('/api/v1/certificates/search', { message: 'down' }, 503);
@@ -170,7 +172,7 @@ test('openapi-document is met by a readable OpenAPI 3 file, unmet for no file or
     fs.writeFileSync(file, JSON.stringify({ openapi: '3.0.1', paths: { '/v1/x': {} } }));
     expect(await need('openapi-document')).toBeUndefined();
     fs.writeFileSync(file, '{ not json');
-    expect(await need('openapi-document'), 'a file that is no OpenAPI document').toMatch(/^REG_OPENAPI_FILE: the file is not JSON/);
+    expect(await need('openapi-document'), 'a file that is no OpenAPI document').toMatch(/^REG_OPENAPI_FILE: the file is neither JSON nor YAML/);
     // The path exists (stat works) but cannot be read as a file: not "not set up", an error of the run.
     process.env.REG_OPENAPI_FILE = testInfo.outputPath('');
     await expect(need('openapi-document')).rejects.toThrow(/EISDIR/);

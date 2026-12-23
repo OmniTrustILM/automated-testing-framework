@@ -47,6 +47,7 @@ export class CertificatePage {
     readonly requestTypeIssue: Locator;
     readonly raProfileTrigger: Locator;
     readonly keySourceTrigger: Locator;
+    readonly certificateTypeTrigger: Locator;
     readonly csrTextarea: Locator;
     readonly submitButton: Locator;
 
@@ -86,6 +87,7 @@ export class CertificatePage {
         this.requestTypeIssue = this.main.getByTestId('requestType-issue');
         this.raProfileTrigger = this.main.getByTestId('select-raProfile-trigger');
         this.keySourceTrigger = this.main.getByTestId('keySource-trigger');
+        this.certificateTypeTrigger = this.main.getByTestId('certificateType-trigger');
         this.csrTextarea = this.main.locator('#__fileUpload__fileContent');
         this.submitButton = this.main.getByTestId('progress-button');
 
@@ -235,6 +237,13 @@ export class CertificatePage {
         await chooseOption(this.page, this.keySourceTrigger, /external/i);
     }
 
+    /** The form offers no request format: no label, no PKCS#10 or CRMF text, no selector. */
+    async assertNoRequestFormatChoice(): Promise<void> {
+        await expect(this.main.getByText(/request format/i), 'there is no format choice').toHaveCount(0);
+        await expect(this.main.getByText(/\b(pkcs\s?#?10|crmf)\b/i), 'neither request format is offered as a choice').toHaveCount(0);
+        await expect(this.main.getByRole('combobox').filter({ hasText: /pkcs|crmf/i }), 'no format selector').toHaveCount(0);
+    }
+
     async pasteCsr(csrPem: string): Promise<void> {
         logger.info('Pasting CSR into form');
         await this.csrTextarea.scrollIntoViewIfNeeded();
@@ -291,7 +300,8 @@ export class CertificatePage {
         await expect(cnRow).toContainText(expected.commonName);
 
         const formatRow = this.main.locator('tr[data-id="certificateRequestFormat"]');
-        await expect(formatRow).toContainText('pkcs10');
+        // The platform enum's label: "PKCS#10" since interfaces#1195, the raw value "pkcs10" on older builds.
+        await expect(formatRow).toContainText(/PKCS#10|pkcs10/);
     }
 
     /** The common name row, the state `Issued` and the RA profile name. The caller reloads first: the page opened by Create does not poll. */

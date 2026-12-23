@@ -36,6 +36,8 @@ export class RolePage {
     readonly roleDetails: Locator;
     readonly editRoleButton: Locator;
     readonly deleteRoleButton: Locator;
+    readonly roleUsersButton: Locator;
+    readonly rolePermissionsButton: Locator;
     readonly roleNameRow: Locator;
     readonly descriptionRow: Locator;
 
@@ -72,7 +74,9 @@ export class RolePage {
         this.roleDetails = widgetTitled(this.main, 'Role Details');
         this.editRoleButton = this.roleDetails.getByTestId('pencil-button');
         this.deleteRoleButton = this.roleDetails.getByTestId('trash-button');
-        this.roleNameRow = this.roleDetails.locator('tr[data-id="roleName"]');
+        this.roleUsersButton = this.roleDetails.getByTestId('user-cog-button');
+        this.rolePermissionsButton = this.roleDetails.getByTestId('lock-button');
+        this.roleNameRow =this.roleDetails.locator('tr[data-id="roleName"]');
         this.descriptionRow = this.roleDetails.locator('tr[data-id="description"]');
 
         this.createRoleDialog = page.getByRole('dialog', { name: 'Create Role' });

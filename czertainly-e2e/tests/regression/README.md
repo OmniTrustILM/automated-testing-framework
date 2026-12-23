@@ -91,6 +91,11 @@ the guard (`utils/regression/guard/createGuard.ts`, rules in `utils/regression/g
 7. **Guard proof.** Before any spec runs, the `snapshot` project proves the guard on the target tier: it accepts a role
    this run created, refuses a run-prefixed uuid without a ledger line and refuses a pre-existing role, all behind a
    spy that forwards reads only, so a guard regression cannot change a real object.
+8. **Route facts.** The guard's knowledge of Core's routes, words and uuid fields is generated from Core's published
+   OpenAPI documents (`npm run routes:generate`). A scheduled workflow reports in Teams when the generated facts no
+   longer match them, and the QA team then regenerates the facts and re-judges any table entry the unit test flags.
+   The guard's judgements about Core's behaviour stay hand-written in `guard/routes.ts`, and a unit test checks the
+   routes of its route tables.
 
 ### Teardown
 
@@ -140,13 +145,16 @@ order.
 
 **Main flow and secondary flow.** The main flow is what a release must pass first. It holds the eighteen release-checklist
 flows (Deployment `07-deployment/01` to `02`, Configuration `03-configuration/01` to `09`, Usage `12-main-usage/01` to
-`07`), the certificate lifecycle UI tests (`02-certificates/07`, `10`, `12`, `16`), the API tests of those features (the
-files of `tests/api` that cover them), the run infrastructure (snapshot, run-setup, non-interference), the smoke suite
-(default config) and the two developers' blocks (devblock config). The secondary flow is everything else on top: the
-extension rows of the other areas (certificate filters, sorting and paging, discovery, protocols, keys and tokens,
-workflows, compliance, secrets, sign-in) and the remaining API areas. Both live in this folder and run in the same
-configs, in area order; a branch that carries only the main flow simply has no spec in the other areas (the sign-out
-project then selects nothing).
+`07`), the certificate lifecycle UI tests (`02-certificates/07`, `10`, `12`, `16`), the restricted user
+(`01-sign-in-and-access/08`), the page sweep (`02-certificates/60`), the API tests of those features (the files of
+`tests/api` that cover them), the run infrastructure (snapshot, run-setup, non-interference), the smoke suite (default
+config) and the two developers' blocks (devblock config). The secondary flow is everything else on top: the extension rows
+of the other areas (certificate filters, sorting and paging, discovery, protocols, keys and tokens, workflows, compliance,
+secrets, sign-in and sign-out), the API filter and sort matrix, the negative rows of the configuration objects and the
+remaining API areas. Both live in these folders and run in the same configs, in area order.
+`utils/regression/flows.ts` lists the secondary files and folders; every other row is the main flow. `REG_FLOW` picks the
+rows of a run: `main` (the default), `secondary` or `all`. The run infrastructure and the API gate run in each flow. The
+sign-out spec belongs to the secondary flow, so the main flow's sign-out project selects nothing (a unit test holds it).
 
 ## Configs, commands and reports
 
@@ -190,6 +198,10 @@ scanned, by agreement: their own README says why, and they keep their own refere
 Install once with `npm ci`. None of the scripts names a tier: the smoke suite reads `.env` in the repository folder, and
 the regression and API suites read the env file named by `REG_ENV_FILE` (or that `.env` when it is not set; a named file
 that does not exist stops the run). `.env.example` lists the variables.
+
+The local rows that reset the stack (REG-CORE-01..04: an empty-database start with `compose down -v`, a message-broker
+stop) skip unless `REG_ALLOW_STACK_RESET=true`. Set it only for a run of their own, after everything else:
+`REG_FLOW=secondary REG_ALLOW_STACK_RESET=true npx playwright test -c playwright.regression.config.ts --grep "REG-CORE-0[1-4]"`.
 
 | Command | Runs |
 |---|---|
