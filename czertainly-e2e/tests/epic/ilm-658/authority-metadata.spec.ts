@@ -147,6 +147,7 @@ test.describe('@epic-658 authority metadata', () => {
                 const detail = await read();
                 const values = metadataValues(detail, acme.uuid);
                 expect(values[ACCOUNT_THUMBPRINT], 'the thumbprint of key 2').toBe(key2.thumbprint);
+                expect(values[ACCOUNT_THUMBPRINT], 'the thumbprint changed from key 1').not.toBe(key1.thumbprint);
                 expect(values[ACCOUNT_URL], 'a new key registers a new account').toMatch(LE_STAGING_ACCOUNT);
                 expect(values[ACCOUNT_URL], 'the account URL of key 2').not.toBe(accountUrl);
                 expect(metadataValues(answer.json as Json, acme.uuid), 'the edit answer carries the same metadata').toEqual(values);

@@ -230,8 +230,11 @@ export async function createEnabledVaultProfile(admin: APIRequestContext, name: 
     const vaults = ((await sendOk(admin, 'POST', '/api/v1/vaults/list', { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json).items as Json[];
     if (!vaults.length) throw new Error('No vault instance is registered on the platform: a vault profile cannot be made');
     const vaultUuid = String(vaults[0].uuid);
-    const profile = await sendOk(admin, 'POST', `/api/v1/vaults/${vaultUuid}/vaultProfiles`, { name, description: '', attributes: [], customAttributes: [] });
-    const ref = { vaultUuid, profileUuid: String((profile.json as Json).uuid), name };
+    const customAttributes = await requiredCustomAttributes(admin, 'vaultProfiles', 'qa');
+    const profile = await sendOk(admin, 'POST', `/api/v1/vaults/${vaultUuid}/vaultProfiles`, { name, description: '', attributes: [], customAttributes });
+    const profileUuid = (profile.json as Json | undefined)?.uuid;
+    if (!profileUuid) throw new Error(`The create of vault profile ${name} answered without a uuid: ${profile.text.slice(0, 300)}`);
+    const ref = { vaultUuid, profileUuid: String(profileUuid), name };
     track(ref);
     await sendOk(admin, 'PATCH', `/api/v1/vaults/${vaultUuid}/vaultProfiles/${ref.profileUuid}/enable`);
     return ref;
