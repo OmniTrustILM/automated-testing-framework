@@ -67,11 +67,33 @@ export async function findAcmeConnector(api: APIRequestContext, name?: string): 
     return undefined;
 }
 
-/** The first enabled vault profile (or the one named `name`) with its vault, to store account keys in. */
-export async function findVaultProfile(api: APIRequestContext, name?: string): Promise<{ vaultUuid: string; profileUuid: string } | undefined> {
-    const list = (await sendOk(api, 'POST', '/api/v1/vaultProfiles/list', { pageNumber: 1, itemsPerPage: 1000 })).json as Json;
-    const row = ((list?.items ?? []) as Json[]).find((p) => p.enabled && (!name || p.name === name));
-    return row ? { vaultUuid: String(row.vaultInstance?.uuid), profileUuid: String(row.uuid) } : undefined;
+export interface VaultProfileRef { vaultUuid: string; profileUuid: string; name: string }
+
+/** A new enabled vault profile for the run's account keys, in the platform's first vault (a test does not own a vault); `track` gets it as soon as it exists. */
+export async function createRunVaultProfile(api: APIRequestContext, name: string, track: (profile: VaultProfileRef) => void): Promise<VaultProfileRef> {
+    const vaults = ((await sendOk(api, 'POST', '/api/v1/vaults/list', { itemsPerPage: 1000, pageNumber: 1, filters: [] })).json as Json).items as Json[];
+    if (!vaults?.length) throw new Error('No vault instance is registered on the platform: a vault profile for the account keys cannot be made');
+    const vaultUuid = String(vaults[0].uuid);
+    const created = await sendOk(api, 'POST', `/api/v1/vaults/${vaultUuid}/vaultProfiles`, { name, description: '', attributes: [], customAttributes: [] });
+    const profile = { vaultUuid, profileUuid: String((created.json as Json).uuid), name };
+    track(profile);
+    await sendOk(api, 'PATCH', `/api/v1/vaults/${vaultUuid}/vaultProfiles/${profile.profileUuid}/enable`);
+    return profile;
+}
+
+/** Deletes the run's vault profile; Core refuses while it still holds secrets, so the account keys go first. */
+export async function deleteRunVaultProfile(api: APIRequestContext, profile: VaultProfileRef): Promise<void> {
+    const answer = await send(api, 'DELETE', `/api/v1/vaults/${profile.vaultUuid}/vaultProfiles/${profile.profileUuid}`);
+    if (answer.status !== 404 && (answer.status < 200 || answer.status >= 300)) {
+        throw new Error(`DELETE vault profile ${profile.name} answered ${answer.status}: ${answer.text.slice(0, 300)}`);
+    }
+}
+
+/** The uuid of the authority named `name`, if the platform has one (a create that failed on the client may still have stored it). */
+export async function findAuthorityByName(api: APIRequestContext, name: string): Promise<string | undefined> {
+    const list = (await sendOk(api, 'GET', '/api/v1/authorities')).json as Json[];
+    const found = (list ?? []).find((a) => a.name === name);
+    return found ? String(found.uuid) : undefined;
 }
 
 /**
@@ -79,7 +101,7 @@ export async function findVaultProfile(api: APIRequestContext, name?: string): P
  * leaves it to the caller's cleanup.
  */
 export async function createAccountKey(
-    api: APIRequestContext, vault: { vaultUuid: string; profileUuid: string }, name: string, track: (key: AccountKey) => void,
+    api: APIRequestContext, vault: VaultProfileRef, name: string, track: (key: AccountKey) => void,
 ): Promise<AccountKey> {
     const pem = newAccountKeyPem();
     const customAttributes = await requiredCustomAttributes(api, 'secrets', 'qa');

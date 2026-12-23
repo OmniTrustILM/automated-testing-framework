@@ -1,8 +1,9 @@
 /**
  * authority-metadata — Epic ilm#658: the ACME account an ACME authority's connection check returns as authority metadata.
  * Runs against Let's Encrypt staging: saving the authority registers an account there, no certificate is ordered.
- * Needs a connected acme-connector (`ACME_CONNECTOR_NAME`, default: the first connector named like "acme") and an enabled vault profile
- * for the account keys (`ACME_VAULT_PROFILE_NAME`, default: the first enabled one). A connector answering 204 is covered in Core's tests.
+ * Needs a connected acme-connector (`ACME_CONNECTOR_NAME`, default: the first connector named like "acme"); the account keys go into a
+ * vault profile the test creates. Not @regression: an outage of LE staging must not turn the nightly red, so it runs in the weekly Epic step.
+ * A connector answering 204 is covered in Core's tests.
  */
 import type { APIRequestContext } from '@playwright/test';
 import { AuthorityPage } from '../../../pages/AuthorityPage';
@@ -10,13 +11,14 @@ import { expect, getAuthenticatedApiContext, loginAsSmokeUser, test } from '../.
 import { recordCleanupFailure, statusOf } from '../../../utils/cleanupLedger';
 import { Json, send, sendOk } from '../../../utils/epicOwnership';
 import {
-    ACCOUNT_THUMBPRINT, ACCOUNT_URL, AccountKey, AcmeConnector, acmeAuthorityAttributes, attributeValue, createAccountKey, deleteAccountKey,
-    findAcmeConnector, findVaultProfile, LE_STAGING_DIRECTORY, metadataCount, metadataValues, MISSING_DIRECTORY, saveAuthority,
+    ACCOUNT_THUMBPRINT, ACCOUNT_URL, AccountKey, AcmeConnector, acmeAuthorityAttributes, attributeValue, createAccountKey, createRunVaultProfile,
+    deleteAccountKey, deleteRunVaultProfile, findAcmeConnector, findAuthorityByName, LE_STAGING_DIRECTORY, metadataCount, metadataValues,
+    MISSING_DIRECTORY, saveAuthority, VaultProfileRef,
 } from '../../../utils/epicAuthorityMetadata';
 import { requiredCustomAttributes } from '../../../utils/regression/customAttributes';
 import { uniqueName } from '../../../utils/names';
 
-const TAGS = ['@epic-658', '@regression'];
+const TAGS = ['@epic-658'];
 /** Each save waits for the connector's check against LE staging (up to 90 s). */
 const TEST_TIMEOUT_MS = 480_000;
 const LE_STAGING_ACCOUNT = /^https:\/\/acme-staging-v02\.api\.letsencrypt\.org\/acme\/acct\/\d+$/;
@@ -27,12 +29,21 @@ test.use({ trace: 'off' });
 test.describe('@epic-658 authority metadata', () => {
     test.describe.configure({ timeout: TEST_TIMEOUT_MS });
 
+    let authorityName: string | undefined;
     let authorityUuid: string | undefined;
     const keys: AccountKey[] = [];
+    let vaultProfile: VaultProfileRef | undefined;
 
     test.afterEach(async ({ request, env }) => {
         const api = await getAuthenticatedApiContext(request, env);
         try {
+            if (!authorityUuid && authorityName) {
+                try {
+                    authorityUuid = await findAuthorityByName(api, authorityName);
+                } catch (e) {
+                    recordCleanupFailure({ resource: 'authorities', name: authorityName, status: statusOf(e), message: String(e) });
+                }
+            }
             if (authorityUuid) {
                 try {
                     const answer = await send(api, 'DELETE', `/api/v1/authorities/${authorityUuid}`);
@@ -50,9 +61,18 @@ test.describe('@epic-658 authority metadata', () => {
                     recordCleanupFailure({ resource: 'secrets', uuid: key.uuid, name: key.name, status: statusOf(e), message: String(e) });
                 }
             }
+            if (vaultProfile) {
+                try {
+                    await deleteRunVaultProfile(api, vaultProfile);
+                } catch (e) {
+                    recordCleanupFailure({ resource: 'vaultProfiles', uuid: vaultProfile.profileUuid, name: vaultProfile.name, status: statusOf(e), message: String(e) });
+                }
+            }
         } finally {
+            authorityName = undefined;
             authorityUuid = undefined;
             keys.length = 0;
+            vaultProfile = undefined;
             await api.dispose();
         }
     });
@@ -63,19 +83,19 @@ test.describe('@epic-658 authority metadata', () => {
         try {
             const connector = await findAcmeConnector(api, process.env.ACME_CONNECTOR_NAME || undefined);
             expect(connector, 'a connected acme-connector with a v3 authority interface (ACME_CONNECTOR_NAME)').toBeDefined();
-            const vault = await findVaultProfile(api, process.env.ACME_VAULT_PROFILE_NAME || undefined);
-            expect(vault, 'an enabled vault profile for the account keys (ACME_VAULT_PROFILE_NAME)').toBeDefined();
+            const vault = await createRunVaultProfile(api, `${run}-vp`, (profile) => { vaultProfile = profile; });
             const acme = connector as AcmeConnector;
             const customAttributes = await requiredCustomAttributes(api, 'authorities', 'qa');
             const read = async (): Promise<Json> => (await sendOk(api, 'GET', `/api/v1/authorities/${authorityUuid}`)).json as Json;
             const edit = (directoryUrl: string, key: AccountKey) =>
                 saveAuthority(api, 'PUT', `/api/v1/authorities/${authorityUuid}`, { attributes: acmeAuthorityAttributes(directoryUrl, key), customAttributes });
-            const newKey = (suffix: string): Promise<AccountKey> => createAccountKey(api, vault!, `${run}-${suffix}`, (key) => keys.push(key));
+            const newKey = (suffix: string): Promise<AccountKey> => createAccountKey(api, vault, `${run}-${suffix}`, (key) => keys.push(key));
 
             const key1 = await newKey('key-1');
             let accountUrl = '';
 
             await test.step('S1: create shows the account URL and thumbprint (API and UI)', async () => {
+                authorityName = run;
                 const created = await saveAuthority(api, 'POST', '/api/v1/authorities', {
                     name: run, connectorUuid: acme.uuid, interfaceUuid: acme.interfaceUuid,
                     attributes: acmeAuthorityAttributes(LE_STAGING_DIRECTORY, key1), customAttributes,
@@ -107,7 +127,6 @@ test.describe('@epic-658 authority metadata', () => {
                 const detail = await read();
                 const values = metadataValues(detail, acme.uuid);
                 expect(values[ACCOUNT_THUMBPRINT], 'the thumbprint of key 2').toBe(key2.thumbprint);
-                expect(values[ACCOUNT_THUMBPRINT]).not.toBe(key1.thumbprint);
                 expect(values[ACCOUNT_URL], 'a new key registers a new account').toMatch(LE_STAGING_ACCOUNT);
                 expect(values[ACCOUNT_URL], 'the account URL of key 2').not.toBe(accountUrl);
                 expect(metadataValues(answer.json as Json, acme.uuid), 'the edit answer carries the same metadata').toEqual(values);
@@ -134,6 +153,7 @@ test.describe('@epic-658 authority metadata', () => {
                 const list = (await sendOk(api, 'GET', '/api/v1/authorities')).json as Json[];
                 expect(list.some((a) => a.uuid === authorityUuid), 'the authority list').toBe(false);
                 authorityUuid = undefined;
+                authorityName = undefined;
             });
         } finally {
             await api.dispose();
