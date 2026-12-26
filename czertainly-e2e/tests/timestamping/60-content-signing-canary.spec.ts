@@ -58,25 +58,29 @@ test.describe('content-signing canary', devTests(), () => {
     expect(policy!.recordSignedDocument, 'timestamping does not record a signed document').toBe(false);
   });
 
-  test('the platform still advertises all three signing workflow types', devTests(), async ({ admin }) => {
+  test('the platform advertises exactly the five signing workflow types', devTests(), async ({ admin }) => {
     const enums = await admin.get<Record<string, Record<string, { code: string }>>>('/v1/enums');
     const workflowTypes = enums.SigningWorkflowType;
     expect(workflowTypes, 'SigningWorkflowType is published in the enum catalogue').toBeDefined();
 
     const codes = Object.values(workflowTypes).map((entry) => entry.code);
-    expect(codes, 'timestamping is still a workflow type').toContain('timestamping');
-    expect(codes, 'content signing is still a workflow type').toContain('content_signing');
-    expect(codes, 'raw signing is still a workflow type').toContain('raw_signing');
+    expect(codes.sort(), 'the advertised workflow types').toEqual([
+      'code_signing',
+      'custom_signing',
+      'document_signing',
+      'raw_signing',
+      'timestamping',
+    ]);
   });
 
-  test('a content-signing profile cannot be built on the timestamping connector, and timestamping still works', devTests(), async ({
+  test('a document-signing profile cannot be built on the timestamping connector, and timestamping still works', devTests(), async ({
     admin,
     tsp,
     ts,
   }, testInfo) => {
     const primary = primaryFamily();
     const set = primary.nonQualified;
-    const name = runName(`content-signing-${Date.now().toString(36)}`);
+    const name = runName(`document-signing-${Date.now().toString(36)}`);
     // Core resolves the signing algorithm before it asks the connector, so the profile signs the way timestamping does.
     const timestampingProfile = await admin.getSigningProfile(set.signingProfile.uuid);
     const offer = await admin.signatureAttributes(set.certificate.uuid);
@@ -86,7 +90,7 @@ test.describe('content-signing canary', devTests(), () => {
     const response = await admin.raw('POST', '/v1/signingProfiles', {
       name,
       workflow: {
-        type: 'content_signing',
+        type: 'document_signing',
         family: 'cades',
         level: 'signed',
         signatureFormattingConnectorUuid: ts.connectors.timestampFormatting.uuid,
@@ -105,12 +109,12 @@ test.describe('content-signing canary', devTests(), () => {
     if (response.ok()) {
       recordCreated('signingProfiles', { uuid: (JSON.parse(body) as { uuid: string }).uuid, name }, { spec: ledgerSpec(testInfo), note: 'accepted although a refusal was expected' });
     }
-    expect(response.status(), `content-signing profile creation: ${body}`).toBe(422);
-    expect(body, 'the refusal names the workflow and the feature the connector does not serve').toMatch(/does not serve the Content Signing workflow, which requires the 'contentSigning' feature on signatureFormatting v2/);
+    expect(response.status(), `document-signing profile creation: ${body}`).toBe(422);
+    expect(body, 'the refusal names the feature the connector does not serve').toMatch(/does not serve the Content Signing workflow, which requires the 'contentSigning' feature on signatureFormatting v2/);
     expect(body, 'the refusal names the connector it checked').toContain(ts.connectors.timestampFormatting.name);
 
     const afterwards = await requestTimestamp(tsp, {
-      label: 'canary-timestamp-after-content-signing',
+      label: 'canary-timestamp-after-document-signing',
       profileName: set.signingProfile.name,
     });
     expect(afterwards.reply?.granted, `timestamping after the refusal: ${describeOutcome(afterwards)}`).toBe(true);

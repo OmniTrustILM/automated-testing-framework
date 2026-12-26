@@ -109,8 +109,10 @@ test('signing profile create: the connector is referenced, certificate and time-
     const g = guard();
     expect(postRouteKind('/v1/signingProfiles')).toBe('create');
     expect(await kind(g.post('/api/v1/signingProfiles', { data: signingProfileBody({ tqc: O.tqc }) })), 'pre-existing connector, own certificate and configuration').toBe('sent');
-    expect(await kind(g.post('/api/v1/signingProfiles', { data: signingProfileBody({ type: 'content_signing' }) })), 'the content-signing canary has the same waiver').toBe('sent');
-    expect(sentMutations()).toEqual(['POST /v1/signingProfiles', 'POST /v1/signingProfiles']);
+    for (const type of ['document_signing', 'code_signing', 'custom_signing']) {
+        expect(await kind(g.post('/api/v1/signingProfiles', { data: signingProfileBody({ type }) })), `a ${type} profile has the same waiver`).toBe('sent');
+    }
+    expect(sentMutations()).toEqual(Array(4).fill('POST /v1/signingProfiles'));
     A.reset();
     expect(await kind(g.post('/api/v1/signingProfiles', { data: signingProfileBody({ cert: F.cert }) })), 'a pre-existing certificate').toBe('ownership');
     expect(await kind(g.post('/api/v1/signingProfiles', { data: signingProfileBody({ tqc: F.tqc }) })), 'a pre-existing time-quality configuration').toBe('ownership');
@@ -126,6 +128,7 @@ test('the connector waiver is exact: one key path, one route, a string, the righ
     expect(await kind(g.post('/api/v1/signingProfiles', { data: { ...signingProfileBody(), signingScheme: { ...signingProfileBody().signingScheme, signatureFormattingConnectorUuid: F.connector } } })), 'nested elsewhere').toBe('ownership');
     expect(await kind(g.post('/api/v1/signingProfiles', { data: { ...signingProfileBody(), signatureFormattingConnectorUuid: F.connector } })), 'top level').toBe('ownership');
     expect(await kind(g.post('/api/v1/signingProfiles', { data: signingProfileBody({ type: 'raw_signing' }) })), 'a workflow type without the field').toBe('ownership');
+    expect(await kind(g.post('/api/v1/signingProfiles', { data: signingProfileBody({ type: 'content_signing' }) })), 'a workflow type Core no longer has').toBe('ownership');
     expect(await kind(g.post('/api/v1/signingProfiles', { data: { ...signingProfileBody(), workflow: wf({ signatureFormattingConnectorUuid: [F.connector] }) } })), 'a list').toBe('ownership');
     expect(await kind(g.post('/api/v1/signingProfiles', { data: { ...signingProfileBody(), workflow: { nested: wf({}) } } })), 'one level deeper').toBe('ownership');
     expect(await kind(g.post('/api/v1/signingProfiles', { data: signingProfileBody({ connector: `urn:uuid:${F.connector}` }) })), 'a non-canonical form is never waived').toBe('request');
