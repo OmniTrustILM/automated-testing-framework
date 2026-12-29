@@ -287,6 +287,8 @@ export interface RoutePathWaiver {
     proof: string;
 }
 
+const FORMATTING_CONNECTOR_WORKFLOWS: readonly unknown[] = ['timestamping', 'document_signing', 'code_signing', 'custom_signing'];
+
 /**
  * Waivers of a nested reference field: the string at `keyPath` may name a
  * non-own object on this route. Core writes only the new profile version.
@@ -294,7 +296,7 @@ export interface RoutePathWaiver {
 export const ROUTE_PATH_WAIVERS: readonly RoutePathWaiver[] = [
     {
         method: 'POST', path: '/v1/signingProfiles', keyPath: ['workflow', 'signatureFormattingConnectorUuid'],
-        when: (body) => isPlainObject(body.workflow) && (body.workflow.type === 'timestamping' || body.workflow.type === 'content_signing'),
+        when: (body) => isPlainObject(body.workflow) && FORMATTING_CONNECTOR_WORKFLOWS.includes(body.workflow.type),
         proof: 'SigningProfileServiceImpl: reads the connector entity, stores a reference and attribute values on the new profile only',
     },
     {
