@@ -11,6 +11,7 @@ import { Cleanup, send, sendOk } from '../../../utils/epicOwnership';
 import type { ApiAnswer } from '../../../utils/regression/apiReads';
 import { createKey } from '../../../utils/epicVisibility';
 import { deleteCertificates, test } from '../../../utils/epic259Utils';
+import { parseCertificate, publicKeyPemOf } from '../../../utils/regression/pkiBuilders';
 
 interface Json { [key: string]: any }
 
@@ -74,6 +75,23 @@ test.describe('Requests built from a token key', () => {
                 expect(detail.certificateType, `${what} certificate type`).toBe('X.509');
                 expect((detail.key as Json | undefined)?.uuid, `${what} certificate is linked to the expected key`).toBe(key);
             }
+
+            const publicKeyOf = async (uuid: string): Promise<string> => {
+                const file = (await sendOk(admin, 'GET', `/api/v1/certificates/${uuid}/raw?encoding=pem`)).json as Json;
+                return publicKeyPemOf(parseCertificate(Buffer.from(file.content, 'base64').toString('latin1')));
+            };
+            const [issuedKey, renewedKey, rekeyedKey] = [await publicKeyOf(issuedUuid), await publicKeyOf(renewedUuid), await publicKeyOf(rekeyedUuid)];
+            expect(renewedKey, 'the renewed certificate carries the public key of the first key').toBe(issuedKey);
+            expect(rekeyedKey, 'the rekeyed certificate carries another public key than the first').not.toBe(issuedKey);
+
+            const spki = (pem: string): string => pem.replace(/-----[A-Z ]+-----|\s/g, '');
+            const storedPublicKey = async (keyUuid: string): Promise<string> => {
+                const key = (await sendOk(admin, 'GET', `/api/v1/keys/${keyUuid}`)).json as Json;
+                const publicItem = (key.items as Json[]).find((item) => String(item.type).toLowerCase().includes('public'));
+                return String(publicItem!.keyData).replace(/\s/g, '');
+            };
+            expect(spki(rekeyedKey), 'the rekeyed certificate carries the public key of the second key').toBe(await storedPublicKey(second.uuid));
+            expect(spki(issuedKey), 'the issued certificate carries the public key of the first key').toBe(await storedPublicKey(first.uuid));
         } finally {
             await deleteCertificates(admin, issued);
             await cleanup.run(admin);
