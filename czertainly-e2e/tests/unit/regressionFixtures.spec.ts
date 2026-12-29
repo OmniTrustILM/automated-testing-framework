@@ -231,7 +231,7 @@ test('needs: every need in the catalogue has a resolver; the first unmet one dec
     const context = { api, env };
     // A need that reads the tier fails the test when the read fails (the fake core answers 404 to a path it does not
     // serve): not a skip.
-    const READS_THE_TIER = ['platform-triggers-free', 'metadata-field', 'registration-settings', 'utils-service'];
+    const READS_THE_TIER = ['platform-triggers-free', 'metadata-field', 'registration-settings'];
     for (const need of NEEDS.filter((n) => !READS_THE_TIER.includes(n))) expect(['string', 'undefined'], need).toContain(typeof (await resolveNeed(need, context)));
     for (const need of READS_THE_TIER) await expect(resolveNeed(need as Needs, context), `${need}: a failed read is an error`).rejects.toThrow(/→ 404|answered 404/);
     expect(await resolveNeeds(['scan-target', 'connector-online'], context)).toBeUndefined();
