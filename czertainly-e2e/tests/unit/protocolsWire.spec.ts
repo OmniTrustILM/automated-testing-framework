@@ -7,7 +7,8 @@ import { OwnObjectViolation } from '../../utils/regression/ledger/ownership';
 import { ensureProtocolCaCertificate, ProtocolCaBlocked } from '../../utils/regression/protocols/protocolCa';
 import { protocolPost } from '../../utils/regression/protocols/protocolHttp';
 import { activateCmpOnOwnRaProfile, createOwnCmpProfile, createOwnScepProfile, enableOwnCmpProfile, enableOwnScepProfile, ensureCmpActiveOnOwnRaProfile, ensureScepActiveOnOwnRaProfile, randomSecret } from '../../utils/regression/protocols/protocolProfiles';
-import { ensureProtocolRaProfile } from '../../utils/regression/ownRaProfiles';
+import { ensureProtocolRaProfile, RaProfileSourceMissing } from '../../utils/regression/ownRaProfiles';
+import { protocolEjbcaSettings } from '../../utils/regression/protocols/ejbcaRaProfile';
 import { LedgerLine, OwnRef, readLedger, recordCreated } from '../../utils/regression/ledger/ledger';
 import { readRunState, runId, updateRunState } from '../../utils/regression/ledger/runState';
 import { handlerOf, contextOf, removeOwnObject } from '../../utils/regression/teardown/runTeardown';
@@ -24,6 +25,16 @@ const PROVIDER_V1 = U(4);
 const FCA_CERT = U(5);
 const FOREIGN_CERT = U(6);
 const FINGERPRINT = 'ab'.repeat(32);
+const EJBCA = U(8);
+const EJBCA_ENV = { REG_PROTOCOL_EJBCA_AUTHORITY: 'ejbca-test', REG_PROTOCOL_EJBCA_EE_PROFILE: 'TSA EE', REG_PROTOCOL_EJBCA_CERT_PROFILE: 'TSA cert', REG_PROTOCOL_EJBCA_CA: 'Root CA' };
+const EJBCA_DEFS = [
+    { uuid: U(70), name: 'endEntityProfile', contentType: 'object', content: [{ data: { id: 1, name: 'Other EE' } }, { data: { id: 2, name: 'TSA EE' } }] },
+    { uuid: U(71), name: 'certificateProfile', contentType: 'object' },
+    { uuid: U(72), name: 'certificationAuthority', contentType: 'object', attributeCallback: { mappings: [{ to: 'authorityId', value: 9 }] } },
+    { uuid: U(73), name: 'sendNotifications', contentType: 'boolean' },
+    { uuid: U(74), name: 'keyRecoverable', contentType: 'boolean' },
+    { uuid: U(75), name: 'usernameGenMethod', contentType: 'string' },
+];
 
 class ProtocolsCore extends BaseCore {
     protected seq = 100;
@@ -34,6 +45,7 @@ class ProtocolsCore extends BaseCore {
     keyUsages: { priv: string[]; pub: string[] } = { priv: ['sign', 'decrypt'], pub: ['verify', 'encrypt'] };
     readonly certProvider = new Map<string, string>();
     redirectOnce = false;
+    ejbcaStatus = 'connected';
 
     protected respond(a: Arrived): Answer | undefined {
         const [path, query = ''] = a.url.split('?');
@@ -64,6 +76,9 @@ class ProtocolsCore extends BaseCore {
             if (m(/^\/api\/v1\/tokens\/[^/]+\/attributes$/)) return { status: 200, body: [{ name: 'data_options', uuid: U(50) }, { name: 'data_createTokenAction', uuid: U(51) }, { name: 'data_newTokenName', uuid: U(52) }, { name: 'data_tokenCode', uuid: U(53) }] };
             if (m(/^\/api\/v1\/tokens\/[^/]+\/tokenProfiles\/[^/]+\/keys\/keyPair\/attributes$/)) return { status: 200, body: [{ name: 'data_keyAlias', uuid: U(54) }, { name: 'data_keyAlgorithm', uuid: U(55) }] };
             if (m(/\/sign\/attributes$/)) return { status: 200, body: [{ name: 'data_rsaSigScheme', uuid: U(56), contentType: 'string', content: [{ reference: 'PSS', data: 'PSS' }, { reference: 'PKCS1v15', data: 'PKCS1v15' }] }, { name: 'data_sigDigest', uuid: U(57), contentType: 'string', content: [{ reference: 'SHA-256', data: 'SHA-256' }] }] };
+            if (path === '/api/v1/authorities') return { status: 200, body: [{ uuid: AUTHORITY, name: 'adcs-test', status: 'connected' }, { uuid: EJBCA, name: 'ejbca-test', status: this.ejbcaStatus }] };
+            if (path === `/api/v1/authorities/${EJBCA}/attributes/raProfile`) return { status: 200, body: EJBCA_DEFS };
+            if ((x = m(/^\/api\/v1\/authorities\/[^/]+\/raProfiles\/([^/]+)$/)) && this.store.has(x[1])) return { status: 200, body: this.store.get(x[1]) };
             if (path === `/api/v1/raProfiles/${RUN_RA}`) return { status: 200, body: { uuid: RUN_RA, name: `${runId()}-ra`, authorityInstanceUuid: AUTHORITY, enabled: true } };
             if (path === `/api/v1/authorities/${AUTHORITY}/raProfiles/${RUN_RA}`) return { status: 200, body: { uuid: RUN_RA, name: `${runId()}-ra`, attributes: [{ name: 'a', uuid: U(60), type: 'data', contentType: 'string', content: [{ data: 'x' }] }] } };
             if ((x = m(/^\/api\/v1\/authorities\/[^/]+\/raProfiles\/([^/]+)\/protocols\/(scep|cmp)$/))) {
@@ -83,8 +98,12 @@ class ProtocolsCore extends BaseCore {
             return { status: 404, body: { message: `fake core: no GET ${path}` } };
         }
         if (a.method === 'POST') {
+            if (path === `/api/v1/raProfiles/${EJBCA}/callback`) {
+                if (body!.name === 'certificateProfile') return { status: 200, body: [{ data: { id: 11, name: 'TSA cert' } }, { data: { id: 12, name: 'Other cert' } }] };
+                return { status: 200, body: [{ data: { id: 21, name: 'Root CA' } }, { data: { id: 22, name: 'Sub CA' } }] };
+            }
             const uuid = this.next();
-            if (m(/^\/api\/v1\/authorities\/[^/]+\/raProfiles$/)) return this.create(uuid, 'raProfiles', { uuid, name: body!.name, authorityInstanceUuid: AUTHORITY, enabled: false });
+            if ((x = m(/^\/api\/v1\/authorities\/([^/]+)\/raProfiles$/))) return this.create(uuid, 'raProfiles', { uuid, name: body!.name, authorityInstanceUuid: x[1], enabled: false, attributes: body!.attributes });
             if (path === '/api/v1/scepProfiles') return this.create(uuid, 'scepProfiles', { uuid, name: body!.name, enabled: false });
             if (path === '/api/v1/cmpProfiles') return this.create(uuid, 'cmpProfiles', { uuid, name: body!.name, enabled: false });
             if (path === '/api/v1/tokens') return this.create(uuid, 'tokens', { uuid, name: body!.name, connectorUuid: body!.connectorUuid });
@@ -166,7 +185,7 @@ let core: ProtocolsCore;
 let raw: APIRequestContext;
 let api: GuardedApi;
 
-registerFakeCore(() => core, (rig) => ({ server, raw, api } = rig), { env: { API_DELETE_OWN: '1' }, clear: ['REG_RA_PROFILE_NAME', 'REG_SOFT_PROVIDER'] });
+registerFakeCore(() => core, (rig) => ({ server, raw, api } = rig), { env: { API_DELETE_OWN: '1' }, clear: ['REG_RA_PROFILE_NAME', 'REG_SOFT_PROVIDER', ...Object.keys(EJBCA_ENV)] });
 test.beforeEach(() => {
     core = new ProtocolsCore();
     const ra = recordCreated('raProfiles', { uuid: RUN_RA, name: `${runId()}-ra` }, { spec: 'T', note: 'run RA profile', parents: { authority: AUTHORITY } });
@@ -374,4 +393,66 @@ test('the protocol CA key is removed by the registry\'s one keys handler: one bu
     expect(wire()).toEqual(['DELETE /api/v1/keys']);
     expect(bodyOf('DELETE', /keys$/)).toEqual([ca.key.uuid]);
     expect(core.store.has(ca.key.uuid)).toBe(false);
+});
+
+test('protocolEjbcaSettings: none set is the run RA profile, all four are the EJBCA source, a part of them names the missing variables', () => {
+    expect(protocolEjbcaSettings({})).toBeUndefined();
+    expect(protocolEjbcaSettings(EJBCA_ENV)).toEqual({ authority: 'ejbca-test', endEntityProfile: 'TSA EE', certificateProfile: 'TSA cert', ca: 'Root CA' });
+    expect(() => protocolEjbcaSettings({ REG_PROTOCOL_EJBCA_AUTHORITY: 'ejbca-test', REG_PROTOCOL_EJBCA_CA: ' ' })).toThrow(/REG_PROTOCOL_EJBCA_EE_PROFILE, REG_PROTOCOL_EJBCA_CERT_PROFILE, REG_PROTOCOL_EJBCA_CA missing/);
+});
+
+test('REG_PROTOCOL_EJBCA_*: the flow RA profiles and the protocol CA come from an own <run>-ra-proto on the named EJBCA authority; the run RA profile is not used', async () => {
+    Object.assign(process.env, EJBCA_ENV);
+    const ra = await ensureProtocolRaProfile(api, 'T', 'cmp');
+    const proto = ledger('raProfiles').find((l) => l.name === `${runId()}-ra-proto`)!;
+    expect(proto.parents).toEqual({ authority: EJBCA });
+    expect(ra).toMatchObject({ name: `${runId()}-ra-cmp`, authorityUuid: EJBCA });
+    expect(wire()).toEqual([
+        `POST /api/v1/raProfiles/${EJBCA}/callback`,
+        `POST /api/v1/raProfiles/${EJBCA}/callback`,
+        `POST /api/v1/authorities/${EJBCA}/raProfiles`,
+        `PATCH /api/v1/authorities/${EJBCA}/raProfiles/${proto.uuid}/enable`,
+        `POST /api/v1/authorities/${EJBCA}/raProfiles`,
+        `PATCH /api/v1/authorities/${EJBCA}/raProfiles/${ra.uuid}/enable`,
+    ]);
+    const callbacks = server.arrived.filter((a) => a.url.endsWith('/callback')).map((a) => JSON.parse(a.body));
+    expect(callbacks.map((c) => [c.name, c.uuid, c.pathVariable])).toEqual([
+        ['certificateProfile', U(71), { endEntityProfileId: 2, authorityId: 9 }],
+        ['certificationAuthority', U(72), { endEntityProfileId: 2, authorityId: 9 }],
+    ]);
+    const created = server.arrived.filter((a) => a.method === 'POST' && a.url.endsWith('/raProfiles')).map((a) => JSON.parse(a.body));
+    const named = (body: JsonObject) => Object.fromEntries((body.attributes as JsonObject[]).map((a) => [a.name, (a.content as JsonObject[])[0].data]));
+    const want = { endEntityProfile: { id: 2, name: 'TSA EE' }, certificateProfile: { id: 11, name: 'TSA cert' }, certificationAuthority: { id: 21, name: 'Root CA' }, sendNotifications: false, keyRecoverable: false, usernameGenMethod: 'CN' };
+    expect(created[0].name).toBe(`${runId()}-ra-proto`);
+    expect(named(created[0])).toEqual(want);
+    expect(named(created[1]), 'the flow RA profile is a copy of the protocol RA profile').toEqual(want);
+    expect(server.arrived.some((a) => a.url.includes(RUN_RA)), 'the run RA profile is never read').toBe(false);
+
+    server.reset();
+    const ca = await ensureProtocolCaCertificate(api, 'T');
+    expect(ca.raProfile.uuid).toBe(proto.uuid);
+    expect(wire()).toContain(`POST /api/v2/operations/authorities/${EJBCA}/raProfiles/${proto.uuid}/certificates`);
+    expect(wire().filter((w) => w.endsWith('/raProfiles') || w.endsWith('/callback')), 'the protocol RA profile is built once per run').toEqual([]);
+});
+
+test('REG_PROTOCOL_EJBCA_*: a missing or disconnected authority, or an option the authority does not offer, is a named deploy gate before any write', async () => {
+    Object.assign(process.env, EJBCA_ENV);
+    const reason = async (): Promise<string> => {
+        try {
+            await ensureProtocolRaProfile(api, 'T', 'scep');
+            return 'built';
+        } catch (e) {
+            return e instanceof RaProfileSourceMissing ? e.reason : `error: ${String(e)}`;
+        }
+    };
+    core.ejbcaStatus = 'failed';
+    expect(await reason()).toBe('protocol CA: the authority REG_PROTOCOL_EJBCA_AUTHORITY names is failed, not connected');
+    core.ejbcaStatus = 'connected';
+    process.env.REG_PROTOCOL_EJBCA_AUTHORITY = 'nowhere';
+    expect(await reason()).toBe('protocol CA: no authority instance has the name REG_PROTOCOL_EJBCA_AUTHORITY gives');
+    process.env.REG_PROTOCOL_EJBCA_AUTHORITY = 'ejbca-test';
+    process.env.REG_PROTOCOL_EJBCA_CA = 'Missing CA';
+    expect(await reason()).toBe('protocol CA: the end-entity profile REG_PROTOCOL_EJBCA_EE_PROFILE names offers no CA named by REG_PROTOCOL_EJBCA_CA');
+    expect(wire().filter((w) => !w.endsWith('/callback')), 'nothing but the form callbacks is sent').toEqual([]);
+    expect(ledger('raProfiles').map((l) => l.name)).toEqual([`${runId()}-ra`]);
 });
