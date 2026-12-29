@@ -150,19 +150,6 @@ test('bearer-token is unmet on a header-mode stack and met otherwise; it reads n
     expect(server.arrived).toEqual([]);
 });
 
-test('utils-service is met by a configured utils service URL, unmet without one, and fails on an unreadable setting', async () => {
-    const SETTINGS = '/api/v1/settings/platform';
-    core.serve(SETTINGS, { utils: { utilsServiceUrl: 'http://utils.example:8080' } });
-    expect(await need('utils-service')).toBeUndefined();
-    core.serve(SETTINGS, { utils: {} });
-    expect(await need('utils-service')).toMatch(/configure no utils service/);
-    core.serve(SETTINGS, {});
-    expect(await need('utils-service')).toMatch(/configure no utils service/);
-    core.serve(SETTINGS, { message: 'down' }, 500);
-    await expect(need('utils-service')).rejects.toThrow(/→ 500/);
-    expect(server.mutations()).toEqual([]);
-});
-
 test('openapi-document is met by a readable OpenAPI 3 file, unmet for no file or an unusable one, and fails when the file cannot be read', async ({}, testInfo) => {
     expect(await need('openapi-document'), 'REG_OPENAPI_FILE unset').toMatch(/^REG_OPENAPI_FILE is not set/);
     process.env.REG_OPENAPI_FILE = testInfo.outputPath('missing.json');

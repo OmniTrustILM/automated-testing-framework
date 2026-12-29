@@ -15,7 +15,7 @@ export const NEEDS = [
     'ca', 'ejbca-ng', 'pkcs11', 'second-identity', 'keycloak-local', 'v1-discovery', 'v2-discovery', 'email-provider', 'webhook-provider',
     'smtp-catcher', 'webhook-receiver', 'scan-target', 'connector-online', 'openssl', 'sscep', 'docker', 'cluster',
     'crypto-v2', 'platform-triggers-free', 'metadata-field', 'scep-https', 'registration-settings', 'required-attributes-fillable',
-    'bearer-token', 'openapi-document', 'utils-service', 'crypto-v1', 'vault-connector', 'ejbca-connector', 'adcs-connector', 'timestamping',
+    'bearer-token', 'openapi-document', 'crypto-v1', 'vault-connector', 'ejbca-connector', 'adcs-connector', 'timestamping',
     'key-onboarding',
 ] as const;
 

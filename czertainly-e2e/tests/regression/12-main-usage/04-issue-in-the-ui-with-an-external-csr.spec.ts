@@ -108,8 +108,8 @@ test.describe('Certificate issue in the web UI with an external key', { tag: tag
 
     test('a garbage CSR in the Add Certificate form shows the inline message under File content',
         testMeta({
-            id: 'REG-USE-04', row: 'inline-csr-message', prio: 'P1', issue: 'ilm#429', needs: ['utils-service', 'ca'],
-            rule: ['Add Certificate, Request now, Key Source External: a pasted garbage CSR shows the inline "issue with certification request" message under File content'],
+            id: 'REG-USE-04', row: 'inline-csr-message', prio: 'P1', issue: 'ilm#429', needs: 'ca',
+            rule: ['Add Certificate, Request now, Key Source External: a pasted garbage CSR shows the inline message "The content could not be read as a certificate request." under File content'],
         }),
         async ({ signedIn: page, live, ownRaProfile }) => {
             const ra = ownRaProfile;
@@ -126,7 +126,7 @@ test.describe('Certificate issue in the web UI with an external key', { tag: tag
                 await certPage.selectRaProfile(ra.name);
                 await certPage.selectKeySourceExternal();
                 await certPage.pasteCsr('-----BEGIN CERTIFICATE REQUEST-----\nbm90LWEtY3Ny\n-----END CERTIFICATE REQUEST-----');
-                await expect(page.locator('main').getByText(/issue with certification request/i).first()).toBeVisible();
+                await expect(page.locator('main').getByText('The content could not be read as a certificate request.', { exact: true }).first()).toBeVisible();
             });
         });
 
