@@ -136,11 +136,6 @@ const RESOLVERS: Record<Needs, Resolver> = {
     },
     'bearer-token': async ({ env }) =>
         env.authMode === 'header' ? 'no bearer token on AUTH_MODE=header (a header-mode stack authenticates with the certificate header; @needs:keycloak-local)' : undefined,
-    // The admin UI builds its utils client from the platform settings.
-    'utils-service': async ({ api }) => {
-        const settings = await apiJson<{ utils?: { utilsServiceUrl?: string } } | undefined>(api, 'GET', '/api/v1/settings/platform');
-        return settings?.utils?.utilsServiceUrl?.trim() ? undefined : 'the platform settings configure no utils service (utils.utilsServiceUrl), so the form cannot parse a pasted CSR';
-    },
     'openapi-document': async () => {
         const source = openapiSource();
         return 'skip' in source ? source.skip : undefined;

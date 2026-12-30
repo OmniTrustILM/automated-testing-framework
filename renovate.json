@@ -16,6 +16,12 @@
   },
   "packageRules": [
     {
+      "description": "Shared workflows and actions of the organization follow their main branch.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["OmniTrustILM/.github"],
+      "pinDigests": false
+    },
+    {
       "description": "A major update needs work beyond a merge: its PR opens only once it is ticked in the Dependency Dashboard.",
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true

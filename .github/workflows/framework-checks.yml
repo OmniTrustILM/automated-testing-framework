@@ -1,16 +1,11 @@
 # Fast checks of the framework's own code: no environment, no secrets, so no smoke run here.
+# They run for every change, because the Sonar analysis starts after them.
 name: Framework checks
 
 on:
   pull_request:
-    paths:
-      - 'czertainly-e2e/**'
-      - '.github/workflows/framework-checks.yml'
   push:
     branches: [main]
-    paths:
-      - 'czertainly-e2e/**'
-      - '.github/workflows/framework-checks.yml'
 
 permissions:
   contents: read
@@ -78,3 +73,13 @@ jobs:
       # disabled on develop-01.
       - name: All specs parse (key-onboarding block)
         run: DEV_BLOCK=key-onboarding npx playwright test -c playwright.devblock.config.ts --list --pass-with-no-tests
+
+      # Sonar's TypeScript rules need the libraries' types, and the analysis
+      # installs nothing, so the declarations are handed over, too.
+      - name: Hand over the analysis inputs
+        uses: OmniTrustILM/.github/.github/actions/sonar-inputs@main
+        with:
+          paths: |
+            czertainly-e2e/node_modules/**/*.ts
+            czertainly-e2e/node_modules/**/*.mts
+            czertainly-e2e/node_modules/**/package.json
