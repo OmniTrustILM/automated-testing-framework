@@ -222,7 +222,8 @@ test('the battery: at least 40 refused requests, each with a status-matrix row, 
     }
     const expectOf = (id: string) => rows.find((r) => r.id === id)!.expect;
     for (const id of ['pathAndQueryTypes.keys.badUuid', 'pathAndQueryTypes.groups.badUuid', 'pathAndQueryTypes.credentials.badUuid']) expect(expectOf(id), id).toEqual({ status: 422, messages: ['Invalid UUID not-a-uuid in the request'] });
-    expect(expectOf('pathAndQueryTypes.certificates.badUuid').status).toBe(400);
+    expect(expectOf('pathAndQueryTypes.certificates.badUuid')).toEqual({ status: 400, message: "Invalid value for parameter 'uuid'." });
+    expect(expectOf('pathAndQueryTypes.statistics.badBoolean')).toEqual({ status: 400, message: "Invalid value for parameter 'includeArchived'." });
     const matrix = new Set<string>(rows.map((r) => r.matrix));
     for (const m of ['paging', 'unreadableBody', 'beanValidation', 'sorting', 'conditionNotOffered', 'valueMissing', 'regex', 'valueFormat', 'attributeIdentifier', 'pathAndQueryTypes', 'unknownObject', 'wrongMethod', 'createName', 'createBody', 'contentType']) expect(matrix.has(m), m).toBe(true);
     const methods = new Set(rows.map((r) => r.req.method));

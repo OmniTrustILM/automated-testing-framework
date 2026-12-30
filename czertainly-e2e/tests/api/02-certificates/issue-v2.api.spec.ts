@@ -148,11 +148,11 @@ test.describe('Certificate issue through the v2 API', { tag: tags.api }, () => {
                 clean(a.text, 'unknown RA profile');
             });
 
-            await test.step('Malformed uuid in a path → 400 {message} (type mismatch)', async () => {
+            await test.step('Malformed uuid in a path → 400 {message} "Invalid value for parameter \'uuid\'."', async () => {
                 const p = await answerOf(await api.get('/api/v1/certificates/not-a-uuid'), Date.now());
                 const text = p.text;
                 expect(p.status, text.slice(0, 300)).toBe(400);
-                expect(expectMessageObject(text)).toMatch(/not-a-uuid|UUID|type/);
+                expect(expectMessageObject(text)).toBe("Invalid value for parameter 'uuid'.");
                 clean(text, 'malformed uuid');
             });
 

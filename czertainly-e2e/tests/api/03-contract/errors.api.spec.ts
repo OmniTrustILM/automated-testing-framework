@@ -12,7 +12,7 @@ import type { OwnObjects } from '../../../utils/regression/ownObjects';
 import { acceptProblems, ACCEPT_XML, CONTENT_TYPE_ROWS, contentTypeReq, jsonBattery, jsonReq, JsonRow, METHOD_FIXME_ROWS, TRACE_ROWS, WRONG_METHOD_GETS, wrongMethodExpectation } from '../../../utils/regression/inventory/errorCases/parsing';
 import { ANONYMOUS_HEALTH, authorizationOf, identityReq, Identity, PROTECTED_ENDPOINTS, secretsOf } from '../../../utils/regression/inventory/errorCases/securityChain';
 import { BatteryRow, Ctx, buildAnonymousAccessCases, buildErrorContractCases, createBatteryContext, nameInBody, sendCaseRequest } from '../../../utils/regression/inventory/errorCases/requests';
-import { checkResponse } from '../../../utils/regression/inventory/errorCases/checks';
+import { checkResponse, findLeaks } from '../../../utils/regression/inventory/errorCases/checks';
 import { listingCases, ERROR_STATUS_MATRIX, MatrixRow } from '../../../utils/regression/inventory/errorCases/cases';
 import { sizeProblems, SIZE_ROWS, UPLOAD_ROUTES, UploadRoute, uploadBody } from '../../../utils/regression/inventory/errorCases/uploads';
 import { tamperSignature } from '../../../utils/regression/rbac/jwtTools';
@@ -109,22 +109,27 @@ test.describe('error contract', { tag: tags.api }, () => {
 
     test('a 400 for an unknown enum query value names no application class',
         testMeta({
-            id: 'API-GEN-01', row: 'leak.enum-query', prio: 'P3', issue: ISSUES, bug: 'core#2671',
+            id: 'API-GEN-01', row: 'leak.enum-query', prio: 'P3', issue: ISSUES,
             rule: [
-                'no class or package name in any error body is the rule (a path / query type error shows the JDK types only)',
-                'observed on the OID category, attribute content type and statistics period query parameters (ilm#442): the 400 message names com.otilm.api.model… and annotation types',
+                'no stack trace, class, package or annotation name in any error body is the rule; judged by the leak scan of the battery',
+                'an unknown enum query value is a 400 that names the parameter (core#2671); probed on the OID category, attribute content type and statistics period query parameters (ilm#442)',
             ],
         }),
         async ({ api }) => {
-            const urls = ['/api/v1/oids/system?category=bogus', '/api/v1/attributes/custom?attributeContentType=bogus', '/api/v1/statistics/signingRecords?period=bogus'];
-            const named: string[] = [];
-            for (const url of urls) {
+            const probes = [
+                { url: '/api/v1/oids/system?category=bogus', param: 'category' },
+                { url: '/api/v1/attributes/custom?attributeContentType=bogus', param: 'attributeContentType' },
+                { url: '/api/v1/statistics/signingRecords?period=bogus', param: 'period' },
+            ];
+            const problems: string[] = [];
+            for (const { url, param } of probes) {
                 const p = await sendCaseRequest(api, { method: 'GET', url });
+                const path = url.split('?')[0];
                 expect(p.status, `${url}: an unknown enum value is a 400`).toBe(400);
-                if (/com\.otilm\.api\.model\./.test(p.text)) named.push(url.split('?')[0]);
+                for (const l of findLeaks(p.text)) problems.push(`${path}: the 400 body leaks internals (${l.kind}): ${JSON.stringify(l.sample)}`);
+                if (!p.text.includes(`'${param}'`)) problems.push(`${path}: the 400 body does not name the parameter '${param}'`);
             }
-            test.fail(true, 'core#2671: the 400 body of an unknown enum query value names the application enum class instead of a neutral message');
-            expect(named, 'no 400 body of a probed enum query parameter names the application enum class').toEqual([]);
+            expect(problems, 'no 400 body of a probed enum query parameter leaks internals, and each names its parameter').toEqual([]);
         });
 
     const LISTING_LABEL: Record<string, string> = { certificates: 'certificates', keys: 'keys', discoveries: 'discoveries', auditLogs: 'audit log', oids: 'OID' };
