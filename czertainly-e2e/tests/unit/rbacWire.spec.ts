@@ -40,8 +40,6 @@ class AuthCore extends BaseCore {
     protected seq = 1000;
     caHealthy = true;
     failNextCertPatch = false;
-    /** What `POST /users` answers for a username that exists (the known bug core#2297 answers 500). */
-    duplicateStatus = 500;
     failCreateWithUuid: number | undefined;
     dedicatedUsername = 'qa-restricted-account';
 
@@ -82,7 +80,7 @@ class AuthCore extends BaseCore {
         if (path === '/api/v1/users' && a.method === 'GET') return { status: 200, body: [...this.users.values()].map((u) => ({ uuid: u.uuid, username: u.username, enabled: u.enabled })) };
         if (path === '/api/v1/users' && a.method === 'POST') {
             if (this.failCreateWithUuid !== undefined) return { status: this.failCreateWithUuid, body: { uuid: this.next(), message: 'refused' } };
-            if ([...this.users.values()].some((u) => u.username === body.username)) return { status: this.duplicateStatus, body: { message: 'Internal server error.' } };
+            if ([...this.users.values()].some((u) => u.username === body.username)) return { status: 409, body: { message: `User with username '${body.username}' already exists` } };
             const uuid = this.next();
             this.users.set(uuid, { uuid, username: body.username, enabled: body.enabled === true, roles: [], firstName: body.firstName });
             return { status: 201, body: { uuid, username: body.username } };
@@ -121,7 +119,7 @@ class AuthCore extends BaseCore {
 
         if (path === '/api/v1/roles' && a.method === 'GET') return { status: 200, body: [...this.roles.values()].map((r) => ({ uuid: r.uuid, name: r.name })) };
         if (path === '/api/v1/roles' && a.method === 'POST') {
-            if ([...this.roles.values()].some((r) => r.name === body.name)) return { status: 500, body: { message: 'Internal server error.' } };
+            if ([...this.roles.values()].some((r) => r.name === body.name)) return { status: 409, body: { message: `Role with name '${body.name}' already exists` } };
             const uuid = this.next();
             this.roles.set(uuid, { uuid, name: body.name, description: body.description, email: body.email, permissions: { allowAllResources: false, resources: [] } });
             return { status: 201, body: { uuid, name: body.name } };
@@ -320,11 +318,11 @@ test('updateOwnRole sends `name` on purpose (the contract accepts and ignores it
 test('probeUser / probeRole return the answer without asserting it (the duplicate probes read the status and body)', async () => {
     const user = await createOwnUser(api, 'T', 'dup');
     const second = await probeUser(api, 'T', user.name);
-    expect(second.status).toBe(500);
-    expect(second.json).toEqual({ message: 'Internal server error.' });
+    expect(second.status).toBe(409);
+    expect(second.json).toEqual({ message: `User with username '${user.name}' already exists` });
     const role = await createOwnRole(api, 'T', 'dup');
-    expect((await probeRole(api, 'T', role.name)).status).toBe(500);
-    expect((await probeRole(api, 'T', 'admin')).status).toBe(500);
+    expect((await probeRole(api, 'T', role.name)).status).toBe(409);
+    expect((await probeRole(api, 'T', 'admin')).status).toBe(409);
     expect(await usersOrRolesNamed(api, 'roles', 'admin')).toHaveLength(1);
 });
 
@@ -387,7 +385,6 @@ test('ensureRestrictedUser: a user of that name this run did not create is not a
     expect(readLedger().filter((l) => l.type === 'users')).toEqual([]);
     // Any other error is not turned into a skip.
     core.users.delete(U(901));
-    core.duplicateStatus = 500;
     const skipped: string[] = [];
     const ref = await ensureRestrictedUserOrSkip(api, 'T', dedicatedUser, (r) => skipped.push(r));
     expect(ref.name).toBe(dedicatedUser.username);

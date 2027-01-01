@@ -1,7 +1,6 @@
 /**
  * REG-CFG-07 — Roles in the admin UI (release checklist: Configuration 7; ilm#427). Creates a role, refuses a duplicate
- * name (.a), edits it with the name locked (.b) and deletes it (.c). core#2297: a duplicate name answers 500 instead of a message
- * (test.fail on the message only).
+ * name (.a), edits it with the name locked (.b) and deletes it (.c).
  */
 import { expect, test } from '../../../fixtures/regressionFixtures';
 import { RolePage } from '../../../pages/RolePage';
@@ -52,10 +51,9 @@ test.describe('Role configuration', { tag: tags.regression }, () => {
 
     test('a second role with an existing role name is refused with a message naming the collision',
         testMeta({
-            id: 'REG-CFG-07.a', prio: 'P1', issue: 'ilm#427', bug: 'core#2297',
+            id: 'REG-CFG-07.a', prio: 'P1', issue: 'ilm#427',
             rule: [
-                'duplicate role name: "already exists" (role name unique; a 4xx from auth carries the reason)',
-                'core#2297 (open): the auth ENTITY_NOT_UNIQUE surfaces as 500 "Internal server error." on role create',
+                'duplicate role name: a 409 "Role with name \'%s\' already exists", shown in the UI (core#2297)',
             ],
         }),
         async ({ signedIn: page, api, own }) => {
@@ -77,14 +75,11 @@ test.describe('Role configuration', { tag: tags.regression }, () => {
             const rows = await test.step('Exactly one role carries the name (read from the full list)', async () => rowsNamed(api, '/api/v1/roles', role.name));
 
             await test.step('The duplicate is refused and exactly one role carries the name', async () => {
-                // Hard assertions, never masked by the known bug: a duplicate that was accepted fails the test.
-                expect(answer.status, 'the duplicate create is refused').toBeGreaterThanOrEqual(400);
+                expect(answer.status, 'the duplicate create is refused with a conflict').toBe(409);
                 expect(rows.length, 'exactly one role with that name').toBe(1);
             });
 
-            // The known bug covers only the message (500 "Internal server error." instead of naming the collision).
-            test.fail(true, 'core#2297: a duplicate role name answers 500 "Internal server error." instead of naming the collision');
-            await test.step('The refusal names the collision (known bug)', async () => {
+            await test.step('The refusal names the collision', async () => {
                 await roles.assertDuplicateRefused(role.name);
                 await roles.closeCreateDialog();
             });
